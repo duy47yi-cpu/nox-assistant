@@ -42,6 +42,7 @@ test('цикл отправляет источники окну, а модель
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nox-sources-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const registry = new ToolRegistry();
+  registry.register({ name: 'web_search', risk: 'T0', async run() { return { ok: false, summary: 'поиск ограничен' }; } });
   registry.register({
     name: 'web_research', risk: 'T0', parameters: { type: 'object', properties: {} },
     async run() {
@@ -51,6 +52,7 @@ test('цикл отправляет источники окну, а модель
     },
   });
   const replies = [
+    { toolCalls: [{ id: 's1', name: 'web_search', args: { query: 'тема' } }] },
     { toolCalls: [{ id: 'r1', name: 'web_research', args: { queries: ['тема'] } }] },
     { content: 'Готово' },
   ];
@@ -62,8 +64,9 @@ test('цикл отправляет источники окну, а модель
     mode: 'full', workspace: dir,
   });
   await agent.run('найди');
-  const result = events.find((event) => event.type === 'tool_result');
+  const result = events.find((event) => event.type === 'tool_result' && event.name === 'web_research');
   assert.deepEqual(result.sources, [{ title: 'Источник', url: 'https://example.com/article', host: 'example.com', status: 'read' }]);
   assert.equal(JSON.stringify(result).includes('полный материал'), false);
   assert.equal(JSON.stringify(agent.history).includes('полный материал для модели'), true);
+  assert.equal(events.find((event) => event.type === 'done').status, 'succeeded');
 });

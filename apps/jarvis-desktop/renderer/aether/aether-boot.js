@@ -41,9 +41,13 @@
 
     const sigMap = {
       plex: '"IBM Plex Serif", "Times New Roman", Georgia, serif',
+      source: '"Source Serif 4", Georgia, "Times New Roman", serif',
       times: '"Times New Roman", "Liberation Serif", Georgia, serif',
       georgia: 'Georgia, "Times New Roman", serif',
+      palatino: '"Palatino Linotype", Palatino, Georgia, serif',
       sitka: '"Sitka Heading", "Sitka Text", Georgia, "Times New Roman", serif',
+      manrope: '"Manrope", "Segoe UI Variable Text", system-ui, sans-serif',
+      jetbrains: '"JetBrains Mono", "Cascadia Mono", Consolas, monospace',
     };
     const sigFont = sigMap[c.signatureFont] || sigMap.plex;
     root.style.setProperty('--ae-serif-head', sigFont);

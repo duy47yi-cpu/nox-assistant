@@ -14,6 +14,8 @@ function makeToolContext({
   taskId = null,
   step = null,
   ownerText = '',
+  reportProgress,
+  approvalToken,
 } = {}) {
   return Object.freeze({
     workspace: String(workspace || ''),
@@ -26,6 +28,8 @@ function makeToolContext({
     taskId: taskId === null || taskId === undefined ? null : String(taskId),
     step: Number.isInteger(step) ? step : null,
     ownerText: typeof ownerText === 'string' ? ownerText : '',
+    ...(typeof reportProgress === 'function' ? { reportProgress } : {}),
+    ...(approvalToken ? { approvalToken } : {}),
   });
 }
 

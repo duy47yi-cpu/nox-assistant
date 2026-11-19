@@ -171,51 +171,57 @@
       connActions
     );
 
-    // ── Секция «Модель» ─────────────────────────────────────────
+    // ── Секция «Режим работы» ───────────────────────────────────
     const modelSec = document.createElement('section');
     modelSec.className = 'lx-modal-sec';
 
-    const modelLabel = document.createElement('label');
-    modelLabel.className = 'lx-field-label';
-    modelLabel.htmlFor = 'lxAiModelSelect';
-    modelLabel.textContent = 'Модель';
+    const tierCards = document.createElement('div');
+    tierCards.className = 'lx-tier-grid';
+    tierCards.setAttribute('role', 'radiogroup');
+    tierCards.setAttribute('aria-label', 'Режим работы Nox AI');
 
-    const modelSelect = document.createElement('select');
-    modelSelect.id = 'lxAiModelSelect';
-    modelSelect.className = 'lx-select';
-    for (const [val, text] of [
-      ['fast', 'Быстрая — моментальные ответы и команды'],
-      ['smart', 'Умная — глубокий разбор и сложные задачи'],
-    ]) {
-      const opt = document.createElement('option');
-      opt.value = val;
-      opt.textContent = text;
-      modelSelect.append(opt);
+    let selectedTier = store.state.tier === 'smart' ? 'smart' : 'fast';
+    const tierOptions = [
+      { id: 'fast', title: 'Быстрая', desc: 'Моментальные ответы, команды и повседневные поручения' },
+      { id: 'smart', title: 'Умная', desc: 'Глубокий разбор, планирование и сложные задачи' },
+    ];
+    const tierBtns = new Map();
+    function syncTierCards(next) {
+      selectedTier = next === 'smart' ? 'smart' : 'fast';
+      for (const [id, btn] of tierBtns.entries()) {
+        const active = id === selectedTier;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-checked', String(active));
+      }
+    }
+    for (const opt of tierOptions) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'lx-tier-card';
+      card.setAttribute('role', 'radio');
+      card.setAttribute('aria-checked', String(opt.id === selectedTier));
+      card.dataset.tier = opt.id;
+      const headLine = document.createElement('span');
+      headLine.className = 'lx-tier-card-title';
+      headLine.textContent = opt.title;
+      const subLine = document.createElement('span');
+      subLine.className = 'lx-tier-card-desc';
+      subLine.textContent = opt.desc;
+      card.append(headLine, subLine);
+      card.addEventListener('click', () => syncTierCards(opt.id));
+      tierBtns.set(opt.id, card);
+      tierCards.append(card);
     }
 
-    const modelHint = document.createElement('p');
-    modelHint.className = 'lx-hint';
-    modelHint.textContent = '«Быстрая» подходит для повседневных команд. «Умная» точнее решает составные поручения.';
-
     modelSec.append(
-      makeSectionHead('Модель', () => {
-        modelSelect.value = store.state.tier || 'fast';
-        store.toast('Список режимов обновлён');
+      makeSectionHead('Режим работы', () => {
+        syncTierCards(store.state.tier || 'fast');
+        store.toast('Режим работы обновлён');
       }),
-      modelLabel,
-      modelSelect,
-      modelHint
+      tierCards
     );
 
-    // ── Секция «Основные» (нижний блок модалки как на референсе) ─
-    const baseSec = document.createElement('section');
-    baseSec.className = 'lx-modal-sec';
-    const baseHint = document.createElement('p');
-    baseHint.className = 'lx-hint';
-    baseHint.textContent = 'Дальнейшие параметры диалога и памяти доступны в разделе «Настройки».';
-    baseSec.append(makeSectionHead('Основные', () => store.toast('Параметры синхронизированы')), baseHint);
-
-    body.append(connSec, modelSec, baseSec);
+    body.append(connSec, modelSec);
 
     // Подвал с капсулами
     const footer = document.createElement('div');
@@ -238,7 +244,7 @@
     backdrop.append(dialog);
 
     function syncFromState(st) {
-      modelSelect.value = st.tier === 'smart' ? 'smart' : 'fast';
+      syncTierCards(st.tier === 'smart' ? 'smart' : 'fast');
       const accountSignedIn = Boolean(st.account && st.account.signedIn);
       if (!keyInput.dataset.edited) {
         syncConnStatus(true, accountSignedIn ? 'Подключено · аккаунт Nox' : 'Подключено');
@@ -269,10 +275,10 @@
         });
     }
 
-    function open() {
+    function open(returnFocusEl) {
       if (!backdrop.hidden) return;
       syncFromState(store.state);
-      lastFocus = document.activeElement;
+      lastFocus = returnFocusEl || document.activeElement;
       opener = lastFocus && lastFocus.setAttribute && lastFocus.hasAttribute('aria-haspopup') ? lastFocus : null;
       if (opener) opener.setAttribute('aria-expanded', 'true');
       backdrop.hidden = false;
@@ -335,7 +341,7 @@
     });
 
     saveBtn.addEventListener('click', async () => {
-      const nextTier = modelSelect.value === 'smart' ? 'smart' : 'fast';
+      const nextTier = selectedTier === 'smart' ? 'smart' : 'fast';
       if (typeof store.setTier === 'function') store.setTier(nextTier);
       if (bridge && bridge.has('setSetting')) {
         try {

@@ -30,8 +30,16 @@
     done: 'Выполнено', running: 'Выполняется', pending: 'Ждёт решения',
     cancelled: 'Остановлено',
   };
+  const ISSUE_STATES = new Set(['unverified', 'failed', 'error', 'refused']);
+  const WEB_LOOKUPS = new Set(['web_search', 'web_fetch', 'web_wiki', 'web_research']);
+
+  function unresolvedActions(turn) {
+    return (turn.actions || []).filter((action) => ISSUE_STATES.has(action.status)
+      && !(turn.searchSources?.length && WEB_LOOKUPS.has(action.tool) && action.status !== 'refused'));
+  }
   const SAVE_DENY_TOOLS = new Set([
-    'mail_send', 'pc_shutdown', 'shell_run', 'app_close', 'ui_close_window',
+    'mail_send', 'pc_shutdown', 'shell_run', 'terminal_exec', 'terminal_start', 'terminal_write', 'terminal_stop',
+    'os_kill', 'app_close', 'ui_close_window',
     'app_install', 'windows_close_all', 'window_close_active',
     'forget', 'deal_clear', 'cancel_reminder', 'study_session',
   ]);
@@ -49,6 +57,7 @@
     'apps_find', 'apps_scan', 'apps_usage', 'app_search', 'deals_hanging',
     'list_reminders', 'library_list', 'skills_list', 'skill_read',
     'goal_list', 'long_task_list', 'task_list', 'command_list',
+    'terminal_read', 'os_sysinfo', 'os_processes', 'fs_glob', 'fs_grep', 'fs_read_lines',
   ]);
   const SAVE_FAILED_STATUSES = new Set(['error', 'failed', 'refused', 'unverified', 'cancelled', 'canceled', 'pending', 'running', 'skipped']);
 
@@ -317,7 +326,9 @@
         });
       }
       const status = turn.cancelled ? 'cancelled' : turn.workStatus;
-      const labelText = liveWork?.text || WORK_LABELS[status] || 'Ход работы';
+      const issues = unresolvedActions(turn);
+      const issue = !liveWork && ['unverified', 'failed'].includes(status) && issues.length === 1 ? issues[0] : null;
+      const labelText = liveWork?.text || (issue && toolTitle(issue.tool)) || WORK_LABELS[status] || 'Ход работы';
       row.dataset.state = liveWork?.state || status || '';
 
       const dot = document.createElement('span');
@@ -742,6 +753,7 @@
       const hasText = Boolean(item.text?.trim());
       const cancelled = !isActive && item.cancelled;
       const preparing = isActive && !hasText && !liveWork;
+      const working = isActive && liveWork?.state === 'running';
       const savedWork = keepWork ? msg.querySelector('.ae-details-wrap') : null;
       const focusedWork = document.activeElement?.closest?.('.ae-step-line');
       const restoreStop = !savedWork && focusedWork?.closest('.ae-msg') === msg
@@ -750,7 +762,7 @@
       for (const child of Array.from(msg.children)) {
         if (child !== reply && child !== savedWork) child.remove();
       }
-      if (hasText || preparing || cancelled) {
+      if (hasText || preparing || working || cancelled) {
         if (!reply) {
           reply = document.createElement('div');
           reply.className = 'ae-reply';
@@ -810,7 +822,7 @@
       if (hasText || cancelled) {
         const body = document.createElement('div');
         body.className = 'ae-assistant-body md';
-        if (hasText) body.append(md.renderMarkdown(item.text, { onOpenUrl: openSourceUrl }));
+        if (hasText) body.append(md.renderMarkdown(scrub(item.text), { onOpenUrl: openSourceUrl }));
         if (cancelled) {
           const stopped = document.createElement('p');
           stopped.className = 'ae-reply-stopped';
@@ -819,12 +831,36 @@
         }
         const shouldFold = !isActive && !cancelled && item.text?.length > 1600;
         replyContent.replaceChildren(shouldFold ? foldReply(item, body) : body);
+      } else if (!preparing && replyContent) {
+        replyContent.replaceChildren();
       }
 
       if (reply?.parentElement === msg) {
         const copyBtn = reply.querySelector('.ae-msg-copy');
+        let workEl = reply.querySelector('.ae-reply-working');
+        if (working) {
+          const nextLabel = liveWork.workLabel || 'Работаю';
+          if (!workEl) {
+            workEl = document.createElement('div');
+            workEl.className = 'ae-reply-working';
+            workEl.setAttribute('aria-hidden', 'true');
+            const label = document.createElement('span');
+            label.className = 'ae-reply-working-label';
+            label.textContent = nextLabel;
+            const dots = document.createElement('span');
+            dots.className = 'ae-reply-working-dots';
+            dots.textContent = '…';
+            workEl.append(label, dots);
+            reply.insertBefore(workEl, copyBtn);
+          } else {
+            const label = workEl.querySelector('.ae-reply-working-label');
+            if (label && label.textContent !== nextLabel) label.textContent = nextLabel;
+          }
+        } else {
+          workEl?.remove();
+        }
         const copyText = cancelled ? replyContent.innerText || replyContent.textContent : item.text;
-        copyBtn.disabled = preparing;
+        copyBtn.disabled = preparing || (!hasText && !cancelled);
         copyBtn.onclick = async () => {
           if (await md.copyPlain(copyText)) {
             copyBtn.replaceChildren(icon('check'));
@@ -859,20 +895,18 @@
         msg.append(window.NoxAetherSources.createSourcesPopover(item.searchSources, openSourceUrl, loadIcon));
       }
 
-      const actions = item.actions || [];
-      const action = actions.length === 1 ? actions[0] : actions.findLast((a) => a.tool === 'presentation_open');
-      if (!isActive && !item.cancelled && !partial.length && ['confirmed', 'unverified', 'failed', 'error', 'refused'].includes(action?.status)) {
+      for (const action of !isActive && !item.cancelled && !partial.length ? unresolvedActions(item) : []) {
         const outcome = document.createElement('div');
         outcome.className = 'ae-action-outcome';
         outcome.dataset.status = action.status;
         const label = document.createElement('span');
-        label.textContent = action.tool === 'presentation_open' && action.status === 'unverified'
-          ? 'Открытие презентации не подтверждено' : ACTION_LABELS[action.status];
-        outcome.append(icon(action.status === 'confirmed' ? 'check' : 'alert'), label);
-        if (action.evidence) {
+        label.textContent = `${toolTitle(action.tool)} · ${ACTION_LABELS[action.status]}`;
+        outcome.append(icon('alert'), label);
+        const reason = action.evidence || action.summary;
+        if (reason) {
           const evidence = document.createElement('span');
           evidence.className = 'ae-action-evidence';
-          evidence.textContent = scrub(action.evidence);
+          evidence.textContent = scrub(reason);
           outcome.append(evidence);
         }
         msg.append(outcome);
@@ -951,7 +985,25 @@
         return { state: 'waiting', text: 'Ждёт решения' };
       }
       if (active.actions.length || st.handsActive || ['searching', 'verifying'].includes(st.trackerState)) {
-        return { state: 'running', text: store.getLiveWorkText() || 'Выполняется' };
+        const sourceCount = active.sources?.length || 0;
+        const lastAct = active.actions.at(-1);
+        const text = store.getLiveWorkText() || 'Работаю…';
+        const isSearching = st.trackerState === 'searching'
+          || (lastAct?.status === 'running' && /^(web_search|web_wiki|web_fetch|web_research|workspace_search|fs_glob|fs_grep)$/.test(lastAct.tool || ''));
+        let workLabel = 'Работаю';
+        if (lastAct?.progress && lastAct.status === 'running') {
+          workLabel = text.replace(/…$/, '');
+        } else if (sourceCount > 0 && isSearching) {
+          const a = Math.abs(sourceCount) % 100;
+          const b = a % 10;
+          const sitesWord = (a > 10 && a < 20) ? 'сайтах' : (b === 1 ? 'сайте' : 'сайтах');
+          workLabel = `Поиск на ${sourceCount} ${sitesWord}`;
+        } else if (isSearching) {
+          workLabel = 'Ищу в интернете';
+        } else if (st.trackerState === 'verifying') {
+          workLabel = 'Проверяю';
+        }
+        return { state: 'running', text, workLabel };
       }
       return null;
     }

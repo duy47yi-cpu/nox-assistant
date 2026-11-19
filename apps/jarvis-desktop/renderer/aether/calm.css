@@ -37,7 +37,7 @@ html[data-aether][data-theme="dark"] {
   --ae-focus-ring: color-mix(in srgb, var(--lx-accent-glow, #5070DD) 55%, #FFFFFF);
 }
 
-html[data-aether]:is([data-theme="light"], [data-theme="snow"]) {
+html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"]) {
   --ae-focus-ring: var(--focus, var(--hue, var(--accent)));
   --ae-line-thin: color-mix(in srgb, var(--border) 55%, transparent);
   --ae-line-soft: color-mix(in srgb, var(--border) 40%, transparent);
@@ -199,7 +199,7 @@ html[data-aether][data-theme] .lx-modal-foot {
   border-color: var(--ae-line-thin);
 }
 
-html[data-aether]:is([data-theme="light"], [data-theme="snow"]) .ae-rail-v2 {
+html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"]) .ae-rail-v2 {
   --rlx-shadow: 0 4px 16px color-mix(in srgb, var(--text) 5%, transparent);
   --rlx-line: color-mix(in srgb, var(--border) 62%, transparent);
   --rlx-pill-bg: color-mix(in srgb, var(--surface) 95%, var(--bg));
@@ -207,7 +207,7 @@ html[data-aether]:is([data-theme="light"], [data-theme="snow"]) .ae-rail-v2 {
     0 8px 20px color-mix(in srgb, var(--text) 10%, transparent);
 }
 
-html[data-aether]:is([data-theme="light"], [data-theme="snow"]) .ae-utility-rail {
+html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"]) .ae-utility-rail {
   background: color-mix(in srgb, var(--surface) 74%, var(--bg));
 }
 
@@ -252,10 +252,10 @@ html[data-aether][data-theme] .ae-sidebar-wrap.is-open .ae-sidebar {
 .ae-chat-list { padding: 4px 8px 18px; gap: 4px; }
 .ae-chat-group-title {
   padding: 14px 10px 6px;
-  font-size: var(--ae-fs-cap);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: var(--ae-fs-meta);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--text-3);
 }
 .ae-chat-row {
@@ -310,7 +310,7 @@ html[data-aether][data-theme] .ae-sidebar-wrap.is-open .ae-sidebar {
   background: color-mix(in srgb, var(--surface) 30%, transparent);
 }
 
-html[data-aether]:is([data-theme="light"], [data-theme="snow"]) .ae-chat-view {
+html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"]) .ae-chat-view {
   background: color-mix(in srgb, var(--surface) 62%, transparent);
   border-color: var(--ae-line-thin);
 }
@@ -537,7 +537,7 @@ html[data-aether] .ae-chat-view .ae-user-bubble {
   box-shadow: 0 10px 28px color-mix(in srgb, var(--text) 7%, rgba(0, 0, 0, 0.14));
 }
 
-html[data-aether]:is([data-theme="light"], [data-theme="snow"]):not([data-glass="off"]) .ae-composer {
+html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"]):not([data-glass="off"]) .ae-composer {
   background: color-mix(in srgb, var(--surface) 64%, transparent);
   border-color: color-mix(in srgb, var(--border) 72%, transparent);
   box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 6%, transparent);
@@ -752,10 +752,10 @@ html[data-aether][data-theme] :is(.lx-input, .lx-select) {
 }
 .ae-orb-fields { border-top-color: var(--ae-line-soft); gap: 12px 16px; }
 .ae-group-label {
-  font-size: var(--ae-fs-cap);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: var(--ae-fs-meta);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--text-3);
 }
 .ae-subtab {
@@ -1347,25 +1347,25 @@ html[data-aether][data-theme] :is(.lx-empty-box, .ae-empty-pane)::before {
   50% { opacity: 0.45; }
 }
 
+html:not([data-animations="off"]) .ae-step-line[data-state="running"] .ae-step-dot {
+  animation: aeCalmDotPulse 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  html:not([data-animations="off"]):not([data-motion="off"]) :is(.ae-artifact-card, .ae-partial-card, .ae-error-card, .ae-approval-card) {
+  html:not([data-animations="off"]) :is(.ae-artifact-card, .ae-partial-card, .ae-error-card, .ae-approval-card) {
     animation: aeCalmCardIn 180ms cubic-bezier(0.16, 1, 0.3, 1);
-  }
-  html:not([data-animations="off"]):not([data-motion="off"]) .ae-step-line[data-state="running"] .ae-step-dot {
-    animation: aeCalmDotPulse 1.6s ease-in-out infinite;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ae-nav-btn, .ae-chat-row, .ae-btn-new-chat, .ae-composer, .ae-user-bubble,
   .ae-settings-nav-btn, .ae-theme-card, .ae-orb-choice, .ae-grid-card, .lx-tree-row,
-  .ae-artifact-card, .ae-partial-card, .ae-error-card, .ae-approval-card, .ae-step-dot {
+  .ae-artifact-card, .ae-partial-card, .ae-error-card, .ae-approval-card {
     transition: none !important;
     animation: none !important;
   }
 }
-html[data-animations="off"] *,
-html[data-motion="off"] * {
+html[data-animations="off"] * {
   animation: none !important;
   transition: none !important;
 }
@@ -1427,12 +1427,12 @@ html[data-aether][data-theme] .ae-cat-block-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  padding-bottom: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-2);
+  padding-bottom: 4px;
   border-bottom: 1px solid var(--ae-line-thin);
 }
 html[data-aether][data-theme] .ae-cat-block-count {
@@ -1678,4 +1678,668 @@ html[data-aether][data-theme] .lx-cmd-inspector {
     padding: 9px 11px;
     gap: 6px;
   }
+}
+
+/* ── 12. Витрина сфер, фильтр тем и готовые шрифтовые пары (без лишнего шума) ── */
+html[data-aether][data-theme] .ae-orb-choice-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-orb-mini-ico {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  color: var(--text-3);
+}
+html[data-aether][data-theme] .ae-orb-choice.is-active .ae-orb-mini-ico {
+  color: var(--accent);
+}
+html[data-aether][data-theme] .ae-orb-test-btn {
+  margin-top: 8px;
+  border: 1px solid var(--ae-line-thin);
+}
+html[data-aether][data-theme] .ae-orb-color-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-orb-color-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 10px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 24%, transparent);
+}
+html[data-aether][data-theme] .ae-theme-filter-row {
+  margin-bottom: 12px;
+}
+html[data-aether][data-theme] .ae-orb-cards-grid[data-count="4"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 1080px) {
+  html[data-aether][data-theme] .ae-theme-gallery {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+html[data-aether][data-theme] .ae-theme-card[hidden] {
+  display: none;
+}
+html[data-aether][data-theme] .ae-font-pairs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+html[data-aether][data-theme] .ae-font-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 8px;
+}
+html[data-aether][data-theme] .ae-font-pair-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--ae-r-md);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-card-bg-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .14s ease, border-color .14s ease;
+}
+html[data-aether][data-theme] .ae-font-pair-card:hover {
+  background: var(--ae-chip-hover);
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--border));
+}
+html[data-aether][data-theme] .ae-font-pair-card.is-active {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 56%, var(--border));
+}
+html[data-aether][data-theme] .ae-font-pair-card strong {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-font-pair-desc {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+/* ── Быстрые настройки в шапке (Nox AI, сфера, звук, оформление) ── */
+html[data-aether][data-theme] .ae-quick-settings {
+  width: min(352px, calc(100vw - 24px));
+  padding: 12px 14px 14px;
+  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+  border-radius: var(--ae-r-panel);
+  border: 1px solid var(--ae-line-thin);
+  background: color-mix(in srgb, var(--surface) 96%, var(--bg));
+  box-shadow: var(--shadow-pop, 0 14px 36px rgba(0, 0, 0, 0.34));
+}
+html[data-aether][data-theme] .ae-quick-settings[hidden] { display: none; }
+
+html[data-aether][data-theme] .ae-qs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--ae-line-soft);
+}
+html[data-aether][data-theme] .ae-qs-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-qs-link {
+  border: 0;
+  background: transparent;
+  padding: 4px 6px;
+  border-radius: var(--ae-r-sm);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+  transition: background-color .14s ease;
+}
+html[data-aether][data-theme] .ae-qs-link:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+html[data-aether][data-theme] .ae-qs-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ae-line-soft);
+}
+html[data-aether][data-theme] .ae-qs-sec:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+html[data-aether][data-theme] .ae-qs-sec-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+/* Карточка входа в «Настройки Nox AI» внутри быстрых настроек */
+html[data-aether][data-theme] .ae-qs-ai-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--ae-r-card);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .14s ease, border-color .14s ease;
+}
+html[data-aether][data-theme] .ae-qs-ai-card:hover {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent) 56%, var(--border));
+}
+html[data-aether][data-theme] .ae-qs-ai-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 32px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+html[data-aether][data-theme] .ae-qs-ai-ico > svg { width: 16px; height: 16px; }
+html[data-aether][data-theme] .ae-qs-ai-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+html[data-aether][data-theme] .ae-qs-ai-text strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-qs-ai-sub {
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+html[data-aether][data-theme] .ae-qs-ai-chev {
+  color: var(--text-3);
+  display: inline-flex;
+}
+html[data-aether][data-theme] .ae-qs-ai-chev > svg { width: 16px; height: 16px; }
+
+html[data-aether][data-theme] .ae-qs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+  border: 0;
+  padding: 2px 0;
+}
+html[data-aether][data-theme] .ae-qs-label-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+html[data-aether][data-theme] .ae-qs-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-qs-meta {
+  font-size: 11px;
+  color: var(--text-3);
+}
+html[data-aether][data-theme] .ae-qs-col-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Тумблер кнопки (Панель сферы) */
+html[data-aether][data-theme] .ae-qs-switch {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+  flex: 0 0 38px;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+html[data-aether][data-theme] .ae-qs-switch::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transition: transform .16s ease, background-color .16s ease;
+}
+html[data-aether][data-theme] .ae-qs-switch.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+html[data-aether][data-theme] .ae-qs-switch.is-on::before {
+  transform: translateX(16px);
+  background: var(--accent-ink);
+}
+
+/* Единый вид тумблеров-переключателей внутри быстрых настроек */
+html[data-aether][data-theme] .ae-quick-settings input.ae-checkbox[role="switch"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+  flex: 0 0 38px;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+html[data-aether][data-theme] .ae-quick-settings input.ae-checkbox[role="switch"]::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transition: transform .16s ease, background-color .16s ease;
+}
+html[data-aether][data-theme] .ae-quick-settings input.ae-checkbox[role="switch"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+html[data-aether][data-theme] .ae-quick-settings input.ae-checkbox[role="switch"]:checked::before {
+  transform: translateX(16px);
+  background: var(--accent-ink);
+}
+
+/* Ползунок в быстрых настройках */
+html[data-aether][data-theme] .ae-qs-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border: 0;
+  min-height: 0;
+  padding: 2px 0;
+}
+html[data-aether][data-theme] .ae-qs-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+html[data-aether][data-theme] .ae-qs-val {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+html[data-aether][data-theme] .ae-qs-range {
+  width: 100% !important;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* Быстрые кружки тем */
+html[data-aether][data-theme] .ae-qs-swatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-qs-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform .12s ease, box-shadow .12s ease;
+}
+html[data-aether][data-theme] .ae-qs-swatch > i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: block;
+}
+html[data-aether][data-theme] .ae-qs-swatch:hover { transform: scale(1.08); }
+html[data-aether][data-theme] .ae-qs-swatch.is-active {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--accent);
+}
+
+/* ── Сегментированные пилюли (как в Luxify) ── */
+html[data-aether][data-theme] .ae-seg-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--ae-line-thin);
+  background: color-mix(in srgb, var(--bg) 56%, var(--surface-2));
+}
+html[data-aether][data-theme] .ae-seg-group.ae-seg-full {
+  display: flex;
+  width: 100%;
+}
+html[data-aether][data-theme] .ae-seg-btn {
+  flex: 1 1 0;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .14s ease, color .14s ease;
+}
+html[data-aether][data-theme] .ae-seg-btn:hover:not(.is-active) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+html[data-aether][data-theme] .ae-seg-btn.is-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* ── Карточки режима работы в модалке «Настройки Nox AI» ── */
+html[data-aether][data-theme] .lx-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+html[data-aether][data-theme] .lx-tier-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--ae-r-card);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-card-bg-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .14s ease, background-color .14s ease;
+}
+html[data-aether][data-theme] .lx-tier-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--border));
+  background: var(--ae-chip-hover);
+}
+html[data-aether][data-theme] .lx-tier-card.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+html[data-aether][data-theme] .lx-tier-card-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+html[data-aether][data-theme] .lx-tier-card-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+/* ── Готовые стили оформления и кнопка сброса секции ── */
+html[data-aether][data-theme] .ae-panel-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+html[data-aether][data-theme] .ae-panel-head-row > h2 {
+  font-size: var(--ae-fs-sub);
+  font-weight: 600;
+  margin: 0;
+}
+html[data-aether][data-theme] .ae-panel-reset-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--ae-line-thin);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  transition: background-color .14s ease, color .14s ease, border-color .14s ease;
+}
+html[data-aether][data-theme] .ae-panel-reset-btn:hover {
+  background: var(--ae-chip-hover);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+
+html[data-aether][data-theme] .ae-style-presets-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+}
+@media (min-width: 900px) {
+  html[data-aether][data-theme] .ae-style-presets-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+html[data-aether][data-theme] .ae-style-preset-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: var(--ae-r-card);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-card-bg-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .14s ease, border-color .14s ease;
+}
+html[data-aether][data-theme] .ae-style-preset-card:hover {
+  background: var(--ae-chip-hover);
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--border));
+}
+html[data-aether][data-theme] .ae-style-preset-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+html[data-aether][data-theme] .ae-style-preset-swatches > i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--text) 20%, transparent);
+  display: block;
+}
+html[data-aether][data-theme] .ae-style-preset-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+html[data-aether][data-theme] .ae-style-preset-meta strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-style-preset-desc {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+html[data-aether][data-theme] .ae-field-span-2 {
+  grid-column: 1 / -1;
+}
+html[data-aether][data-theme] .ae-custom-color-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ── 2D HSV-пикер «Свой цвет» (стиль Luxify) ── */
+html[data-aether][data-theme] .ae-cp-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: grid;
+  place-items: center;
+  background: var(--scrim, rgba(0, 0, 0, 0.55));
+  backdrop-filter: blur(4px);
+}
+html[data-aether][data-theme] .ae-cp-dialog {
+  width: min(328px, calc(100vw - 24px));
+  padding: 16px;
+  border-radius: var(--ae-r-panel);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-dialog, 0 24px 64px rgba(0, 0, 0, 0.45));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+html[data-aether][data-theme] .ae-cp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+html[data-aether][data-theme] .ae-cp-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+html[data-aether][data-theme] .ae-cp-close {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-cp-close:hover {
+  background: var(--ae-chip-hover);
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-cp-pad-wrap {
+  position: relative;
+  width: 100%;
+  height: 172px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--ae-line-thin);
+  cursor: crosshair;
+}
+html[data-aether][data-theme] .ae-cp-pad {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+html[data-aether][data-theme] .ae-cp-reticle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+html[data-aether][data-theme] .ae-cp-hue-wrap {
+  display: flex;
+  align-items: center;
+}
+html[data-aether][data-theme] .ae-cp-hue {
+  width: 100%;
+  height: 12px;
+  appearance: none;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff3b30, #ffcc00, #34c759, #32ade6, #007aff, #af52de, #ff2d55, #ff3b30);
+  outline: none;
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-cp-hue::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: 2px solid rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-cp-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+html[data-aether][data-theme] .ae-cp-swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  flex: 0 0 30px;
+  border: 1px solid var(--ae-line-thin);
+}
+html[data-aether][data-theme] .ae-cp-hex {
+  width: 96px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  padding: 5px 8px;
+}
+html[data-aether][data-theme] .ae-cp-contrast {
+  font-size: 11px;
+  color: var(--text-2);
+  flex: 1;
+  text-align: right;
+}
+html[data-aether][data-theme] .ae-cp-quicks {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-cp-qdot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--text) 20%, transparent);
+  cursor: pointer;
+  padding: 0;
+  transition: transform .12s ease;
+}
+html[data-aether][data-theme] .ae-cp-qdot:hover { transform: scale(1.12); }
+html[data-aether][data-theme] .ae-cp-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
 }

@@ -423,4 +423,23 @@ test('systemToolsFactory: экспорты сохранены, volume_set/app_op
   assert.deepEqual(spawnCalls[0].args, ['-new-tab', 'https://example.com/']);
   const urlVerify = await urlOpen.verify({ url: 'https://example.com' }, urlRes, { pollTimeoutMs: 50 });
   assert.equal(urlVerify.status, 'confirmed');
+
+  // url_open с явным выбором браузера открывает ссылку сразу в нём, без app_open и ui_type
+  const chromeTools = systemToolsFactory({
+    runner: async () => ({ ok: true, data: { stdout: 'True' } }),
+    spawn: (exe, args) => {
+      spawnCalls.push({ exe, args });
+      return { once: (ev, cb) => { if (ev === 'spawn') setImmediate(cb); }, unref() {} };
+    },
+    getBrowserExe: () => 'C:\\Program Files\\Mozilla Firefox\\firefox.exe',
+    fsImpl: { existsSync: (p) => /chrome\.exe$/i.test(p) },
+  });
+  const urlInChrome = byName(chromeTools, 'url_open');
+  const chromeRes = await urlInChrome.run({ url: 'https://youtube.com', browser: 'chrome' });
+  assert.equal(chromeRes.ok, true);
+  assert.match(spawnCalls[1].exe, /chrome\.exe$/i);
+  assert.deepEqual(spawnCalls[1].args, ['https://youtube.com/']);
+  const missingBrowser = await urlInChrome.run({ url: 'https://youtube.com', browser: 'нет-такого-браузера' });
+  assert.equal(missingBrowser.ok, false);
+  assert.match(missingBrowser.summary, /не найден/);
 });

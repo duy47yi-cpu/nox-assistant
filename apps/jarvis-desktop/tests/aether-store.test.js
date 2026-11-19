@@ -238,7 +238,11 @@ test('Store: после отмены незавершённая карточка
 
   store.onAgentEvent({ type: 'quick_user', text: 'Найди факты о Риме' });
   store.onAgentEvent({ type: 'tool_start', id: 'r1', name: 'web_research', step: 1, status: 'running' });
+  store.onAgentEvent({ type: 'tool_progress', id: 'r1', total: 5, completed: 2 });
+  assert.equal(store.getLiveWorkText(), 'Проверяю источники (2 из 5)…');
   store.onAgentEvent({ type: 'done', status: 'cancelled', cancelled: true, replyText: '' });
+  store.onAgentEvent({ type: 'tool_progress', id: 'r1', total: 5, completed: 3 });
+  assert.equal(store.state.activeTurn, null);
 
   const last = store.state.feedItems.filter((i) => i.kind === 'assistant').at(-1);
   assert.equal(last.cancelled, true);

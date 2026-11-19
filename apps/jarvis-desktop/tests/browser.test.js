@@ -58,7 +58,7 @@ function setup(opts = {}) {
     timeoutMs: opts.timeoutMs || 2000,
     settleMs: 0,
   });
-  const tools = Object.fromEntries(browserTools(page).map((t) => [t.name, t]));
+  const tools = Object.fromEntries(browserTools(page, page, { enablePayments: opts.enablePayments }).map((t) => [t.name, t]));
   return { page, tools, made };
 }
 
@@ -110,6 +110,35 @@ test('browser_click повторно проверяет кнопку после 
   assert.equal(result.ok, false);
   assert.match(result.summary, /оплату делает владелец сам/);
   assert.equal(clicks, 0);
+});
+
+test('оплата нажимает лишь кнопку по одобренной сумме, а изменение заказа требует нового решения', async () => {
+  let clicks = 0;
+  const body = { innerText: 'Магазин. Итого 500 ₽' };
+  const el = { isConnected: true, disabled: false, tagName: 'BUTTON', innerText: 'Оплатить заказ',
+    getAttribute: () => '', closest: () => null, scrollIntoView() {}, focus() {},
+    click() { clicks += 1; body.innerText = 'Заказ оплачен'; } };
+  const { tools } = setup({ enablePayments: true, script: (code, wc) => {
+    if (code.includes('el.click()')) return vm.runInNewContext(code, { window: { __noxEls: [el] }, location: { href: wc.url }, document: { body } });
+    if (code.includes('__noxEls = els')) return snapshot({ url: wc.url, text: body.innerText });
+  } });
+  await tools.browser_open.run({ url: 'https://example.com/order' });
+  const pay = tools.browser_pay;
+  const args = { index: 1, total: 'Итого 500 ₽' };
+  const approval = await pay.prepareApproval(args);
+  assert.match(approval.detail, /example\.com.*500 ₽/);
+  assert.equal((await pay.run(args)).ok, false);
+  body.innerText = 'Магазин. Итого 510 ₽';
+  const ctx = { approvalToken: approval.token };
+  assert.equal((await pay.run(args, ctx)).ok, false);
+  assert.equal(clicks, 0);
+  body.innerText = 'Магазин. Итого 500 ₽';
+  assert.equal((await pay.run(args, ctx)).ok, false);
+  const fresh = { approvalToken: (await pay.prepareApproval(args)).token };
+  const result = await checkEffect(pay, args, await pay.run(args, fresh), fresh);
+  assert.equal(result.verified, 'confirmed');
+  assert.equal((await pay.run(args, fresh)).ok, false);
+  assert.equal(clicks, 1);
 });
 
 test('риски, окно создаётся лениво, настройки окна закрыты', () => {

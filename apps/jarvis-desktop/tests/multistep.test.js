@@ -47,22 +47,31 @@ test('музыка с другим делом в той же просьбе ух
 function fakeUrlOpen(opened) {
   return {
     name: 'url_open',
-    async run(args) { opened.push(args.url); return { ok: true, summary: 'открыто', data: { host: new URL(args.url).host } }; },
+    async run(args) {
+      opened.push(typeof args === 'string' ? args : args.url);
+      if (opened.fullArgs) opened.fullArgs.push(args);
+      return { ok: true, summary: 'открыто', data: { host: new URL(args.url).host } };
+    },
     async verify() { return { status: 'confirmed', evidence: 'окно найдено' }; },
   };
 }
 
 test('youtube_play открывает первое видео с нужной секунды, без видео — страницу поиска', async () => {
   const opened = [];
+  opened.fullArgs = [];
   const [found] = youtubeTools(fakeUrlOpen(opened), { find: async () => [{ id: 'abcdefghijk', title: 'Моргенштерн — Песня', url: 'https://www.youtube.com/watch?v=abcdefghijk' }] });
   const res = await found.run({ query: 'моргенштерн', start: 16 }, {});
   assert.equal(res.ok, true);
   assert.match(opened[0], /[?&]t=16s/);
   assert.match(res.summary, /16-й секунды/);
 
+  const resBrowser = await found.run({ query: 'моргенштерн', browser: 'firefox' }, {});
+  assert.equal(resBrowser.ok, true);
+  assert.equal(opened.fullArgs[1].browser, 'firefox');
+
   const [missing] = youtubeTools(fakeUrlOpen(opened), { find: async () => [] });
   const res2 = await missing.run({ query: 'моргенштерн', start: 16 }, {});
-  assert.match(opened[1], /results\?search_query=/);
+  assert.match(opened[2], /results\?search_query=/);
   assert.match(res2.summary, /перемотку сделать не удалось/);
 });
 

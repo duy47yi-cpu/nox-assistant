@@ -255,6 +255,7 @@
     browser_tab_read: 'Чтение вкладки браузера',
     browser_scroll: 'Прокрутка страницы',
     browser_click: 'Нажатие на странице',
+    browser_pay: 'Оплата заказа',
     browser_type: 'Ввод на странице',
     code_test: 'Запуск тестов',
     code_read: 'Чтение кода',
@@ -277,6 +278,18 @@
     workspace_list: 'Список файлов',
     mail_send: 'Отправка письма',
     mail_unread: 'Непрочитанные письма',
+    terminal_exec: 'Команда терминала',
+    terminal_start: 'Запуск процесса в терминале',
+    terminal_read: 'Чтение вывода терминала',
+    terminal_write: 'Ввод в терминал',
+    terminal_stop: 'Остановка процесса в терминале',
+    os_sysinfo: 'Сведения о системе',
+    os_processes: 'Список процессов',
+    os_kill: 'Завершение процесса',
+    fs_glob: 'Поиск файлов',
+    fs_grep: 'Поиск по содержимому файлов',
+    fs_read_lines: 'Чтение строк файла',
+    fs_edit: 'Правка файла',
   };
   // Коды риска владельцу не показываем: только слова.
   const RISK_WORDS = { T0: 'чтение', T1: 'действие', T2: 'важное действие', T3: 'необратимое' };
@@ -298,10 +311,21 @@
 
   // Имена инструментов в тексте для показа. Код в ``` и адреса/пути не трогаем.
   // Открытый блок кода (стриминг) считаем до конца текста.
-  const NAME_IN_TEXT = /`?\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b`?/g;
-  const UNKNOWN_TOOL = /^(ui|web|workspace|mission|deal|task|command|skill|skills|apps|app|windows|shell|browser|clipboard|screen|url|library|lib)_[a-z0-9_]+$/;
+  const NAME_IN_TEXT = /`?\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b`?/gi;
+  const UNKNOWN_TOOL = /^(?:(?:ui|web|workspace|mission|deal|task|command|skill|skills|apps|app|windows|shell|terminal|os|fs|browser|clipboard|screen|url|library|lib)_[a-z0-9_]+|(?:open|close|get|run|search|read|write)_(?:browser|website|site|weather|terminal|app|file|url|youtube|spotify))$/;
+  const TOOL_NARRATION = /(?:выполняю|вызываю|запускаю)[ \t]+(?:(?:команду|инструмент)[ \t]+)?`?([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b`?/gi;
+  const PROGRESS_WORDS = {
+    open_browser: 'Открываю сайт', browser_open: 'Открываю сайт', url_open: 'Открываю сайт',
+    web_search: 'Ищу информацию', web_research: 'Проверяю источники', web_fetch: 'Читаю страницу',
+    weather_now: 'Проверяю погоду', get_weather: 'Проверяю погоду',
+    terminal_exec: 'Работаю в терминале', shell_run: 'Работаю в терминале', browser_pay: 'Проверяю заказ',
+  };
+  function humanizeNarration(match, rawName) {
+    const name = rawName.toLowerCase();
+    return PROGRESS_WORDS[name] || (TOOL_TITLES[name] || UNKNOWN_TOOL.test(name) ? 'Работаю' : match);
+  }
   const nameWord = (m) => {
-    const n = m.replace(/`/g, '');
+    const n = m.replace(/`/g, '').toLowerCase();
     if (TOOL_TITLES[n] || extraTitles.has(n)) return `«${toolTitle(n)}»`;
     return UNKNOWN_TOOL.test(n) ? '«действие»' : m;
   };
@@ -309,14 +333,14 @@
     const text = String(raw == null ? '' : raw).replace(/\]?<?\]minimax\[>\[[\s\S]*?(?:\]?<?\]minimax\[>\[<\/tool_call>|$)/gi, '');
     return text
       .split(/(```[\s\S]*?(?:```|$)|https?:\/\/\S+|\S*[\\/]\S*)/)
-      .map((part, i) => (i % 2 ? part : part.replace(NAME_IN_TEXT, nameWord)))
+      .map((part, i) => (i % 2 ? part : part.replace(TOOL_NARRATION, humanizeNarration).replace(NAME_IN_TEXT, nameWord)))
       .join('');
   }
 
   // Инструменты поиска: при их запуске шар переходит в «Ищу».
   function isSearchTool(name, args) {
     const n = String(name || '');
-    if (/^(web_search|web_wiki|web_fetch|workspace_search)$/.test(n)) return true;
+    if (/^(web_search|web_wiki|web_fetch|workspace_search|fs_glob|fs_grep)$/.test(n)) return true;
     if (/search|wiki|research|lookup/i.test(n)) return true;
     if (/^mission_add$/.test(n) && args && typeof args === 'object') {
       return /поиск|найд|исслед|search|research/i.test(JSON.stringify(args));

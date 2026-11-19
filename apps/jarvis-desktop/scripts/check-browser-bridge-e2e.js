@@ -973,14 +973,18 @@ async function runElectronRestartCheck() {
     for (const needle of forbidden) {
       if (raw.includes(needle)) leakedFiles.push({ file: path.basename(f), needle });
     }
-    if (path.basename(f) !== 'conversation.json' && raw.includes(CANARY)) {
+    const inChatsDir = path.basename(path.dirname(f)) === 'chats';
+    if (path.basename(f) !== 'conversation.json' && !inChatsDir && raw.includes(CANARY)) {
       leakedFiles.push({ file: path.basename(f), needle: CANARY });
     }
   }
+  const { ChatStorage } = require('../src/chats/book');
   const convPath = path.join(root, 'data', 'conversation.json');
-  const convJson = JSON.parse(fs.readFileSync(convPath, 'utf8'));
+  const convBook = new ChatStorage(convPath).load();
+  const convJson = convBook.toJSON();
   const redactedToolEntries = JSON.stringify(convJson).includes('"textRedacted":true') || JSON.stringify(convJson).includes('textRedacted');
-  const toolEntriesHaveRawText = (Array.isArray(convJson) ? convJson : (convJson.messages || []))
+  const allMessages = convJson.chats.flatMap((c) => c.history || []);
+  const toolEntriesHaveRawText = allMessages
     .filter((m) => m && m.role === 'tool')
     .some((m) => String(m.content || '').includes(CANARY) || String(m.content || '').includes(PAGE_RAW_BODY) || String(m.content || '').includes(INJ_CANARY));
   const settingsJson = JSON.parse(fs.readFileSync(path.join(root, 'data', 'settings.json'), 'utf8'));

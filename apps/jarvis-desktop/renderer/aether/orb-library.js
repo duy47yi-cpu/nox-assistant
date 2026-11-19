@@ -15,6 +15,21 @@
 
   const STORAGE_KEY = 'aether.orbLibrary';
   const DEFAULT_ORB_ID = 'nox:wire';
+  const COLOR_MODES = [
+    { id: 'theme', name: 'Как в теме' },
+    { id: 'emerald', name: 'Изумруд', swatch: '#62D8A3' },
+    { id: 'copper', name: 'Медь', swatch: '#F08A5D' },
+    { id: 'indigo', name: 'Индиго', swatch: '#6EA2FF' },
+    { id: 'gold', name: 'Латунь', swatch: '#E8BA68' },
+    { id: 'silver', name: 'Серебро', swatch: '#D8E0EA' },
+  ];
+  const VALID_COLOR_MODES = new Set(COLOR_MODES.map((c) => c.id));
+  const normalizeColorMode = (value) => {
+    const raw = String(value || '').trim();
+    if (VALID_COLOR_MODES.has(raw)) return raw;
+    if (/^#[0-9a-f]{6}$/i.test(raw)) return raw.toUpperCase();
+    return 'theme';
+  };
 
   const STATE_TO_NOX = {
     idle: 'idle',
@@ -174,7 +189,8 @@
       for (const [id, spec] of registry.entries()) {
         byId[id] = normalizeSettings(spec, savedMap[id]);
       }
-      return { activeId, byId };
+      const colorMode = normalizeColorMode(saved && saved.colorMode);
+      return { activeId, colorMode, byId };
     }
 
     let state = loadState();
@@ -183,7 +199,7 @@
     function saveState() {
       if (!storage || typeof storage.setItem !== 'function') return;
       try {
-        storage.setItem(STORAGE_KEY, JSON.stringify({ activeId: state.activeId, byId: state.byId }));
+        storage.setItem(STORAGE_KEY, JSON.stringify({ activeId: state.activeId, colorMode: state.colorMode, byId: state.byId }));
         const spec = registry.get(state.activeId);
         if (spec && spec.engine === 'nox') storage.setItem('noxOrb', spec.variant);
         if (spec && spec.engine === 'jarvis') storage.setItem('jarvis.orbVariant', spec.variant);
@@ -201,10 +217,20 @@
       const spec = registry.get(state.activeId) || registry.get(DEFAULT_ORB_ID);
       return {
         activeId: spec.id,
+        colorMode: state.colorMode,
         activeSpec: cloneSpec(spec),
         activeSettings: { ...(state.byId[spec.id] || spec.defaults) },
         orbs: list(),
       };
+    }
+
+    function setColorMode(mode) {
+      const next = normalizeColorMode(mode);
+      if (state.colorMode === next) return state.colorMode;
+      state.colorMode = next;
+      saveState();
+      emitChange();
+      return state.colorMode;
     }
 
     function list() {
@@ -329,12 +355,16 @@
       const initialState = spec.engine === 'custom' && !spec.stateMap
         ? (opts.state || 'idle')
         : mapState(stateEngine, opts.state || 'idle');
+      const resolvedColorway = (spec.engine === 'nox' && spec.variant === 'wire' && state.colorMode === 'emerald')
+        ? 'green'
+        : state.colorMode;
       let instance = null;
       if (spec.engine === 'custom' && typeof spec.create === 'function') {
         if (w.NoxOrbsExtra && w.NoxOrbsExtra.ExtraOrb) w.NoxOrbsExtra.ExtraOrb.ignoreSystemMotion = true;
         instance = spec.create(canvas, {
           ...cfg,
           variant: spec.variant,
+          colorway: resolvedColorway,
           state: initialState,
           animated: globalAnim && cfg.animated !== false,
           userAnimated: cfg.animated !== false,
@@ -343,7 +373,7 @@
         if (w.NoxOrb) w.NoxOrb.ignoreSystemMotion = true;
         instance = new w.NoxOrb(canvas, {
           variant: spec.variant,
-          colorway: spec.variant === 'wire' ? 'green' : undefined,
+          colorway: resolvedColorway,
           state: mapState('nox', opts.state || 'idle'),
           scale: cfg.scale || 1,
           animated: globalAnim && cfg.animated !== false,
@@ -394,6 +424,10 @@
         applySettings(nextCfg, gAnim = globalAnim) {
           if (!instance) return;
           const c = nextCfg || getSettings(spec.id);
+          const cw = (spec.engine === 'nox' && spec.variant === 'wire' && state.colorMode === 'emerald')
+            ? 'green'
+            : state.colorMode;
+          if (typeof instance.setColorway === 'function') instance.setColorway(cw);
           if (spec.engine === 'nox') {
             if (typeof instance.setScale === 'function') instance.setScale(c.scale || 1);
             if (typeof instance.setAnimated === 'function') instance.setAnimated(Boolean(gAnim) && c.animated !== false);
@@ -445,10 +479,13 @@
     return {
       STORAGE_KEY,
       DEFAULT_ORB_ID,
+      COLOR_MODES,
       list,
       get,
       getActiveId: () => state.activeId,
       setActive,
+      getColorMode: () => state.colorMode,
+      setColorMode,
       getSettings,
       updateSettings,
       applyPreset,

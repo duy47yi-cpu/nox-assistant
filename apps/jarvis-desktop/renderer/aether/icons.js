@@ -301,60 +301,48 @@
     return svg;
   }
 
-  /* Собственный логотип-сфера Nox: синий градиент + минималистичный белый глиф «N / искра». */
+  /* Собственный знак Nox: чистый матовый диск в цвет акцента активной темы и геометрическая N. */
   function logoSphere(className = '') {
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('viewBox', '0 0 36 36');
     svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('class', className ? `lx-logo-svg ${className}` : 'lx-logo-svg');
-    const defs = document.createElementNS(NS, 'defs');
-    const grad = document.createElementNS(NS, 'radialGradient');
-    grad.setAttribute('id', 'lxNoxSphereGrad');
-    grad.setAttribute('cx', '35%');
-    grad.setAttribute('cy', '28%');
-    grad.setAttribute('r', '75%');
-    const s1 = document.createElementNS(NS, 'stop');
-    s1.setAttribute('offset', '0%');
-    s1.setAttribute('stop-color', '#5B8BFF');
-    const s2 = document.createElementNS(NS, 'stop');
-    s2.setAttribute('offset', '55%');
-    s2.setAttribute('stop-color', '#2559E8');
-    const s3 = document.createElementNS(NS, 'stop');
-    s3.setAttribute('offset', '100%');
-    s3.setAttribute('stop-color', '#0F2A7A');
-    grad.append(s1, s2, s3);
-    defs.append(grad);
 
-    const sphere = document.createElementNS(NS, 'circle');
-    sphere.setAttribute('cx', '18');
-    sphere.setAttribute('cy', '18');
-    sphere.setAttribute('r', '16');
-    sphere.setAttribute('fill', 'url(#lxNoxSphereGrad)');
+    const plate = document.createElementNS(NS, 'rect');
+    plate.setAttribute('x', '2');
+    plate.setAttribute('y', '2');
+    plate.setAttribute('width', '32');
+    plate.setAttribute('height', '32');
+    plate.setAttribute('rx', '10');
+    plate.setAttribute('fill', 'var(--accent, #2559E8)');
 
-    const ring = document.createElementNS(NS, 'circle');
-    ring.setAttribute('cx', '18');
-    ring.setAttribute('cy', '18');
-    ring.setAttribute('r', '15.2');
+    const ring = document.createElementNS(NS, 'rect');
+    ring.setAttribute('x', '2.5');
+    ring.setAttribute('y', '2.5');
+    ring.setAttribute('width', '31');
+    ring.setAttribute('height', '31');
+    ring.setAttribute('rx', '9.5');
     ring.setAttribute('fill', 'none');
-    ring.setAttribute('stroke', 'rgba(255,255,255,0.22)');
+    ring.setAttribute('stroke', 'var(--accent-ink, #FFFFFF)');
+    ring.setAttribute('stroke-opacity', '0.16');
     ring.setAttribute('stroke-width', '1');
 
-    // Геометрический белый глиф Nox: стилизованная N с дугой-искрой
+    // Геометрический глиф Nox: строгая N с точкой-ориентиром
     const glyph = document.createElementNS(NS, 'path');
     glyph.setAttribute('d', 'M12.5 23.5V12.5L23.5 23.5V12.5');
     glyph.setAttribute('fill', 'none');
-    glyph.setAttribute('stroke', '#FFFFFF');
-    glyph.setAttribute('stroke-width', '2.3');
+    glyph.setAttribute('stroke', 'var(--accent-ink, #FFFFFF)');
+    glyph.setAttribute('stroke-width', '2.25');
     glyph.setAttribute('stroke-linecap', 'round');
     glyph.setAttribute('stroke-linejoin', 'round');
 
-    const spark = document.createElementNS(NS, 'circle');
-    spark.setAttribute('cx', '23.5');
-    spark.setAttribute('cy', '12.5');
-    spark.setAttribute('r', '1.6');
-    spark.setAttribute('fill', '#FFFFFF');
+    const dot = document.createElementNS(NS, 'circle');
+    dot.setAttribute('cx', '23.5');
+    dot.setAttribute('cy', '12.5');
+    dot.setAttribute('r', '1.5');
+    dot.setAttribute('fill', 'var(--accent-ink, #FFFFFF)');
 
-    svg.append(defs, sphere, ring, glyph, spark);
+    svg.append(plate, ring, glyph, dot);
     return svg;
   }
 

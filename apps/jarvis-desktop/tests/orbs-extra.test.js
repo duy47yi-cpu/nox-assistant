@@ -131,12 +131,12 @@ function makeEnv({ reduced = false, dpr = 2, size = 360, theme = {} } = {}) {
 
 // ── 1. Реестр ─────────────────────────────────────────────────────────
 
-test('реестр: шесть авторских сфер добавляются к двум сферам Nox, по умолчанию остаётся wire', () => {
+test('реестр: десять авторских сфер добавляются к двум сферам Nox, по умолчанию остаётся wire', () => {
   const lib = createOrbLibrary({ storage: makeMemStorage() });
   const added = extraExports.registerExtraOrbs(lib);
-  assert.equal(added, 6);
+  assert.equal(added, 10);
   const list = json(lib.list());
-  assert.equal(list.length, 8);
+  assert.equal(list.length, 12);
   assert.deepEqual(list.map((o) => o.id), [...BUILTIN_ORBS.map((o) => o.id), ...EXTRA_IDS]);
   assert.equal(lib.getActiveId(), 'nox:wire');
   assert.equal(DEFAULT_ORB_ID, 'nox:wire');
@@ -144,7 +144,7 @@ test('реестр: шесть авторских сфер добавляютс�
     const spec = lib.get(id);
     assert.equal(spec.engine, 'custom');
     assert.equal(spec.stateMap, 'nox');
-    assert.equal(spec.systemLabel, 'Авторские сферы');
+    assert.ok(['Приборы и материал', 'Авторские сферы'].includes(spec.systemLabel), id + ': группа сферы');
     assert.equal(typeof spec.create, 'function');
   }
   // Две сферы Nox не переписаны
@@ -209,9 +209,14 @@ test('настройки, пресеты и сброс независимы у �
 
 test('повторная регистрация не дублирует сферы; загрузчик рядом с библиотекой безопасен', () => {
   const lib = createOrbLibrary({ storage: makeMemStorage() });
-  assert.equal(extraExports.registerExtraOrbs(lib), 6);
+  assert.equal(extraExports.registerExtraOrbs(lib), 10);
   assert.equal(extraExports.registerExtraOrbs(lib), 0);
-  assert.equal(lib.list().filter((o) => EXTRA_IDS.includes(o.id)).length, 6);
+  assert.equal(lib.list().filter((o) => EXTRA_IDS.includes(o.id)).length, 10);
+  // Цвет сферы: сохраняется в библиотеке и валидируется.
+  assert.equal(lib.getColorMode(), 'theme');
+  assert.equal(lib.setColorMode('copper'), 'copper');
+  assert.equal(lib.getColorMode(), 'copper');
+  assert.equal(lib.setColorMode('invalid-color'), 'theme');
   // В Node рядом с библиотекой нет документа — загрузчик молчит, а не падает.
   assert.equal(loadCompanionOrbs(null), false);
   assert.equal(loadCompanionOrbs({}), false);
@@ -252,7 +257,7 @@ test('mount библиотеки отдаёт живой движок: сост�
   const env = makeEnv();
   const lib = env.lib;
   // orbs-extra.js загружается рядом с библиотекой и регистрирует сферы сам
-  assert.equal(json(lib.list()).length, 8);
+  assert.equal(json(lib.list()).length, 12);
   assert.equal(extraExports.registerExtraOrbs(lib), 0, 'повторная регистрация не нужна');
   for (const id of EXTRA_IDS) {
     const handle = lib.mount(env.canvas(), id, { globalAnimated: true, state: 'searching' });

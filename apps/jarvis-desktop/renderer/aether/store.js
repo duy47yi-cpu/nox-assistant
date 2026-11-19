@@ -50,14 +50,28 @@
     return !Array.isArray(feedItems) || feedItems.length === 0;
   }
 
+  const SEARCH_TOOLS = new Set([
+    'web_search', 'web_wiki', 'web_fetch', 'web_research', 'workspace_search', 'fs_glob', 'fs_grep',
+  ]);
+  function sitesRu(n) {
+    const a = Math.abs(Number(n) || 0) % 100;
+    const b = a % 10;
+    if (a > 10 && a < 20) return 'сайтах';
+    return b === 1 ? 'сайте' : 'сайтах';
+  }
+
   // Компактная живая строка для работы ассистента: не больше 1 строки, без спама «Выполняю/Проверяю/Готово».
-  function formatLiveWorkSummary({ trackerState, note, currentAction, pendingApprovalCount }) {
+  function formatLiveWorkSummary({ trackerState, note, currentAction, pendingApprovalCount, sourceCount = 0, hasActions = false }) {
     const cleanOneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
     if (pendingApprovalCount > 0 || trackerState === 'waiting_approval') {
       return 'Жду вашего подтверждения';
     }
     if (trackerState === 'verifying') return 'Проверяю результат…';
     if (currentAction && currentAction.status === 'running') {
+      const progress = currentAction.progress;
+      if (currentAction.tool === 'web_research' && progress) {
+        return progress.completed === 0 ? 'Читаю найденные источники…' : `Проверяю источники (${progress.completed} из ${progress.total})…`;
+      }
       const target = cleanOneLine(currentAction.target);
       if (currentAction.tool === 'app_open' && target) {
         const name = target.split(/[\\/]/).filter(Boolean).at(-1) || target;
@@ -65,20 +79,25 @@
           : /^code\.exe$/i.test(name) ? 'VS Code' : name;
         return `Открываю ${display}…`;
       }
-      const title = cleanOneLine(currentAction.title || 'Выполняю шаг');
+      if (sourceCount > 0 && SEARCH_TOOLS.has(currentAction.tool)) {
+        return `Поиск на ${sourceCount} ${sitesRu(sourceCount)}…`;
+      }
+      const title = cleanOneLine(currentAction.title || 'Работаю');
       const brief = cleanOneLine(currentAction.brief);
       return brief ? `${title}: ${brief}` : `${title}…`;
     }
     const cleanNote = cleanOneLine(note);
-    if (trackerState === 'searching') return cleanNote || 'Ищу в источниках…';
-    if (trackerState === 'acting' || trackerState === 'working') return cleanNote || 'Выполняю действие…';
-    if (trackerState === 'thinking') return cleanNote || 'Думаю…';
-    if (trackerState === 'speaking') return 'Формулирую ответ…';
+    if (sourceCount > 0 && trackerState === 'searching') return `Поиск на ${sourceCount} ${sitesRu(sourceCount)}…`;
+    if (trackerState === 'searching') return cleanNote || 'Ищу в интернете…';
+    if (trackerState === 'acting' || trackerState === 'working') return cleanNote || 'Работаю…';
+    if (trackerState === 'thinking') return cleanNote || (hasActions ? 'Работаю…' : 'Думаю…');
+    if (trackerState === 'speaking') return hasActions ? 'Работаю…' : 'Формулирую ответ…';
     return '';
   }
 
   const CMD_DENY_TOOLS = new Set([
-    'mail_send', 'pc_shutdown', 'shell_run', 'app_close', 'ui_close_window',
+    'mail_send', 'pc_shutdown', 'shell_run', 'terminal_exec', 'terminal_start', 'terminal_write', 'terminal_stop',
+    'os_kill', 'app_close', 'ui_close_window',
     'app_install', 'windows_close_all', 'window_close_active',
     'forget', 'deal_clear', 'cancel_reminder',
   ]);
@@ -96,6 +115,7 @@
     'apps_find', 'apps_scan', 'apps_usage', 'app_search', 'deals_hanging',
     'list_reminders', 'library_list', 'skills_list', 'skill_read',
     'goal_list', 'long_task_list', 'task_list', 'command_list',
+    'terminal_read', 'os_sysinfo', 'os_processes', 'fs_glob', 'fs_grep', 'fs_read_lines',
   ]);
   const CMD_SECRET_KEY = /^(?:password|passwd|pwd|secret|token|api_?key|apikey|access_?token|refresh_?token|access_?key|private_?key|client_?secret|authorization|auth|cookie|cookies|otp|totp|one_?time_?code|credentials?)$/i;
   const CMD_SECRET_LABEL = /(парол[^\s]*|password|passwd|api[\s_-]?key|токен[^\s]*|token|секрет[^\s]*|secret)\s*(?:[:=—–-]|это|is)\s*\S{4,}/i;
@@ -946,6 +966,15 @@
           dropApproval(ev.id);
           notify();
           break;
+        case 'tool_progress': {
+          const action = state.activeTurn?.actionsMap.get(ev.id);
+          if (action?.tool === 'web_research' && action.status === 'running' && Number.isInteger(ev.total)
+              && Number.isInteger(ev.completed) && ev.total > 0 && ev.completed >= 0 && ev.completed <= ev.total) {
+            action.progress = { completed: ev.completed, total: ev.total };
+            notify();
+          }
+          break;
+        }
         case 'error':
           appendError(ev.message, ev.message);
           break;
@@ -1623,12 +1652,15 @@
       toggleTurnDetails,
       isEmptyChat: () => isEmptyChatState(state),
       getLiveWorkText: () => {
-        const action = state.activeTurn?.actions.at(-1);
+        const actions = state.activeTurn?.actions || [];
+        const action = actions.at(-1);
         return formatLiveWorkSummary({
           trackerState: state.trackerState,
           note: state.trackerNote,
-          currentAction: action && { tool: action.tool, title: action.title, target: action.target, status: action.status },
+          currentAction: action && { tool: action.tool, title: action.title, target: action.target, status: action.status, progress: action.progress },
           pendingApprovalCount: state.approvals.queue.length,
+          sourceCount: state.activeTurn?.sources?.length || 0,
+          hasActions: actions.length > 0,
         });
       },
       getOrbEffectiveState,

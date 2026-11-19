@@ -12,7 +12,6 @@
     const bridge = window.NoxAetherBridge;
     const store = window.NoxAetherStore.createStore();
 
-    const topbar = window.NoxAetherTopbar.createTopbar({ store, bridge });
     const accountPanel = window.NoxAetherAccountPanel.createAccountPanel({ store, bridge });
     const historyDrawer = window.NoxAetherHistory.createHistoryDrawer({ store });
     const orbStage = window.NoxAetherOrbStage.createOrbStage({ store });
@@ -20,6 +19,41 @@
     const mcpView = window.NoxAetherMcpView.createMcpView({ store, bridge });
     const settingsView = window.NoxAetherSettingsView.createSettingsView({ store, bridge });
     const aiModal = window.NoxAetherAiModal.createAiModal({ store, bridge });
+
+    let stageCollapsed = false;
+    function isStageVisible(st) {
+      const { aeOrbPos } = document.documentElement.dataset;
+      return st.route === 'chat' && !stageCollapsed && aeOrbPos !== 'hidden';
+    }
+    function toggleStage() {
+      if (store.state.route !== 'chat') {
+        store.setRoute('chat');
+        if (!orbStage.el.hidden && document.documentElement.dataset.aeOrbPos !== 'hidden') return;
+      }
+      if (document.documentElement.dataset.aeOrbPos === 'hidden') {
+        const boot = window.NoxAetherBoot;
+        const workshop = { ...boot.readWorkshop(), orbPosition: 'right' };
+        try { localStorage.setItem(boot.WORKSHOP_KEY, JSON.stringify(workshop)); } catch { /* ignore */ }
+        boot.applyWorkshopToDom(workshop);
+        stageCollapsed = false;
+      } else {
+        stageCollapsed = !stageCollapsed;
+      }
+      syncAll(store.state);
+    }
+
+    const topbar = window.NoxAetherTopbar.createTopbar({
+      store,
+      bridge,
+      aiModal,
+      orbStageId: orbStage.el.id,
+      getStageVisible: () => isStageVisible(store.state),
+      onToggleStage: toggleStage,
+      onOpenSettings: (sec) => {
+        if (sec && typeof settingsView.openSection === 'function') settingsView.openSection(sec);
+        else store.setRoute('settings');
+      },
+    });
     const chatView = window.NoxAetherChatView.createChatView({
       store, bridge, orbStage,
     });
@@ -66,32 +100,11 @@
       return button;
     }
 
-    const aiModalBtn = railButton('lxAiModalBtn', 'Настройки Nox AI', 'sparkles');
-    aiModalBtn.setAttribute('aria-haspopup', 'dialog');
-    aiModalBtn.setAttribute('aria-controls', 'lxAiModal');
-    aiModalBtn.addEventListener('click', () => {
-      aiModal.open();
-      syncAll(store.state);
-    });
-
-    const stageBtn = railButton('aeStageToggle', 'Панель сферы', 'orb');
-    stageBtn.setAttribute('aria-controls', orbStage.el.id);
-    let stageCollapsed = false;
-    stageBtn.addEventListener('click', () => {
-      if (store.state.route !== 'chat') {
-        store.setRoute('chat');
-        if (!orbStage.el.hidden && document.documentElement.dataset.aeOrbPos !== 'hidden') return;
-      }
-      if (document.documentElement.dataset.aeOrbPos === 'hidden') {
-        const boot = window.NoxAetherBoot;
-        const workshop = { ...boot.readWorkshop(), orbPosition: 'right' };
-        try { localStorage.setItem(boot.WORKSHOP_KEY, JSON.stringify(workshop)); } catch { /* ignore */ }
-        boot.applyWorkshopToDom(workshop);
-        stageCollapsed = false;
-      } else {
-        stageCollapsed = !stageCollapsed;
-      }
-      syncAll(store.state);
+    const newChatBtn = railButton('aeRailNewChatBtn', 'Новый чат', 'plus');
+    newChatBtn.addEventListener('click', () => {
+      store.createNewChat();
+      if (store.state.route !== 'chat') store.setRoute('chat');
+      chatView.focusComposer();
     });
 
     // Знак Nox вверху рейки — короткий путь на «Главную».
@@ -114,9 +127,6 @@
     const accountTrigger = accountPanel.el.querySelector('#aeAccountTrigger');
     if (accountTrigger) accountTrigger.dataset.label = 'Аккаунт';
 
-    // Порядок элементов служебной рейки; ниже раскладываем их по смысловым группам.
-    rail.append(aiModalBtn, historyDrawer.trigger, stageBtn, accountPanel.el);
-
     function railGroup(label, ...children) {
       const group = document.createElement('div');
       group.className = 'ae-rail-group';
@@ -138,9 +148,7 @@
     rail.replaceChildren(
       homeBtn,
       railSeparator(),
-      railGroup('Nox AI', aiModalBtn, stageBtn),
-      railSeparator(),
-      railGroup('История', historyDrawer.trigger),
+      railGroup('Чаты', historyDrawer.trigger, newChatBtn),
       railSpacer,
       railSeparator(),
       railGroup('Аккаунт', accountPanel.el)
@@ -148,7 +156,7 @@
 
     appRoot.replaceChildren(topbar.el, rail, mainContent, toastHost, aiModal.el);
 
-    // Открытие и закрытие окна Nox AI не меняет состояние store — подсвечиваем кнопку рейки отдельно.
+    // Открытие и закрытие окна Nox AI обновляет состояние быстрых настроек.
     new MutationObserver(() => syncAll(store.state))
       .observe(aiModal.el, { attributes: true, attributeFilter: ['hidden'] });
 
@@ -177,7 +185,7 @@
       if (orbStage.el.parentNode !== sphereHost) sphereHost.append(orbStage.el);
       orbStage.el.hidden = !isHome && (!isChat || stageCollapsed);
       const { aeOrbPos, aeDayWidgets } = document.documentElement.dataset;
-      const stageVisible = isChat && !stageCollapsed && aeOrbPos !== 'hidden';
+      const stageVisible = isStageVisible(st);
       const docked = !stageVisible || aeOrbPos === 'top';
       dayWidgets.place({
         active: isChat && aeDayWidgets !== 'off',
@@ -185,21 +193,11 @@
         docked,
         workspace: st.currentWorkspaceId,
       });
-      stageBtn.setAttribute('aria-expanded', String(stageVisible));
-      const stageLabel = stageVisible ? 'Свернуть панель сферы' : 'Показать панель сферы';
-      const stageState = store.getOrbEffectiveState();
-      const stageStatus = window.NoxAetherOrbStage.STATE_LABELS[stageState];
-      stageBtn.dataset.state = stageState;
-      stageBtn.title = stageStatus ? `${stageLabel} · ${stageStatus}` : stageLabel;
-      stageBtn.setAttribute('aria-label', stageBtn.title);
 
       // Рейка: активные состояния и aria у служебных кнопок.
       const brandActive = st.route === 'personal';
       homeBtn.classList.toggle('is-active', brandActive);
       homeBtn.setAttribute('aria-current', brandActive ? 'page' : 'false');
-      const aiOpen = aiModal.isOpen();
-      aiModalBtn.classList.toggle('is-active', aiOpen);
-      aiModalBtn.setAttribute('aria-expanded', String(aiOpen));
 
       topbar.render(st);
       accountPanel.render(st);

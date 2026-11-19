@@ -1,6 +1,6 @@
 'use strict';
 
-const SEARCH_TOOLS = new Set(['web_search', 'web_research', 'web_wiki']);
+const SEARCH_TOOLS = new Set(['web_search', 'web_research', 'web_wiki', 'web_fetch', 'currency_rate']);
 const iconCache = new Map();
 const MAX_ICON_BYTES = 64 * 1024;
 
@@ -54,8 +54,11 @@ function mergeSources(target, rows) {
 
 function collectSearchSources(target, name, result) {
   if (!SEARCH_TOOLS.has(name) || result?.ok !== true || !result.data) return;
-  const { results, sources } = result.data;
-  const rows = name === 'web_search' ? results : name === 'web_research' ? sources : [result.data];
+  const { results, sources, text } = result.data;
+  if (name === 'web_fetch' && (typeof text !== 'string' || !text.trim())) return;
+  if (name === 'currency_rate' && result.verified !== 'confirmed') return;
+  const rows = name === 'web_search' ? results : name === 'web_research' && Array.isArray(sources)
+    ? sources.filter((row) => row?.status === 'read') : [result.data];
   if (Array.isArray(rows)) mergeSources(target, rows);
 }
 

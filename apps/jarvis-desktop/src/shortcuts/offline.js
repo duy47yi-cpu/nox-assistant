@@ -11,6 +11,10 @@ const { MAX_MINUTES } = require('../tools/reminders');
 const SITES = {
   ютуб: 'https://www.youtube.com',
   youtube: 'https://www.youtube.com',
+  спотифай: 'https://open.spotify.com',
+  spotify: 'https://open.spotify.com',
+  клод: 'https://claude.ai',
+  claude: 'https://claude.ai',
   гугл: 'https://www.google.com',
   google: 'https://www.google.com',
   википедия: 'https://ru.wikipedia.org',
@@ -24,7 +28,44 @@ const PROGRAMS = {
 
 // Страховка: такие слова никогда не разбираются здесь, даже если шаблон подошёл бы.
 const DANGER = /удал|выключ|перезагруз|отправ|оплат|плат|перевед|купи|продай|пароль/;
+// Отрицания, кавычки и обсуждение самой фразы («как сказать "напомни..."») всегда уходят к модели.
+const QUOTE_CHARS = /["«»„“'`]/;
+const META_OR_NEGATION = /(?:^|[\s,.:;!?])(?:как сказать|как перевести|переведи|что значит|что означает|объясни|пример|приведи пример|почему|зачем|можно ли|если я скажу|когда я говорю|расскажи про|не напоминай|не напомни|не ставь|не включай|не заводи|не засекай|не показывай|не говори|не подсказывай|не надо|не нужно|без таймера|без напоминани|отмени|удали)(?:$|[\s,.:;!?])/iu;
+const CLOCK_DISQUALIFY = /(?:^|[\s,.:;!?])(?:в\s+[а-яёa-z]|на\s+(?:марсе|луне|сервере|часах\s+в)|по\s+(?:гринвичу|москве|мск|utc|gmt)|займ[её]т|осталось|прошло|нужно|потребуется|трат|вчера|завтра|послезавтра|до\s+|после\s+|разниц)/iu;
 const NUMBER_WORDS = { ноль: 0, нуль: 0, один: 1, одна: 1, одну: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9, десять: 10, одиннадцать: 11, двенадцать: 12, тринадцать: 13, четырнадцать: 14, пятнадцать: 15, шестнадцать: 16, семнадцать: 17, восемнадцать: 18, девятнадцать: 19, двадцать: 20, тридцать: 30, сорок: 40, пятьдесят: 50, шестьдесят: 60, семьдесят: 70, восемьдесят: 80, девяносто: 90, сто: 100 };
+
+function hasGuardBlock(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return true;
+  if (QUOTE_CHARS.test(text)) return true;
+  if (META_OR_NEGATION.test(text.toLocaleLowerCase().replace(/ё/g, 'е'))) return true;
+  return false;
+}
+
+function parseDurationMinutes(numPart, unitPart) {
+  const unit = String(unitPart || '').toLocaleLowerCase().replace(/ё/g, 'е').trim();
+  if (!unit) return NaN;
+  if (unit === 'полчаса') return numPart ? NaN : 30;
+  if (unit === 'полтора часа') return numPart ? NaN : 90;
+  if (unit === 'четверть часа') return numPart ? NaN : 15;
+  // «через минут» и «через дней» без числа неоднозначны.
+  if (!numPart && !['час', 'день', 'минута', 'минуту'].includes(unit)) return NaN;
+  const count = numPart ? spokenNumber(numPart) : 1;
+  const factor = unit.startsWith('мин') ? 1 : (unit === 'ч' || unit.startsWith('час')) ? 60 : 1440;
+  const minutes = count * factor;
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_MINUTES) return NaN;
+  return minutes;
+}
+
+// Естественные русские вопросы о текущем местном времени.
+// Отрицания, кавычки, мета-вопросы и вопросы про другие часовые пояса/длительность уходят модели.
+function isClockQuery(text) {
+  const raw = String(text || '').trim();
+  if (hasGuardBlock(raw)) return false;
+  const norm = raw.toLocaleLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+  if (CLOCK_DISQUALIFY.test(norm)) return false;
+  return /^(?:(?:эй|привет|слушай)[\s,!]+)?(?:(?:джарвис|нокс)[\s,!]+)?(?:(?:пожалуйста|плиз|подскажи|скажи|покажи|глянь|посмотри|назови)(?:\s+пожалуйста|\s+мне)?[\s,:]+)?(?:который(?:\s+сейчас)?\s+час|сколько(?:\s+сейчас)?\s+(?:времени|время|на\s+часах)|что(?:\s+сейчас)?\s+(?:на\s+часах|по\s+времени)|какое(?:\s+сейчас)?(?:\s+текущее)?\s+время|(?:текущее|точное)\s+время|время\s+сейчас)(?:[\s,]+(?:сейчас|пожалуйста))?[.!?]*$/iu.test(norm);
+}
 
 function spokenNumber(value) {
   if (/^\d+$/.test(value)) return Number(value);
@@ -123,18 +164,22 @@ function parseOffline(text) {
   // Текст после времени только сохраняется как напоминание, не исполняется.
   // Сохраняем исходный регистр и пунктуацию, чтобы не изменить смысл просьбы.
   const raw = String(text || '').trim();
-  const reminder = raw.match(/^(?:джарвис\s*[,!]?\s+)?напомни(?:\s+мне)?\s+через\s+(?:(\d{1,5}|[а-яё]+(?:\s+[а-яё]+)?)\s+)?(полчаса|минут(?:а|у|ы)?|мин|час(?:а|ов)?|день|дня|дней)(?:\s*[,.:—-]\s*|\s+)(\S[\s\S]*)$/iu);
-  if (reminder) {
-    const unit = reminder[2].toLocaleLowerCase();
-    const count = reminder[1] ? spokenNumber(reminder[1]) : 1;
-    // «через минут» и «через дней» без числа неоднозначны.
-    if (!reminder[1] && !['полчаса', 'час', 'день', 'минута', 'минуту'].includes(unit)) return null;
-    if (reminder[1] && unit === 'полчаса') return null;
-    const factor = unit === 'полчаса' ? 30 : unit.startsWith('мин') ? 1 : unit.startsWith('час') ? 60 : 1440;
-    const minutes = count * factor;
-    const reminderText = reminder[3].trim();
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_MINUTES || Array.from(reminderText).length > MAX_TEXT) return null;
-    return { title: 'напоминание', steps: [{ tool: 'remind_in', args: { minutes, text: reminderText } }] };
+  const guarded = hasGuardBlock(raw);
+  if (!guarded) {
+    const numUnit = '(?:(полтора\\s+часа|четверть\\s+часа|полчаса)|(?:(\\d{1,5}|[а-яё]+(?:\\s+[а-яё]+)?)\\s+)?(минут(?:а|у|ы)?|мин|час(?:а|ов)?|ч|день|дня|дней))';
+    const remindVerb = '(?:напомни|маякни|стукни|предупреди|сообщи|напиши|скажи)(?:\\s+мне)?';
+    const prefix = '^(?:(?:эй|привет|слушай)[\\s,!]+)?(?:(?:джарвис|нокс)[\\s,!]+)?(?:пожалуйста[\\s,]+)?';
+    const remVerbFirst = raw.match(new RegExp(`${prefix}${remindVerb}\\s+через\\s+${numUnit}(?:\\s*[,.:—-]\\s*|\\s+)(\\S[\\s\\S]*)$`, 'iu'));
+    const remTimeFirst = !remVerbFirst && raw.match(new RegExp(`${prefix}через\\s+${numUnit}[\\s,]+${remindVerb}(?:\\s*[,.:—-]\\s*|\\s+)(\\S[\\s\\S]*)$`, 'iu'));
+    const reminder = remVerbFirst || remTimeFirst;
+    if (reminder) {
+      const minutes = reminder[1]
+        ? parseDurationMinutes(null, reminder[1])
+        : parseDurationMinutes(reminder[2], reminder[3]);
+      const reminderText = reminder[4].replace(/^(?:что|чтобы)\s+/iu, '').trim();
+      if (!Number.isInteger(minutes) || !reminderText || Array.from(reminderText).length > MAX_TEXT) return null;
+      return { title: 'напоминание', steps: [{ tool: 'remind_in', args: { minutes, text: reminderText } }] };
+    }
   }
 
   const frequent = Object.prototype.hasOwnProperty.call(FREQUENT, p) ? FREQUENT[p] : null;
@@ -143,7 +188,7 @@ function parseOffline(text) {
   if (DANGER.test(p)) return null;
 
   // Яркость встроенного экрана: только целые от 0 до 100. «яркость 150» — не распознано.
-  const bright = p.match(/^(?:(?:поставь|сделай|выставь|установи) )?яркост(?:ь|и)(?: экрана| монитора)?(?: на)? (\d{1,3}|[а-я]+(?: [а-я]+)?)(?: ?%| процент(?:а|ов)?)?$/);
+  const bright = p.match(/^(?:(?:джарвис|нокс) )?(?:пожалуйста )?(?:(?:поставь|сделай|выставь|установи) )?яркост(?:ь|и)(?: экрана| монитора)?(?: (?:поставь|сделай|выставь|установи))?(?: на)? (\d{1,3}|[а-я]+(?: [а-я]+)?)(?: ?%| процент(?:а|ов)?)?$/);
   if (bright) {
     const percent = spokenNumber(bright[1]);
     if (!Number.isInteger(percent) || percent < 0 || percent > 100) return null;
@@ -151,7 +196,7 @@ function parseOffline(text) {
   }
 
   // Громкость: только целые от 0 до 100 (цифрами или словами). «громкость 150» — не распознано.
-  const vol = p.match(/^(?:(?:поставь|сделай|выставь|установи) )?(?:уровень )?(?:громкост(?:ь|и)|звук)(?: на)? (\d{1,3}|[а-я]+(?: [а-я]+)?)(?: ?%| процент(?:а|ов)?)?$/);
+  const vol = p.match(/^(?:(?:джарвис|нокс) )?(?:пожалуйста )?(?:(?:поставь|сделай|выставь|установи) )?(?:уровень )?(?:громкост(?:ь|и)|звук)(?: (?:поставь|сделай|выставь|установи))?(?: на)? (\d{1,3}|[а-я]+(?: [а-я]+)?)(?: ?%| процент(?:а|ов)?)?$/);
   if (vol) {
     const percent = spokenNumber(vol[1]);
     if (!Number.isInteger(percent) || percent < 0 || percent > 100) return null;
@@ -171,19 +216,48 @@ function parseOffline(text) {
     return { title: 'разложить окна', steps: [{ tool: 'windows_arrange', args: { layout } }] };
   }
 
-  const timer = p.match(/^таймер(?: на)? (\d{1,3}|[а-я]+(?: [а-я]+)?) (минут[ауы]?|мин)$/);
-  if (timer) {
-    const minutes = spokenNumber(timer[1]);
-    if (!Number.isInteger(minutes) || minutes < 1) return null;
-    return {
-      title: `таймер ${minutes} мин`,
-      steps: [{ tool: 'remind_in', args: { minutes, text: `таймер на ${minutes} мин` } }],
+  if (!guarded) {
+    const timer = p.match(/^(?:(?:джарвис|нокс) )?(?:пожалуйста )?(?:(?:поставь|заведи|включи|установи|запусти|сделай) )?(?:таймер(?: на)?|засеки(?: мне)?(?: на)?) (?:(полтора часа|четверть часа|полчаса)|(?:(\d{1,4}|[а-я]+(?: [а-я]+)?) )?(минут[ауы]?|мин|час(?:а|ов)?|ч))(?:(?: для| на|,|:)? (.+))?$/);
+    if (timer) {
+      const minutes = timer[1]
+        ? parseDurationMinutes(null, timer[1])
+        : parseDurationMinutes(timer[2], timer[3]);
+      if (!Number.isInteger(minutes)) return null;
+      const tail = (timer[4] || '').trim();
+      const label = tail ? `таймер на ${minutes} мин: ${tail}` : `таймер на ${minutes} мин`;
+      if (Array.from(label).length > MAX_TEXT) return null;
+      return {
+        title: `таймер ${minutes} мин`,
+        steps: [{ tool: 'remind_in', args: { minutes, text: label } }],
+      };
+    }
+  }
+
+  const openInBrowser = p.match(/^(?:(?:джарвис|нокс) )?(?:открой|открыть|открывай) (?:сайт )?(\S+) (?:в|через) (файрфоксе?|firefox|mozilla firefox|хроме?|chrome|google chrome|эдже?|edge|microsoft edge|опере?|opera|либревольфе?|librewolf|яндексе?|яндекс браузере?|yandex|брейве?|brave)$/);
+  if (openInBrowser) {
+    const siteKey = openInBrowser[1] === 'википедию' ? 'википедия' : openInBrowser[1];
+    const browserRaw = openInBrowser[2].replace(/(?:оксе|е|ом)$/u, (m) => (m === 'оксе' ? 'окс' : m === 'ом' ? '' : ''));
+    const browserMap = {
+      файрфокс: 'firefox', firefox: 'firefox', 'mozilla firefox': 'firefox',
+      хром: 'chrome', chrome: 'chrome', 'google chrome': 'chrome',
+      эдж: 'edge', edge: 'edge', 'microsoft edge': 'edge',
+      опер: 'opera', opera: 'opera',
+      либревольф: 'librewolf', librewolf: 'librewolf',
+      яндекс: 'yandex', 'яндекс браузер': 'yandex', yandex: 'yandex',
+      брейв: 'brave', brave: 'brave',
     };
+    const browser = browserMap[browserRaw] || browserRaw;
+    if (SITES[siteKey]) {
+      return {
+        title: `открыть ${siteKey} в ${browser}`,
+        steps: [{ tool: 'url_open', args: { url: SITES[siteKey], browser } }],
+      };
+    }
   }
 
   const open = p.match(/^(открой|открыть|открывай) (.+)$/);
   if (open) {
-    const target = open[2];
+    const target = open[2].replace(/^сайт /, '');
     if (SITES[target]) {
       return { title: `открыть ${target}`, steps: [{ tool: 'url_open', args: { url: SITES[target] } }] };
     }
@@ -195,4 +269,4 @@ function parseOffline(text) {
   return null;
 }
 
-module.exports = { parseOffline, normalizePhrase, SITES, PROGRAMS };
+module.exports = { parseOffline, isClockQuery, hasGuardBlock, normalizePhrase, SITES, PROGRAMS };

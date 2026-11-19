@@ -126,3 +126,86 @@ test('отказ политики не даёт выполнить шаг', asyn
   assert.equal(ran, 0);
   assert.equal(out.ok, false);
 });
+
+test('естественные бытовые фразы времени, таймеров и напоминаний разбираются локально, а отрицания и цитаты уходят модели', () => {
+  const { isClockQuery } = require('../src/shortcuts/offline');
+
+  for (const ok of [
+    'Джарвис, покажи текущее время!',
+    'Подскажи, сколько сейчас на часах?',
+    'Который час?',
+    'Скажи, сколько времени сейчас',
+    'Нокс, что сейчас на часах?',
+    'Какое сейчас время?',
+    'Точное время, пожалуйста',
+  ]) {
+    assert.equal(isClockQuery(ok), true, `должно распознаться: ${ok}`);
+  }
+
+  for (const bad of [
+    'Сколько времени в Токио?',
+    'Сколько времени займёт дорога до вокзала?',
+    'Сколько времени осталось до конца фильма?',
+    'Не говори мне, который час',
+    'Как сказать «сколько сейчас на часах» по-английски?',
+    'Объясни, что значит "который час"',
+    'Какое время было вчера?',
+  ]) {
+    assert.equal(isClockQuery(bad), false, `не должно перехватываться: ${bad}`);
+  }
+
+  assert.deepEqual(
+    parseOffline('Через 29 минут маякни, что пора проверить закваску').steps[0],
+    { tool: 'remind_in', args: { minutes: 29, text: 'пора проверить закваску' } }
+  );
+  assert.deepEqual(
+    parseOffline('Джарвис, через полчаса напомни выключить духовку').steps[0],
+    { tool: 'remind_in', args: { minutes: 30, text: 'выключить духовку' } }
+  );
+  assert.deepEqual(
+    parseOffline('Маякни мне через 15 минут про созвон').steps[0],
+    { tool: 'remind_in', args: { minutes: 15, text: 'про созвон' } }
+  );
+  assert.deepEqual(
+    parseOffline('Через полтора часа стукни, чтобы забрать посылку').steps[0],
+    { tool: 'remind_in', args: { minutes: 90, text: 'забрать посылку' } }
+  );
+
+  assert.deepEqual(
+    parseOffline('Поставь таймер на 7 минут').steps[0],
+    { tool: 'remind_in', args: { minutes: 7, text: 'таймер на 7 мин' } }
+  );
+  assert.deepEqual(
+    parseOffline('Засеки 12 минут').steps[0],
+    { tool: 'remind_in', args: { minutes: 12, text: 'таймер на 12 мин' } }
+  );
+  assert.deepEqual(
+    parseOffline('Засеки полчаса').steps[0],
+    { tool: 'remind_in', args: { minutes: 30, text: 'таймер на 30 мин' } }
+  );
+
+  for (const guarded of [
+    'Не напоминай через 5 минут позвонить',
+    'Через 10 минут не напоминай про чай',
+    'Не ставь таймер на 5 минут',
+    'Не засекай 10 минут',
+    'Как сказать "напомни через час позвонить" по-английски?',
+    'Приведи пример фразы «Через 29 минут маякни, что пора проверить закваску»',
+    'Почему команда "таймер 5 минут" так работает?',
+  ]) {
+    assert.equal(parseOffline(guarded), null, `должно уйти модели: ${guarded}`);
+  }
+
+  assert.deepEqual(
+    parseOffline('громкость поставь на 5%').steps[0],
+    { tool: 'volume_set', args: { percent: 5 } }
+  );
+  assert.deepEqual(
+    parseOffline('открой ютуб в файрфоксе').steps[0],
+    { tool: 'url_open', args: { url: 'https://www.youtube.com', browser: 'firefox' } }
+  );
+  assert.deepEqual(
+    parseOffline('открой гугл в хроме').steps[0],
+    { tool: 'url_open', args: { url: 'https://www.google.com', browser: 'chrome' } }
+  );
+});

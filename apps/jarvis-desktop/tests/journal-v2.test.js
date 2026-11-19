@@ -144,6 +144,22 @@ test('url_open: в заголовках нет названия сайта — u
   assert.match(v.evidence, /example/);
 });
 
+test('url_open: страницу курсов подтверждает её русский заголовок', async () => {
+  const verdict = await byName('url_open').verify({ url: 'https://www.cbr.ru/currency_base/daily/' }, { data: { host: 'www.cbr.ru' } }, {
+    probeWindowTitle: async (text) => text === 'Официальные курсы валют', pollTimeoutMs: 100,
+  });
+  assert.equal(verdict.status, 'confirmed');
+});
+
+test('url_open: адрес подтверждает любую страницу независимо от заголовка', async () => {
+  const url = 'https://example.org/weather/today';
+  const verdict = await byName('url_open').verify({ url }, { data: { host: 'example.org', url } }, {
+    probeWindowAddress: async (address) => address === url, pollTimeoutMs: 100,
+  });
+  assert.equal(verdict.status, 'confirmed');
+  assert.match(verdict.evidence, /адрес/i);
+});
+
 test('checkEffect: unknown от app_open сохраняет ok и добавляет пометку', async () => {
   const tool = byName('app_open');
   const res = { ok: true, summary: 'запущено: steam', data: { process: 'steam' } };

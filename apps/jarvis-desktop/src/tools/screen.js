@@ -26,8 +26,8 @@ function frontWindowTitle() {
 // Источник подключается здесь же: кто взял снимок, тот и вооружил правило — main.js об этом забыть не может.
 modes.setScreenWindowSource(frontWindowTitle);
 
-// Постоянный текст скрипта: путь к файлу и часть заголовка окна идут переменными окружения (JARVIS_SHOT, JARVIS_WINDOW).
-// Полный экран — когда окно не названо; иначе прямоугольник найденного окна, обрезанный по экрану.
+// Постоянный текст скрипта: путь к файлу, часть заголовка окна и выбор монитора идут переменными окружения (JARVIS_SHOT, JARVIS_WINDOW, JARVIS_DISPLAY).
+// Полный экран (основной или указанный монитор / all) — когда окно не названо; иначе прямоугольник найденного окна, обрезанный по виртуальному экрану.
 // В конце всегда печатается JSON: заголовок переднего окна нужен и предупреждению, и правилам доступа.
 const CAPTURE_SCRIPT = [
   'Add-Type -AssemblyName System.Windows.Forms,System.Drawing',
@@ -39,7 +39,20 @@ const CAPTURE_SCRIPT = [
   'function FgTitle {',
   '  try { $b = New-Object System.Text.StringBuilder 512; [void][JarvisShot.W]::GetWindowText([JarvisShot.W]::GetForegroundWindow(), $b, 512); return $b.ToString() } catch { return \'\' }',
   '}',
-  '$screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds',
+  '$primary = [System.Windows.Forms.Screen]::PrimaryScreen',
+  '$allScreens = @([System.Windows.Forms.Screen]::AllScreens)',
+  '$ordered = @($primary) + @($allScreens | Where-Object { -not $_.Primary } | Sort-Object { $_.Bounds.X }, { $_.Bounds.Y })',
+  '$virtual = [System.Windows.Forms.SystemInformation]::VirtualScreen',
+  '$dispReq = ([string]$env:JARVIS_DISPLAY).Trim().ToLowerInvariant()',
+  '$screen = $primary.Bounds',
+  '$dispUsed = \'1\'',
+  '$dispErr = $false',
+  'if ($dispReq -eq \'all\') { $screen = $virtual; $dispUsed = \'all\' }',
+  'elseif ($dispReq -match \'^\\d+$\') {',
+  '  $idx = [int]$dispReq - 1',
+  '  if ($idx -ge 0 -and $idx -lt $ordered.Count) { $screen = $ordered[$idx].Bounds; $dispUsed = [string]($idx + 1) }',
+  '  else { $dispErr = $true }',
+  '}',
   '$front = FgTitle',
   '$wanted = [string]$env:JARVIS_WINDOW',
   '$found = $null',
@@ -48,8 +61,9 @@ const CAPTURE_SCRIPT = [
   'if ($wanted -ne \'\') {',
   '  $found = Get-Process | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and -not [string]::IsNullOrWhiteSpace($_.MainWindowTitle) -and $_.MainWindowTitle.IndexOf($wanted, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | Select-Object -First 1',
   '}',
-  '$o = [ordered]@{ status = \'ok\'; front = $front; target = \'\'; x = $screen.X; y = $screen.Y; w = $screen.Width; h = $screen.Height; restored = $false }',
-  'if ($wanted -eq \'\') { $o.target = $front }',
+  '$o = [ordered]@{ status = \'ok\'; front = $front; target = \'\'; x = $screen.X; y = $screen.Y; w = $screen.Width; h = $screen.Height; restored = $false; displays = $ordered.Count; display = $dispUsed }',
+  'if ($dispErr) { $o.status = \'no_display\' }',
+  'elseif ($wanted -eq \'\') { $o.target = $front }',
   'elseif ($null -eq $found) { $o.status = \'no_window\' }',
   'else {',
   '  $h = [IntPtr]$found.MainWindowHandle',
@@ -57,8 +71,8 @@ const CAPTURE_SCRIPT = [
   '  $r = New-Object JarvisShot.W+RECT',
   '  if (-not [JarvisShot.W]::GetWindowRect($h, [ref]$r)) { $o.status = \'no_window\' }',
   '  else {',
-  '    $x = [Math]::Max($screen.X, $r.Left); $y = [Math]::Max($screen.Y, $r.Top)',
-  '    $right = [Math]::Min($screen.Right, $r.Right); $bottom = [Math]::Min($screen.Bottom, $r.Bottom)',
+  '    $x = [Math]::Max($virtual.X, $r.Left); $y = [Math]::Max($virtual.Y, $r.Top)',
+  '    $right = [Math]::Min($virtual.Right, $r.Right); $bottom = [Math]::Min($virtual.Bottom, $r.Bottom)',
   '    $o.target = $found.MainWindowTitle; $o.x = $x; $o.y = $y; $o.w = $right - $x; $o.h = $bottom - $y; $o.restored = $restored',
   '    if ($o.w -lt 8 -or $o.h -lt 8) { $o.status = \'too_small\' }',
   '  }',
@@ -90,27 +104,44 @@ function parseShot(stdout) {
   }
 }
 
+function normalizeDisplay(raw) {
+  if (raw === undefined || raw === null || raw === '') return '';
+  const s = String(raw).trim().toLowerCase();
+  if (!s || s === 'primary' || s === 'main' || s === 'основной' || s === 'главный') return '1';
+  if (s === 'all' || s === 'все' || s === 'оба') return 'all';
+  if (/^[1-9]\d?$/.test(s)) return s;
+  return null;
+}
+
 function screenTools({ allowed = () => false, capture = runPowerShell, secrets = CREDENTIAL_WINDOW_RE } = {}) {
   return [
     {
       name: 'screen_look',
-      description: 'Снимок экрана: модель видит картинку. Вызывай, когда владелец просит посмотреть экран или без картинки не понять задачу. Назови window — часть заголовка нужного окна: тогда снимется только оно, а не весь экран (меньше лишнего, включая менеджер паролей сзади).',
+      description: 'Снимок экрана: модель видит картинку. Вызывай, когда владелец просит посмотреть экран или без картинки не понять задачу. Назови window — часть заголовка нужного окна: тогда снимется только оно, а не весь экран (меньше лишнего, включая менеджер паролей сзади). Для второго или всех мониторов передай display: "2", "3" или "all".',
       risk: 'T1',
       parameters: {
         type: 'object',
         properties: {
           window: { type: 'string', minLength: 1, maxLength: MAX_WINDOW_CHARS, description: 'часть заголовка окна; без него снимается весь экран' },
+          display: { type: 'string', description: 'какой монитор снять: "primary" (по умолчанию), "2" / "3" (номер монитора) или "all" (все мониторы)' },
         },
       },
       async run(args, ctx) {
         if (!allowed()) return { ok: false, summary: 'снимок экрана не запрошен: режим «по просьбе»', data: {} };
         const raw = args && typeof args.window === 'string' ? args.window.trim() : '';
         if (raw.length > MAX_WINDOW_CHARS) return { ok: false, summary: `окно: не длиннее ${MAX_WINDOW_CHARS} символов`, data: {} };
+        const display = normalizeDisplay(args && args.display);
+        if (display === null) return { ok: false, summary: 'монитор: укажите primary, номер (1, 2, …) или all', data: {} };
         const file = path.join(os.tmpdir(), `jarvis-shot-${crypto.randomUUID()}.jpg`);
         try {
-          const res = await capture(CAPTURE_SCRIPT, { JARVIS_SHOT: file, JARVIS_WINDOW: raw }, { signal: ctx && ctx.signal, timeoutMs: 15000 });
+          const env = { JARVIS_SHOT: file, JARVIS_WINDOW: raw, ...(display ? { JARVIS_DISPLAY: display } : {}) };
+          const res = await capture(CAPTURE_SCRIPT, env, { signal: ctx && ctx.signal, timeoutMs: 15000 });
           const shot = parseShot(res.ok ? res.data && res.data.stdout : '');
           if (shot && typeof shot.front === 'string') lastFrontWindow = shot.front;
+          if (shot && shot.status === 'no_display') {
+            const count = Number(shot.displays) || 1;
+            return { ok: false, summary: `монитор ${display} не найден (подключено мониторов: ${count})`, data: { displays: count } };
+          }
           if (shot && shot.status === 'no_window') {
             return { ok: false, summary: raw ? `окно «${raw}» не найдено` : 'не удалось снять экран: окно не найдено', data: {} };
           }
@@ -120,11 +151,14 @@ function screenTools({ allowed = () => false, capture = runPowerShell, secrets =
           }
           const bytes = fs.readFileSync(file);
           if (bytes.length > MAX_BYTES) return { ok: false, summary: 'снимок слишком большой', data: {} };
+          const displays = Number(shot && shot.displays) || 0;
+          const displayUsed = String((shot && shot.display) || display || '1');
           const data = {
             bytes: bytes.length,
             width: Number(shot && shot.w) || 0,
             height: Number(shot && shot.h) || 0,
             frontWindow: String((shot && shot.front) || ''),
+            ...(displays > 0 ? { displays, display: displayUsed } : {}),
             ...(raw ? { window: String((shot && shot.target) || raw) } : {}),
             ...(shot && shot.restored === true ? { restored: true } : {}),
           };
@@ -137,7 +171,10 @@ function screenTools({ allowed = () => false, capture = runPowerShell, secrets =
             notes.push('названное окно не на переднем плане: поверх могут быть другие');
           }
           if (data.restored) notes.push('окно было свёрнуто и развёрнуто для снимка');
-          const head = raw ? `снимок окна «${data.window || raw}»` : 'снимок экрана';
+          const screenLabel = displayUsed === 'all'
+            ? `все мониторы (${displays || 'несколько'})`
+            : (displayUsed !== '1' ? `монитор ${displayUsed}` : 'экрана');
+          const head = raw ? `снимок окна «${data.window || raw}»` : `снимок ${screenLabel}`;
           return {
             ok: true,
             summary: `${head}, ${data.width}×${data.height}${notes.length ? `; ${notes.join('; ')}` : ''}`,

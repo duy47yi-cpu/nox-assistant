@@ -14,6 +14,13 @@ function loadUi() {
   return window.JarvisUI;
 }
 
+test('ход работы объясняет действие без имени команды', () => {
+  const ui = loadUi();
+  assert.equal(ui.scrub('Выполняю open_browser.'), 'Открываю сайт.');
+  assert.equal(ui.scrub('Вызываю `weather_now`.'), 'Проверяю погоду.');
+  assert.equal(ui.scrub('Запускаю terminal_exec.'), 'Работаю в терминале.');
+});
+
 test('неизвестное имя инструмента показывается как «Действие», а не сырым именем', () => {
   const U = loadUi();
   assert.equal(U.toolTitle('ui_type'), 'Ввод текста в окне');

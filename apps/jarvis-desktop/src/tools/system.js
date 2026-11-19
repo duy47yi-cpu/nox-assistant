@@ -31,6 +31,62 @@ function findBrowserExe(exists = require('fs').existsSync) {
   return BROWSER_CANDIDATES.find((p) => exists(p)) || null;
 }
 
+const BROWSER_ALIASES = {
+  firefox: ['firefox', 'mozilla firefox', 'файрфокс', 'лиса'],
+  chrome: ['chrome', 'google chrome', 'хром', 'гугл хром'],
+  edge: ['edge', 'msedge', 'microsoft edge', 'эдж'],
+  librewolf: ['librewolf', 'либревольф'],
+  opera: ['opera', 'опера'],
+  brave: ['brave', 'брейв'],
+  yandex: ['yandex', 'yandex browser', 'яндекс', 'яндекс браузер'],
+};
+
+const BROWSER_PATHS = {
+  firefox: [
+    'C:\\Program Files\\Mozilla Firefox\\firefox.exe',
+    'C:\\Program Files (x86)\\Mozilla Firefox\\firefox.exe',
+  ],
+  chrome: [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    ...(process.env.LOCALAPPDATA ? [path.join(process.env.LOCALAPPDATA, 'Google\\Chrome\\Application\\chrome.exe')] : []),
+  ],
+  edge: [
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  ],
+  librewolf: [
+    'C:\\Program Files\\LibreWolf\\librewolf.exe',
+  ],
+  opera: [
+    ...(process.env.LOCALAPPDATA ? [path.join(process.env.LOCALAPPDATA, 'Programs\\Opera\\opera.exe')] : []),
+    'C:\\Program Files\\Opera\\opera.exe',
+  ],
+  brave: [
+    'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+    ...(process.env.LOCALAPPDATA ? [path.join(process.env.LOCALAPPDATA, 'BraveSoftware\\Brave-Browser\\Application\\brave.exe')] : []),
+  ],
+  yandex: [
+    ...(process.env.LOCALAPPDATA ? [path.join(process.env.LOCALAPPDATA, 'Yandex\\YandexBrowser\\Application\\browser.exe')] : []),
+  ],
+};
+
+function browserKeyOf(name) {
+  const q = String(name || '').trim().toLowerCase().replace(/ё/g, 'е').replace(/\.exe$/i, '');
+  if (!q) return null;
+  for (const [key, aliases] of Object.entries(BROWSER_ALIASES)) {
+    if (aliases.includes(q)) return key;
+  }
+  return null;
+}
+
+function resolveBrowserExe(name, exists = fs.existsSync) {
+  const key = browserKeyOf(name);
+  if (!key) return null;
+  const list = BROWSER_PATHS[key] || [];
+  return list.find((p) => exists(p)) || null;
+}
+
 // Запуск PowerShell-скрипта без склейки пользовательского текста в код.
 // env передаёт значения, script — постоянный текст. Длинный скрипт идёт файлом: командная строка Windows короче.
 // maxOutput — предел прочитанного вывода: сцена окна с сотнями элементов не влезает в общий предел.
@@ -138,14 +194,58 @@ async function probeProcessWindow(proc, { signal, runner = runPowerShell } = {})
 // Окно браузера, у которого в заголовке название сайта («YouTube - Google Chrome»). Адреса в заголовке обычно нет,
 // поэтому ищем по названию сайта. procs — процессы браузера через запятую.
 const BROWSER_PROCS = ['chrome', 'msedge', 'firefox', 'brave', 'opera', 'librewolf', 'vivaldi'];
-async function probeBrowserTitle(brand, { signal, browserExe: targetBrowser, runner = runPowerShell } = {}) {
+async function probeBrowserWindow(brand, { signal, browserExe: targetBrowser, runner = runPowerShell, waitMs = 0, url = '' } = {}) {
   const procs = targetBrowser ? [String(targetBrowser).replace(/^.*[\\/]/, '').replace(/\.exe$/i, '')] : BROWSER_PROCS;
+  // Один процесс наблюдает загрузку: повторный запуск PowerShell на каждый опрос съедал окно ожидания.
   const res = await runner(
-    '(@(Get-Process -Name ($env:JARVIS_PROCS -split \',\') -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like ("*" + $env:JARVIS_BRAND + "*") })).Count -gt 0',
-    { JARVIS_PROCS: procs.join(','), JARVIS_BRAND: brand },
-    { signal, timeoutMs: 5000 }
+    [
+      '$names = $env:JARVIS_PROCS -split ","',
+      '$waitMs = [int]$env:JARVIS_WINDOW_WAIT_MS',
+      '$url = $env:JARVIS_WINDOW_URL',
+      'if ($url) { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes -ErrorAction SilentlyContinue }',
+      'function Test-Address($process) {',
+      '  if (!$url -or !$process.MainWindowHandle) { return $false }',
+      '  try {',
+      '    $ae = [Windows.Automation.AutomationElement]',
+      '    $tree = [Windows.Automation.TreeScope]::Descendants',
+      '    $barKind = New-Object Windows.Automation.PropertyCondition($ae::ControlTypeProperty, [Windows.Automation.ControlType]::ToolBar)',
+      '    $editKind = New-Object Windows.Automation.PropertyCondition($ae::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)',
+      '    $comboKind = New-Object Windows.Automation.PropertyCondition($ae::ControlTypeProperty, [Windows.Automation.ControlType]::ComboBox)',
+      '    $fieldKind = New-Object Windows.Automation.OrCondition($editKind, $comboKind)',
+      '    $wanted = [uri]$url',
+      '    foreach ($bar in $ae::FromHandle($process.MainWindowHandle).FindAll($tree, $barKind)) {',
+      '      foreach ($edit in $bar.FindAll($tree, $fieldKind)) {',
+      '        if ($edit.Current.AutomationId -notmatch "(?i)urlbar|address|omnibox" -and $edit.Current.Name -notmatch "(?i)address|адрес|url") { continue }',
+      '        $value = $null',
+      '        if (!$edit.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$value)) { continue }',
+      '        $raw = $value.Current.Value',
+      '        if (!$raw) { continue }',
+      '        if ($raw -notmatch "^https?://") { $raw = $wanted.Scheme + "://" + $raw }',
+      '        $seen = [uri]$raw',
+      '        if ($wanted.DnsSafeHost -eq $seen.DnsSafeHost -and $wanted.Port -eq $seen.Port -and $wanted.PathAndQuery -ceq $seen.PathAndQuery -and $wanted.Fragment -ceq $seen.Fragment) { return $true }',
+      '      }',
+      '    }',
+      '  } catch {}',
+      '  return $false',
+      '}',
+      '$timer = [Diagnostics.Stopwatch]::StartNew()',
+      'do {',
+      '  $windows = @(Get-Process -Name $names -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero })',
+      '  foreach ($process in $windows) { if (Test-Address $process) { "address"; return } }',
+      '  if ($env:JARVIS_BRAND -and ($windows | Where-Object { ([string]$_.MainWindowTitle).IndexOf($env:JARVIS_BRAND, [StringComparison]::OrdinalIgnoreCase) -ge 0 })) { "title"; return }',
+      '  if ($timer.ElapsedMilliseconds -ge $waitMs) { break }',
+      '  Start-Sleep -Milliseconds 150',
+      '} while ($true)',
+      '""',
+    ].join('\n'),
+    { JARVIS_PROCS: procs.join(','), JARVIS_BRAND: brand, JARVIS_WINDOW_WAIT_MS: String(waitMs), JARVIS_WINDOW_URL: url },
+    { signal, timeoutMs: waitMs + 2000 }
   );
-  return res.ok && String(res.data.stdout || '').trim() === 'True';
+  return res.ok ? String(res.data.stdout || '').trim() : '';
+}
+
+async function probeBrowserTitle(brand, opts) {
+  return ['title', 'True'].includes(await probeBrowserWindow(brand, opts));
 }
 
 // Название сайта для поиска в заголовке: youtube.com → youtube, music.yandex.ru → yandex.
@@ -205,7 +305,7 @@ const OPEN_SCRIPT = [
   '$sp = Start-Process -FilePath $env:JARVIS_APP -PassThru',
   '$startedPid = 0',
   'if ($sp) { try { $startedPid = [int]$sp.Id } catch { $startedPid = 0 } }',
-  '$deadline = (Get-Date).AddMilliseconds(6000)',
+  '$deadline = (Get-Date).AddMilliseconds(3000)',
   '$new = @()',
   // Программы Магазина (Калькулятор, Параметры) показывают уже существующее скрытое окно: тогда признак — новое активное окно.
   'do { Start-Sleep -Milliseconds 200; $now = Tops; $new = @($now.Keys | Where-Object { -not $before.ContainsKey($_) }); $fg = [int64][JarvisOpen.W]::GetForegroundWindow(); if ($new.Count -eq 0 -and $fg -ne $fg0 -and $now.ContainsKey($fg)) { $new = @($fg) } } while ($new.Count -eq 0 -and (Get-Date) -lt $deadline)',
@@ -433,11 +533,13 @@ function windowMatches(window, expected = {}) {
   return Number.isInteger(gotPid) && gotPid > 0 && gotPid === startedPid;
 }
 
-function resolveAppTarget(getAppResolver, name) {
-  if (typeof getAppResolver !== 'function') return name;
-  const resolved = getAppResolver(name);
-  const pathOrNull = typeof resolved === 'function' ? resolved(name) : resolved;
-  return pathOrNull || name;
+function resolveAppTarget(getAppResolver, name, exists = fs.existsSync) {
+  if (typeof getAppResolver === 'function') {
+    const resolved = getAppResolver(name);
+    const pathOrNull = typeof resolved === 'function' ? resolved(name) : resolved;
+    if (pathOrNull) return pathOrNull;
+  }
+  return resolveBrowserExe(name, exists) || name;
 }
 
 // Фабрика инструментов первой очереди: в тестах позволяет подменить runner, spawn и настройки без запуска реальных программ.
@@ -626,15 +728,15 @@ function systemToolsFactory({
         }
         // Окно чужое: процесс мог открыться без окна (лаунчер, фон) или окно ещё открывается — тогда short-добор.
         const probe = ctx.probeProcessWindow || ((p) => probeProcessWindow(p, { signal: ctx.signal, runner }));
-        const seen = proc ? await pollUntil(() => probe(proc), { timeoutMs: ctx.pollTimeoutMs || 2000, signal: ctx.signal }) : false;
+        const seen = proc ? await pollUntil(() => probe(proc), { timeoutMs: ctx.pollTimeoutMs || 1200, stepMs: 350, signal: ctx.signal }) : false;
         if (seen) return { status: 'confirmed', evidence: `у процесса ${proc} есть видимое окно` };
         const who = window.process ? `процессу «${window.process}»` : 'другому процессу';
         return { status: 'unknown', evidence: `новое окно «${windowTitle}» принадлежит ${who}, а не запущенной программе${proc ? ` ${proc}` : ''}: запуск не подтверждён` };
       }
       if (!proc) return { status: 'unknown', evidence: 'не знаю имя процесса' };
       const probe = ctx.probeProcessWindow || ((p) => probeProcessWindow(p, { signal: ctx.signal, runner }));
-      // Новое окно скрипт уже ждал до 6 с: здесь короткий добор для программ, что открылись в уже открытом окне.
-      const seen = await pollUntil(() => probe(proc), { timeoutMs: ctx.pollTimeoutMs || 2000, signal: ctx.signal });
+      // Новое окно скрипт уже ждал до 3 с: здесь короткий добор для программ, что открылись в уже открытом окне.
+      const seen = await pollUntil(() => probe(proc), { timeoutMs: ctx.pollTimeoutMs || 1200, stepMs: 350, signal: ctx.signal });
       if (seen) return { status: 'confirmed', evidence: `у процесса ${proc} есть видимое окно` };
       return { status: 'unknown', evidence: `у процесса ${proc} видимое окно не появилось за срок (лаунчер, фоновый запуск или окно ещё открывается)` };
     },
@@ -665,15 +767,16 @@ function systemToolsFactory({
     verify: cannotVerify('известен только код выхода, эффект команды не проверялся'),
   };
 
-  // Открыть http или https адрес в браузере по умолчанию.
+  // Открыть http или https адрес в браузере по умолчанию или в указанном браузере.
   const urlOpen = {
     name: 'url_open',
-    description: 'Открыть ссылку или сайт (http/https) в браузере по умолчанию. Для любых ссылок — этот инструмент.',
+    description: 'Открыть ссылку или сайт (http/https) в браузере по умолчанию или в указанном браузере (browser: firefox, chrome, edge, opera, librewolf, brave, yandex). Для любых ссылок — этот инструмент.',
     risk: 'T1',
     parameters: {
       type: 'object',
       properties: {
         url: { type: 'string', maxLength: 2048 },
+        browser: { type: 'string', maxLength: 64 },
       },
       required: ['url'],
     },
@@ -690,24 +793,41 @@ function systemToolsFactory({
       if (url.username || url.password) {
         return { ok: false, summary: 'адреса с учётными данными не разрешены', data: {} };
       }
-      // explorer.exe открывает адрес в браузере по умолчанию. Его код выхода не означает ошибку,
-      // поэтому смотрим только на то, запустился ли процесс. Без PowerShell: это быстро.
+      const requestedBrowser = typeof (args && args.browser) === 'string' ? args.browser.trim() : '';
+      let targetBrowser = null;
+      if (requestedBrowser) {
+        const existsFn = typeof fsImpl.existsSync === 'function' ? fsImpl.existsSync.bind(fsImpl) : fs.existsSync;
+        targetBrowser = resolveBrowserExe(requestedBrowser, existsFn);
+        if (!targetBrowser && typeof getAppResolver === 'function') {
+          const resolved = getAppResolver(requestedBrowser);
+          const candidate = typeof resolved === 'function' ? resolved(requestedBrowser) : resolved;
+          if (candidate && /\.exe$/i.test(candidate)) targetBrowser = candidate;
+        }
+        if (!targetBrowser) {
+          return { ok: false, summary: `браузер «${requestedBrowser}» не найден на компьютере`, data: {} };
+        }
+      } else {
+        targetBrowser = typeof getBrowserExe === 'function' ? (getBrowserExe() || null) : null;
+      }
+      // Браузер запускаем напрямую: это занимает миллисекунды, без PowerShell и без UI-ввода в адресную строку.
       return new Promise((resolve) => {
-        const activeBrowser = typeof getBrowserExe === 'function' ? (getBrowserExe() || null) : null;
         let child;
         try {
-          // Браузер запускаем напрямую: обработчик https в Windows у некоторых систем не настроен.
           // Firefox и LibreWolf без флага открывают ссылку в новом окне; -new-tab открывает вкладку в текущем.
-          const firefoxLike = Boolean(activeBrowser) && /(firefox|librewolf)\.exe$/i.test(activeBrowser);
+          const firefoxLike = Boolean(targetBrowser) && /(firefox|librewolf)\.exe$/i.test(targetBrowser);
           const spawnArgs = firefoxLike ? ['-new-tab', url.href] : [url.href];
-          child = spawn(activeBrowser || 'explorer.exe', spawnArgs, { windowsHide: true, detached: true, stdio: 'ignore' });
+          child = spawn(targetBrowser || 'explorer.exe', spawnArgs, { windowsHide: true, detached: true, stdio: 'ignore' });
         } catch (err) {
           resolve({ ok: false, summary: err.message, data: {} });
           return;
         }
         child.once('spawn', () => {
           if (typeof child.unref === 'function') child.unref();
-          resolve({ ok: true, summary: `открыто: ${url.host}`, data: { host: url.host } });
+          resolve({
+            ok: true,
+            summary: `открыто: ${url.host}${requestedBrowser ? ` (${requestedBrowser})` : ''}`,
+            data: { host: url.host, url: url.href, ...(targetBrowser ? { browserExe: targetBrowser } : {}) },
+          });
         });
         child.once('error', (err) => resolve({ ok: false, summary: err.message, data: {} }));
       });
@@ -717,13 +837,25 @@ function systemToolsFactory({
     async verify(args, result, ctx = {}) {
       const host = result.data && result.data.host;
       if (!host) return { status: 'unknown', evidence: 'нет адреса для проверки' };
-      const brand = brandOf(host);
-      if (brand.length < 3) return { status: 'unknown', evidence: `страница ${host} открыта; по заголовку окна проверить нельзя: название сайта слишком короткое` };
-      const activeBrowser = typeof getBrowserExe === 'function' ? (getBrowserExe() || null) : null;
-      const probe = ctx.probeWindowTitle || ((b) => probeBrowserTitle(b, { signal: ctx.signal, browserExe: activeBrowser, runner }));
-      const seen = await pollUntil(() => probe(brand), { timeoutMs: ctx.pollTimeoutMs || 3000, signal: ctx.signal });
-      if (seen) return { status: 'confirmed', evidence: `окно браузера со страницей ${host} найдено по заголовку («${brand}»)` };
-      return { status: 'unknown', evidence: `браузер открыт, но в заголовках его окон нет «${brand}»: страница ещё грузится или сайт назван иначе` };
+      const url = result.data.url || args?.url || '';
+      const bankRates = /^(?:www\.)?cbr\.ru$/i.test(host) && /^https?:\/\/(?:www\.)?cbr\.ru\/currency_base\/daily\/?(?:[?#]|$)/i.test(url);
+      const brand = bankRates ? 'Официальные курсы валют' : brandOf(host);
+      const activeBrowser = (result.data && result.data.browserExe)
+        || (typeof getBrowserExe === 'function' ? (getBrowserExe() || null) : null);
+      const waitMs = ctx.pollTimeoutMs || 3000;
+      let seen;
+      if (ctx.probeWindowTitle || ctx.probeWindowAddress) {
+        await pollUntil(async () => {
+          if (url && await ctx.probeWindowAddress?.(url)) seen = 'address';
+          else if (brand.length >= 3 && await ctx.probeWindowTitle?.(brand)) seen = 'title';
+          return Boolean(seen);
+        }, { timeoutMs: waitMs, stepMs: 250, signal: ctx.signal });
+      } else {
+        seen = await probeBrowserWindow(brand.length >= 3 ? brand : '', { signal: ctx.signal, browserExe: activeBrowser, runner, waitMs, url });
+      }
+      if (seen === 'address') return { status: 'confirmed', evidence: `Адрес ${host} подтверждён в окне браузера` };
+      if (seen === 'title' || seen === 'True') return { status: 'confirmed', evidence: `окно браузера со страницей ${host} найдено по заголовку («${brand}»)` };
+      return { status: 'unknown', evidence: `Браузер запущен. Появление страницы ${host} в окне не подтверждено` };
     },
   };
 
@@ -732,4 +864,4 @@ function systemToolsFactory({
 
 const systemTools = systemToolsFactory();
 
-module.exports = { systemTools, systemToolsFactory, runPowerShell, probeProcess, probeProcessWindow, probeBrowserTitle, probeFolderWindow, brandOf, pollUntil, setBrowserExe, findBrowserExe, setAppResolver, setAppLaunchHook, parseOpenOutput, windowMatches, MAX_ENCODED };
+module.exports = { systemTools, systemToolsFactory, runPowerShell, probeProcess, probeProcessWindow, probeBrowserTitle, probeFolderWindow, brandOf, pollUntil, setBrowserExe, findBrowserExe, resolveBrowserExe, setAppResolver, setAppLaunchHook, parseOpenOutput, windowMatches, MAX_ENCODED };

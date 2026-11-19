@@ -87,9 +87,65 @@ test('web_search: не больше 5 результатов; пустая вы�
   assert.equal(res.data.results.length, 5);
   assert.equal(res.data.results[4].url, 'https://site4.example/');
 
-  const empty = recordingFetch(() => response({ body: '<html><body>Ничего</body></html>' }));
+  const empty = recordingFetch(() => response({ body: '<html><body class="no-results">Ничего</body></html>' }));
   const none = await toolByName(webTools({ fetchImpl: empty.fetchImpl }), 'web_search').run({ query: 'зря' });
   assert.deepEqual(none, { ok: true, summary: 'ничего не найдено', data: { results: [] } });
+});
+
+const RSS_NEWS = `<rss version="2.0"><channel><item>
+  <title>Анонс модели</title>
+  <link>https://www.bing.com/news/apiclick.aspx?url=https%3A%2F%2Fexample.org%2Farticle</link>
+  <description>Что появилось в релизе</description>
+  <pubDate>Thu, 19 Nov 2026 12:00:00 GMT</pubDate>
+</item></channel></rss>`;
+
+test('web_search: страница проверки запускает независимый поиск и даёт прямую ссылку', async () => {
+  const { fetchImpl, calls } = recordingFetch((url) => url.includes('duckduckgo')
+    ? response({ status: 202, body: '<form id="challenge-form"></form>' })
+    : response({ body: RSS_NEWS }));
+  const result = await toolByName(webTools({ fetchImpl }), 'web_search').run({ query: 'новости ИИ' });
+  assert.equal(result.ok, true);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(result.data.results, [{
+    title: 'Анонс модели', url: 'https://example.org/article', snippet: 'Что появилось в релизе', published: '2026-11-19T12:00:00.000Z',
+  }]);
+});
+
+test('web_search: пока основной поиск ограничен, следующий запрос идёт сразу в резерв', async () => {
+  const { fetchImpl, calls } = recordingFetch((url) => url.includes('duckduckgo')
+    ? response({ status: 202 }) : response({ body: RSS_NEWS }));
+  const search = toolByName(webTools({ fetchImpl }), 'web_search');
+  assert.equal((await search.run({ query: 'новости ИИ' })).ok, true);
+  assert.equal((await search.run({ query: 'словарь терминов' })).ok, true);
+  assert.equal(calls.length, 3);
+  assert.match(calls[2].url, /bing\.com\/search/);
+});
+
+test('web_search: блокировка и сбой резерва не выдаются за пустую выдачу', async () => {
+  const { fetchImpl } = recordingFetch((url) => url.includes('duckduckgo')
+    ? response({ body: '<form action="//duckduckgo.com/anomaly.js"></form>' })
+    : response({ status: 503 }));
+  const result = await toolByName(webTools({ fetchImpl }), 'web_search').run({ query: 'новости ИИ' });
+  assert.equal(result.ok, false);
+  assert.match(result.summary, /поиск.*недоступен/);
+});
+
+test('web_research: читает известные адреса и сохраняет даты найденных новостей', async () => {
+  const { fetchImpl, calls } = recordingFetch((url) => url.startsWith('https://www.bing.com/news/search?')
+    ? response({ body: RSS_NEWS })
+    : response({ body: '<article><h1>Проверенный текст</h1></article>' }));
+  const research = toolByName(webTools({ fetchImpl, lookup: publicLookup }), 'web_research');
+  const progress = [];
+  const result = await research.run({ queries: ['новости ИИ'], news: true, urls: ['https://publisher.example/official'] }, {
+    reportProgress: (completed, total) => progress.push([completed, total]),
+  });
+  assert.equal(result.data.sources[0].url, 'https://publisher.example/official');
+  assert.equal(result.data.sources[1].published, '2026-11-19T12:00:00.000Z');
+  assert.ok(result.data.sources.every((source) => source.status === 'read'));
+  assert.deepEqual(progress, [[0, 2], [1, 2], [2, 2]]);
+  assert.equal(calls.filter((call) => call.url.startsWith('https://www.bing.com/news/search?')).length, 1);
+  const direct = await research.run({ urls: ['https://publisher.example/official'] });
+  assert.equal(direct.data.sources[0].url, 'https://publisher.example/official');
 });
 
 test('web_search: пустой и слишком длинный запрос не уходят в сеть', async () => {

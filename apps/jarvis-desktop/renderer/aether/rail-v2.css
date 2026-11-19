@@ -99,7 +99,6 @@ html[data-aether][data-theme="dark"] .ae-rail-v2 {
   width: 28px;
   height: 28px;
   flex: 0 0 28px;
-  filter: drop-shadow(0 0 9px color-mix(in srgb, var(--rlx-accent) 52%, transparent));
 }
 
 .ae-rail-brand.is-active,

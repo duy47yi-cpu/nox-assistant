@@ -17,7 +17,7 @@ const GROUPS = [
     id: 'browser',
     tool: /^browser_/,
     after: /^url_open$/,
-    words: /сайт|страниц|браузер|вкладк|логин|войди|войти|аккаунт|зарегистр|форм[аеуы]\b|https?:|www\.|\.(ru|com|org|net|io)\b|закаж|корзин|ютуб|youtube|вконтакт|телеграм|telegram|whatsapp|онлайн|лайк|коммент|пост/i,
+    words: /сайт|страниц|браузер|вкладк|логин|войди|войти|аккаунт|зарегистр|форм[аеуы]\b|https?:|www\.|\.(ru|com|org|net|io|ai)\b|закаж|корзин|оплат|купи|покупк|ютуб|youtube|spotify|спотифай|claude|клод|вконтакт|телеграм|telegram|whatsapp|онлайн|лайк|коммент|пост/i,
   },
   {
     id: 'documents',
@@ -28,6 +28,12 @@ const GROUPS = [
     id: 'project',
     tool: /^project_/,
     words: /проект|сборк|собери|тест|npm|git|код|репозитор|скрипт|журнал ошибок|\.log\b|диагност/i,
+  },
+  {
+    id: 'terminal',
+    tool: /^(terminal_|os_|fs_)/,
+    after: /^(project_|code_|workspace_|shell_run$|terminal_|os_|fs_)/,
+    words: /терминал|консол|командн\S+ строк|powershell|cmd|bash|shell|git|npm|node|python|pip|docker|сервер|порт|процесс|завис|цпу|cpu|озу|ram|память|систем|характеристик|желез|диск|скрипт|код|проект|репозитор|сборк|тест|файл|папк|grep|glob|лог|ошибк|установ|деплой|сервис|служб/i,
   },
   {
     id: 'commands',

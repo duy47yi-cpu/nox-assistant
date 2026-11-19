@@ -15,10 +15,355 @@
     cobalt: 'Кобальт',
     neon: 'Неон',
     moonlight: 'Лунный свет',
+    obsidian: 'Обсидиан',
+    terracotta: 'Терракота',
+    forest: 'Хвоя',
+    slate: 'Сланец',
+    velvet: 'Бордо',
+    amber: 'Янтарь',
+    nord: 'Фьорд',
     'neon-noir': 'Неон-нуар',
+    ocean: 'Океан',
+    espresso: 'Эспрессо',
+    plum: 'Слива',
+    moss: 'Мох',
+    paper: 'Бумага',
+    ceramic: 'Керамика',
+    sage: 'Шалфей',
+    'graphite-day': 'Графит, день',
     snow: 'Снег',
+    linen: 'Лён',
+    lavender: 'Лаванда',
+    sky: 'Небо',
+    'rose-day': 'Пыльная роза',
     system: 'Как в системе',
   };
+
+  // Готовые стили оформления в один клик (тема, акцент, шрифты, поверхность и сфера).
+  const STYLE_PRESETS = [
+    {
+      id: 'studio',
+      name: 'Тихая студия',
+      desc: 'Обсидиан · Inter + Plex · Астролябия',
+      swatch: ['#111214', '#1A1C20', '#7FA8FF'],
+      theme: 'obsidian',
+      accent: 'theme',
+      look: { ui: 'inter', head: 'plex', reply: 'ui', mono: 'jetbrains', round: 'm', blur: 'm', panel: 'm', fx: 'theme', winAlpha: '0' },
+      orbId: 'extra:astrolabe',
+      orbColor: 'theme',
+    },
+    {
+      id: 'cabinet',
+      name: 'Тёплый кабинет',
+      desc: 'Эспрессо · Source Serif · Горизонт',
+      swatch: ['#171210', '#2B231F', '#EBC6A4'],
+      theme: 'espresso',
+      accent: 'theme',
+      look: { ui: 'manrope', head: 'source', reply: 'ui', mono: 'jetbrains', round: 'l', blur: 'm', panel: 'm', fx: 'off', winAlpha: '0' },
+      orbId: 'extra:horizon',
+      orbColor: 'gold',
+    },
+    {
+      id: 'classic-nox',
+      name: 'Классика Nox',
+      desc: 'Тёмная · Стекло · Сетка Nox',
+      swatch: ['#0B1429', '#172552', '#2559E8'],
+      theme: 'dark',
+      accent: 'theme',
+      look: { ui: 'theme', head: 'theme', reply: 'theme', mono: 'theme', round: 'm', blur: 'l', panel: 'm', fx: 'theme', winAlpha: '0' },
+      orbId: 'nox:wire',
+      orbColor: 'theme',
+    },
+    {
+      id: 'day-paper',
+      name: 'Светлая бумага',
+      desc: 'Бумага · Книжный шрифт · Диафрагма',
+      swatch: ['#F4F1EA', '#FAF8F3', '#9A4420'],
+      theme: 'paper',
+      accent: 'theme',
+      look: { ui: 'book', head: 'source', reply: 'head', mono: 'system', round: 'm', blur: 'm', panel: 'm', fx: 'off', winAlpha: '0' },
+      orbId: 'extra:aperture',
+      orbColor: 'theme',
+    },
+    {
+      id: 'scandi',
+      name: 'Скандинавский',
+      desc: 'Фьорд · Rubik · Ртуть',
+      swatch: ['#131820', '#202835', '#88C0D0'],
+      theme: 'nord',
+      accent: 'theme',
+      look: { ui: 'rubik', head: 'ui', reply: 'ui', mono: 'jetbrains', round: 'm', blur: 'm', panel: 'l', fx: 'off', winAlpha: '0' },
+      orbId: 'extra:mercury',
+      orbColor: 'silver',
+    },
+    {
+      id: 'lavender-day',
+      name: 'Лавандовый день',
+      desc: 'Лаванда · Inter + Plex · Ртуть',
+      swatch: ['#F1EEF7', '#FAF9FD', '#5D3AA3'],
+      theme: 'lavender',
+      accent: 'theme',
+      look: { ui: 'inter', head: 'plex', reply: 'ui', mono: 'jetbrains', round: 'l', blur: 'm', panel: 'm', fx: 'off', winAlpha: '0' },
+      orbId: 'extra:mercury',
+      orbColor: 'theme',
+    },
+  ];
+
+  // Преобразования HSV ↔ RGB ↔ HEX для 2D-пикера «Свой цвет».
+  function hsvToRgb(h, s, v) {
+    const c = v * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = v - c;
+    let r = 0; let g = 0; let b = 0;
+    if (h < 60) { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; }
+    else if (h < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+  function rgbToHsv(r, g, b) {
+    const rn = r / 255; const gn = g / 255; const bn = b / 255;
+    const max = Math.max(rn, gn, bn); const min = Math.min(rn, gn, bn);
+    const d = max - min;
+    let h = 0;
+    if (d !== 0) {
+      if (max === rn) h = 60 * (((gn - bn) / d) % 6);
+      else if (max === gn) h = 60 * (((bn - rn) / d) + 2);
+      else h = 60 * (((rn - gn) / d) + 4);
+    }
+    if (h < 0) h += 360;
+    return [h, max === 0 ? 0 : d / max, max];
+  }
+  function rgbToHexStr(r, g, b) {
+    return '#' + [r, g, b].map((n) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+  function hexToRgbArr(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if (!m) return [125, 180, 255];
+    return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  }
+
+  function openCustomColorModal({ initialHex, themeApi, onApply }) {
+    const prev = document.getElementById('aeColorPickerBackdrop');
+    if (prev) prev.remove();
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'aeColorPickerBackdrop';
+    backdrop.className = 'ae-cp-backdrop';
+    backdrop.setAttribute('role', 'presentation');
+
+    const dialog = document.createElement('div');
+    dialog.className = 'ae-cp-dialog';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', 'Выбор своего цвета акцента');
+
+    const head = document.createElement('div');
+    head.className = 'ae-cp-head';
+    const title = document.createElement('h3');
+    title.textContent = 'Свой цвет акцента';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'ae-cp-close';
+    closeBtn.setAttribute('aria-label', 'Закрыть выбор цвета');
+    closeBtn.textContent = '×';
+    head.append(title, closeBtn);
+
+    const [r0, g0, b0] = hexToRgbArr(initialHex || '#7DB4FF');
+    let [hue, sat, val] = rgbToHsv(r0, g0, b0);
+
+    // 2D-поле насыщенности и яркости
+    const padWrap = document.createElement('div');
+    padWrap.className = 'ae-cp-pad-wrap';
+    const padCanvas = document.createElement('canvas');
+    padCanvas.width = 280;
+    padCanvas.height = 172;
+    padCanvas.className = 'ae-cp-pad';
+    const reticle = document.createElement('span');
+    reticle.className = 'ae-cp-reticle';
+    padWrap.append(padCanvas, reticle);
+
+    // Полоса оттенка Hue
+    const hueWrap = document.createElement('div');
+    hueWrap.className = 'ae-cp-hue-wrap';
+    const hueRange = document.createElement('input');
+    hueRange.type = 'range';
+    hueRange.className = 'ae-cp-hue';
+    hueRange.min = '0';
+    hueRange.max = '360';
+    hueRange.value = String(Math.round(hue));
+    hueRange.setAttribute('aria-label', 'Оттенок');
+    hueWrap.append(hueRange);
+
+    // Предпросмотр, HEX и контраст
+    const infoRow = document.createElement('div');
+    infoRow.className = 'ae-cp-info';
+    const swatch = document.createElement('span');
+    swatch.className = 'ae-cp-swatch';
+    const hexInput = document.createElement('input');
+    hexInput.type = 'text';
+    hexInput.className = 'ae-input ae-cp-hex';
+    hexInput.maxLength = 7;
+    hexInput.spellcheck = false;
+    hexInput.setAttribute('aria-label', 'Цвет в формате HEX');
+    const contrastNote = document.createElement('span');
+    contrastNote.className = 'ae-cp-contrast';
+    infoRow.append(swatch, hexInput, contrastNote);
+
+    // Быстрые оттенки
+    const quickRow = document.createElement('div');
+    quickRow.className = 'ae-cp-quicks';
+    const quickColors = ['#F08A5D', '#6EE0A8', '#7DB4FF', '#CCA6FF', '#E8BA68', '#FF86BC', '#4FD6C8', '#BEDF7E', '#EBC6A4', '#D3DAE2'];
+    for (const qc of quickColors) {
+      const qb = document.createElement('button');
+      qb.type = 'button';
+      qb.className = 'ae-cp-qdot';
+      qb.style.backgroundColor = qc;
+      qb.title = qc;
+      qb.setAttribute('aria-label', `Оттенок ${qc}`);
+      qb.addEventListener('click', () => {
+        const [rr, gg, bb] = hexToRgbArr(qc);
+        [hue, sat, val] = rgbToHsv(rr, gg, bb);
+        hueRange.value = String(Math.round(hue));
+        redraw();
+      });
+      quickRow.append(qb);
+    }
+
+    const foot = document.createElement('div');
+    foot.className = 'ae-cp-foot';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'ae-btn ae-btn-ghost ae-btn-sm';
+    cancelBtn.textContent = 'Отмена';
+    const applyBtn = document.createElement('button');
+    applyBtn.type = 'button';
+    applyBtn.className = 'ae-btn ae-btn-primary ae-btn-sm';
+    applyBtn.textContent = 'Применить';
+    foot.append(cancelBtn, applyBtn);
+
+    dialog.append(head, padWrap, hueWrap, infoRow, quickRow, foot);
+    backdrop.append(dialog);
+    document.body.append(backdrop);
+
+    const ctx = padCanvas.getContext('2d');
+    function drawPad() {
+      const w = padCanvas.width; const h = padCanvas.height;
+      const [hr, hg, hb] = hsvToRgb(hue, 1, 1);
+      ctx.fillStyle = rgbToHexStr(hr, hg, hb);
+      ctx.fillRect(0, 0, w, h);
+      const wg = ctx.createLinearGradient(0, 0, w, 0);
+      wg.addColorStop(0, '#FFFFFF');
+      wg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = wg;
+      ctx.fillRect(0, 0, w, h);
+      const bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, 'rgba(0,0,0,0)');
+      bg.addColorStop(1, '#000000');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    function currentHex() {
+      const [r, g, b] = hsvToRgb(hue, sat, val);
+      return rgbToHexStr(r, g, b);
+    }
+
+    function redraw() {
+      drawPad();
+      reticle.style.left = `${(sat * 100).toFixed(1)}%`;
+      reticle.style.top = `${((1 - val) * 100).toFixed(1)}%`;
+      const hexStr = currentHex();
+      swatch.style.backgroundColor = hexStr;
+      if (document.activeElement !== hexInput) hexInput.value = hexStr;
+      if (themeApi && typeof themeApi.contrast === 'function') {
+        const cs = getComputedStyle(document.documentElement);
+        const surf = cs.getPropertyValue('--surface').trim();
+        const surfRgb = /^#[0-9a-f]{6}$/i.test(surf) ? hexToRgbArr(surf) : [20, 24, 34];
+        const ratio = themeApi.contrast(hexToRgbArr(hexStr), surfRgb);
+        contrastNote.textContent = ratio >= 4.5
+          ? `Контраст ${ratio.toFixed(1)}:1`
+          : `Контраст ${ratio.toFixed(1)}:1 · подстроится`;
+      }
+    }
+
+    function pickFromEvent(ev) {
+      const rect = padCanvas.getBoundingClientRect();
+      sat = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      val = Math.max(0, Math.min(1, 1 - (ev.clientY - rect.top) / rect.height));
+      redraw();
+    }
+    let dragging = false;
+    padCanvas.addEventListener('pointerdown', (ev) => {
+      dragging = true;
+      padCanvas.setPointerCapture(ev.pointerId);
+      pickFromEvent(ev);
+    });
+    padCanvas.addEventListener('pointermove', (ev) => { if (dragging) pickFromEvent(ev); });
+    padCanvas.addEventListener('pointerup', () => { dragging = false; });
+    hueRange.addEventListener('input', () => { hue = Number(hueRange.value); redraw(); });
+    hexInput.addEventListener('input', () => {
+      const norm = themeApi ? themeApi.normHex(hexInput.value) : null;
+      if (!norm) return;
+      const [rr, gg, bb] = hexToRgbArr(norm);
+      [hue, sat, val] = rgbToHsv(rr, gg, bb);
+      hueRange.value = String(Math.round(hue));
+      redraw();
+    });
+
+    const lastFocus = document.activeElement;
+    function close() {
+      document.removeEventListener('keydown', onKey, true);
+      backdrop.remove();
+      if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
+    }
+    function onKey(e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    }
+    document.addEventListener('keydown', onKey, true);
+    closeBtn.addEventListener('click', close);
+    cancelBtn.addEventListener('click', close);
+    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+    applyBtn.addEventListener('click', () => {
+      if (typeof onApply === 'function') onApply(currentHex());
+      close();
+    });
+
+    redraw();
+    hexInput.focus();
+  }
+
+  const ORB_MINI_SHAPES = {
+    nox: '<circle cx="12" cy="12" r="7.5" stroke-dasharray="1.5 2.5"/><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/>',
+    wire: '<circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="4" ry="8"/><line x1="4" y1="12" x2="20" y2="12"/>',
+    astrolabe: '<circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="8" ry="3.2" transform="rotate(-24 12 12)"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>',
+    aperture: '<circle cx="12" cy="12" r="8"/><polygon points="12,6.5 16.8,9.2 16.8,14.8 12,17.5 7.2,14.8 7.2,9.2"/><circle cx="12" cy="12" r="2"/>',
+    mercury: '<path d="M12 4.2c4.4 0 7.6 3.1 7.6 7.4 0 4.6-3.3 8.2-7.8 8.2-4.3 0-7.4-3.2-7.4-7.5 0-4.6 3.2-8.1 7.6-8.1Z"/><path d="M8.5 9.2a4.2 4.2 0 0 1 3.6-2.1"/>',
+    horizon: '<circle cx="12" cy="12" r="8"/><path d="M5.5 10h13M4.6 12.5c2.2-1.6 4.6 1.6 7.4 0s5.2 1.2 7.4 0M6.2 15h11.6"/>',
+    flux: '<circle cx="12" cy="12" r="8"/><path d="M7 15c2.5-5 7.5-5 10 0"/><path d="M8 9c2 3 6 3 8 0"/>',
+    membrane: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.8" stroke-dasharray="2 2"/>',
+    resonance: '<circle cx="12" cy="12" r="8"/><path d="M5 9.5h14M4.3 12h15.4M5 14.5h14"/>',
+    crystal: '<polygon points="12,3.5 19.5,8.5 19.5,15.5 12,20.5 4.5,15.5 4.5,8.5"/><polyline points="12,3.5 12,20.5"/>',
+    plasma: '<circle cx="10.5" cy="11" r="4.5"/><circle cx="14.5" cy="13.5" r="3.2"/>',
+    comb: '<polygon points="12,4 18.8,8 18.8,16 12,20 5.2,16 5.2,8"/><polygon points="12,8.5 15,10.2 15,13.8 12,15.5 9,13.8 9,10.2"/>',
+  };
+
+  function makeOrbMiniIcon(variant) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.6');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', 'ae-orb-mini-ico');
+    svg.innerHTML = ORB_MINI_SHAPES[variant] || ORB_MINI_SHAPES.wire;
+    return svg;
+  }
 
   function createSettingsView({ store, bridge }) {
     const lib = window.NoxOrbLibrary;
@@ -161,12 +506,28 @@
       return normalize(searchQuery).split(/\s+/).every((word) => haystack.includes(word));
     }
 
-    function makePanel(title, desc = '') {
+    function makePanel(title, desc = '', onReset = null) {
       const panel = document.createElement('div');
       panel.className = 'ae-panel ae-settings-group';
-      const th = document.createElement('h2');
-      th.textContent = title;
-      panel.append(th);
+      if (typeof onReset === 'function') {
+        const head = document.createElement('div');
+        head.className = 'ae-panel-head-row';
+        const th = document.createElement('h2');
+        th.textContent = title;
+        const rst = document.createElement('button');
+        rst.type = 'button';
+        rst.className = 'ae-panel-reset-btn';
+        rst.title = `Сбросить «${title}»`;
+        rst.setAttribute('aria-label', `Сбросить раздел «${title}»`);
+        rst.textContent = '↺';
+        rst.addEventListener('click', onReset);
+        head.append(th, rst);
+        panel.append(head);
+      } else {
+        const th = document.createElement('h2');
+        th.textContent = title;
+        panel.append(th);
+      }
       if (desc) {
         const dp = document.createElement('p');
         dp.className = 'ae-muted';
@@ -237,7 +598,30 @@
         const pSys = document.createElement('div');
         pSys.className = 'ae-item-meta';
         pSys.textContent = `${activeSpec.name} · ${activeSpec.systemLabel}`;
-        pCaption.append(pSig, pSys);
+
+        const testOrbBtn = document.createElement('button');
+        testOrbBtn.type = 'button';
+        testOrbBtn.className = 'ae-btn ae-btn-ghost ae-btn-xs ae-orb-test-btn';
+        testOrbBtn.textContent = 'Проверить отклик';
+        let previewTestTimer = 0;
+        testOrbBtn.addEventListener('click', () => {
+          if (!previewHandle) return;
+          clearTimeout(previewTestTimer);
+          previewHandle.setState('listening');
+          previewHandle.setVoice(0.85);
+          previewHandle.pulse(0.95);
+          previewTestTimer = setTimeout(() => {
+            if (!previewHandle) return;
+            previewHandle.setVoice(0.2);
+            previewHandle.setState('thinking');
+            previewTestTimer = setTimeout(() => {
+              if (!previewHandle) return;
+              previewHandle.setVoice(0);
+              previewHandle.setState('idle');
+            }, 900);
+          }, 900);
+        });
+        pCaption.append(pSig, pSys, testOrbBtn);
 
         previewCard.append(pStage, pCaption);
 
@@ -253,7 +637,7 @@
           });
         });
 
-        // Правая колонка: карточки выбора + пресеты + параметры выбранной сферы
+        // Правая колонка: карточки выбора + цвет сферы + пресеты + параметры выбранной сферы
         const rightCol = document.createElement('div');
         rightCol.className = 'ae-orb-controls-col';
 
@@ -271,22 +655,64 @@
           gHead.textContent = sysName;
           const cardsRow = document.createElement('div');
           cardsRow.className = 'ae-orb-cards-grid';
+          cardsRow.dataset.count = String(orbs.length);
           for (const o of orbs) {
             const c = document.createElement('button');
             c.type = 'button';
             c.id = `aeOrbCard_${o.id.replace(':', '_')}`;
             c.className = o.id === snap.activeId ? 'ae-orb-choice is-active' : 'ae-orb-choice';
             c.setAttribute('aria-pressed', String(o.id === snap.activeId));
+            const headLine = document.createElement('span');
+            headLine.className = 'ae-orb-choice-head';
             const nm = document.createElement('strong');
             nm.textContent = o.name;
+            headLine.append(makeOrbMiniIcon(o.variant), nm);
             const ds = document.createElement('span');
             ds.className = 'ae-orb-choice-desc';
             ds.textContent = o.subtitle || o.desc || '';
-            c.append(nm, ds);
+            c.append(headLine, ds);
             c.addEventListener('click', () => lib.setActive(o.id));
             cardsRow.append(c);
           }
           rightCol.append(gHead, cardsRow);
+        }
+
+        // Цвет сферы (для всех 12 сфер: в тон теме или выбранный материал)
+        if (Array.isArray(lib.COLOR_MODES) && typeof lib.setColorMode === 'function') {
+          const cmRow = document.createElement('div');
+          cmRow.className = 'ae-preset-row ae-orb-color-row';
+          const cmLbl = document.createElement('span');
+          cmLbl.className = 'ae-group-label';
+          cmLbl.textContent = 'Цвет сферы';
+          const cmBtns = document.createElement('div');
+          cmBtns.className = 'ae-chips-row';
+          const curMode = snap.colorMode || 'theme';
+          for (const cm of lib.COLOR_MODES) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = curMode === cm.id ? 'ae-subtab ae-orb-color-chip is-active' : 'ae-subtab ae-orb-color-chip';
+            b.dataset.colorMode = cm.id;
+            b.setAttribute('aria-pressed', String(curMode === cm.id));
+            if (cm.swatch) {
+              const dot = document.createElement('span');
+              dot.className = 'ae-orb-color-dot';
+              dot.style.backgroundColor = cm.swatch;
+              dot.setAttribute('aria-hidden', 'true');
+              b.append(dot);
+            }
+            b.append(cm.name);
+            b.addEventListener('click', () => {
+              lib.setColorMode(cm.id);
+              for (const sibling of cmBtns.children) {
+                const active = sibling.dataset.colorMode === cm.id;
+                sibling.classList.toggle('is-active', active);
+                sibling.setAttribute('aria-pressed', String(active));
+              }
+            });
+            cmBtns.append(b);
+          }
+          cmRow.append(cmLbl, cmBtns);
+          rightCol.append(cmRow);
         }
 
         // Пресеты активной сферы
@@ -388,9 +814,13 @@
         grid.append(
           mkSelect('Шрифт подписи «The Nox»', curW.signatureFont, [
             ['plex', 'IBM Plex Serif (книжный)'],
+            ['source', 'Source Serif 4 (редакционный)'],
+            ['palatino', 'Palatino Linotype'],
             ['times', 'Классический (Times New Roman)'],
             ['georgia', 'Georgia'],
             ['sitka', 'Sitka'],
+            ['manrope', 'Manrope (гротеск)'],
+            ['jetbrains', 'JetBrains Mono (технический)'],
           ], (v) => updateWorkshop({ signatureFont: v })),
 
           mkSelect('Положение сферы в чате', curW.orbPosition, [
@@ -454,9 +884,56 @@
         wrap.append(panel);
       }
 
-      // ── 3. Тема, акцент и фон окна ──────────────────────────────
-      if ((group === 'appearance' || searchQuery) && T && matchesSearch('Оформление Тема палитра цвет акцент HEX фон эффект звёзды дождь снег своя картинка размытие панели',
-        [...Object.values(THEME_LABELS), ...T.ACCENTS.map((a) => a.name)].join(' '))) {
+      // ── 3. Тема, готовые стили, акцент и фон окна ───────────────
+      if ((group === 'appearance' || searchQuery) && T && matchesSearch('Оформление Тема палитра стиль пресет цвет акцент HEX фон эффект звёзды дождь снег своя картинка размытие панели прозрачность радиус',
+        [...Object.values(THEME_LABELS), ...T.ACCENTS.map((a) => a.name), ...STYLE_PRESETS.map((p) => `${p.name} ${p.desc}`)].join(' '))) {
+        // Готовые стили оформления в один клик
+        const presetsPanel = makePanel('Готовые стили', 'Меняют тему, шрифты, поверхность и сферу сразу одним нажатием.');
+        const presetsGrid = document.createElement('div');
+        presetsGrid.className = 'ae-style-presets-grid';
+        for (const preset of STYLE_PRESETS) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'ae-style-preset-card';
+          btn.dataset.stylePreset = preset.id;
+          const sw = document.createElement('span');
+          sw.className = 'ae-style-preset-swatches';
+          sw.setAttribute('aria-hidden', 'true');
+          for (const col of preset.swatch) {
+            const dot = document.createElement('i');
+            dot.style.background = col;
+            sw.append(dot);
+          }
+          const meta = document.createElement('span');
+          meta.className = 'ae-style-preset-meta';
+          const nm = document.createElement('strong');
+          nm.textContent = preset.name;
+          const ds = document.createElement('span');
+          ds.className = 'ae-style-preset-desc';
+          ds.textContent = preset.desc;
+          meta.append(nm, ds);
+          btn.append(sw, meta);
+          btn.addEventListener('click', () => {
+            try {
+              if (boot) localStorage.setItem(boot.THEME_CHOSEN_KEY, '1');
+              localStorage.setItem('jarvis.theme', JSON.stringify(preset.theme));
+            } catch { /* ignore */ }
+            T.apply(preset.theme);
+            T.setAccent(preset.accent);
+            T.setLook(preset.look);
+            if (lib) {
+              if (preset.orbId) lib.setActive(preset.orbId);
+              if (preset.orbColor && typeof lib.setColorMode === 'function') lib.setColorMode(preset.orbColor);
+            }
+            document.dispatchEvent(new Event('jarvis:themechange'));
+            store.toast(`Применён стиль «${preset.name}»`, 'ok');
+            renderBody();
+          });
+          presetsGrid.append(btn);
+        }
+        presetsPanel.append(presetsGrid);
+        wrap.append(presetsPanel);
+
         const panel = makePanel('Темы');
 
         const themeGrid = document.createElement('label');
@@ -487,17 +964,54 @@
         }
         themeSelect.id = 'aeThemeSelect';
         themeGrid.append('Все темы', themeSelect);
+        // Фильтр галереи тем: Все / Тёмные / Светлые
+        const lightSet = new Set(Array.isArray(T.LIGHT_THEMES) ? T.LIGHT_THEMES : ['light', 'snow']);
+        const realThemeIds = T.ALL_IDS.filter((id) => id !== 'system');
+        const darkCount = realThemeIds.filter((id) => !lightSet.has(id)).length;
+        const lightCount = realThemeIds.filter((id) => lightSet.has(id)).length;
+        const filterRow = document.createElement('div');
+        filterRow.className = 'ae-chips-row ae-theme-filter-row';
+        filterRow.setAttribute('role', 'group');
+        filterRow.setAttribute('aria-label', 'Фильтр тем');
+        let themeFilter = 'all';
+        const filterDefs = [
+          ['all', `Все (${realThemeIds.length})`],
+          ['dark', `Тёмные (${darkCount})`],
+          ['light', `Светлые (${lightCount})`],
+        ];
         // Сетка превью: каждая тема — мини-карточка с настоящими токенами темы
         // (фон, панель, строка текста и цветная точка акцента). Порядок — как в списке.
         const gallery = document.createElement('div');
         gallery.className = 'ae-theme-gallery';
-        gallery.dataset.count = String(T.ALL_IDS.filter((id) => id !== 'system').length);
-        for (const id of T.ALL_IDS) {
-          if (id === 'system') continue;
+        gallery.dataset.count = String(realThemeIds.length);
+        function applyThemeFilter(next) {
+          themeFilter = next;
+          for (const chip of filterRow.children) {
+            const active = chip.dataset.filter === themeFilter;
+            chip.classList.toggle('is-active', active);
+            chip.setAttribute('aria-pressed', String(active));
+          }
+          for (const card of gallery.children) {
+            const isLight = lightSet.has(card.dataset.themeId);
+            card.hidden = (themeFilter === 'dark' && isLight) || (themeFilter === 'light' && !isLight);
+          }
+        }
+        for (const [fid, flabel] of filterDefs) {
+          const fb = document.createElement('button');
+          fb.type = 'button';
+          fb.className = fid === 'all' ? 'ae-subtab is-active' : 'ae-subtab';
+          fb.dataset.filter = fid;
+          fb.setAttribute('aria-pressed', String(fid === 'all'));
+          fb.textContent = flabel;
+          fb.addEventListener('click', () => applyThemeFilter(fid));
+          filterRow.append(fb);
+        }
+        for (const id of realThemeIds) {
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'ae-theme-card';
           button.dataset.themeId = id;
+          button.dataset.scheme = lightSet.has(id) ? 'light' : 'dark';
           button.setAttribute('aria-pressed', 'false');
           button.title = `Тема «${THEME_LABELS[id] || id}»`;
           button.setAttribute('aria-label', `Тема ${THEME_LABELS[id] || id}`);
@@ -545,11 +1059,17 @@
           renderBody();
         });
         resetRow.append(resetAppearance);
-        panel.append(gallery, themeGrid, resetRow);
+        panel.append(filterRow, gallery, themeGrid, resetRow);
         wrap.append(panel);
-        const colorPanel = makePanel('Акцент и фон');
 
-        // Акцент
+        const colorPanel = makePanel('Акцент, эффекты и поверхность', '', () => {
+          T.resetToTheme();
+          document.dispatchEvent(new Event('jarvis:themechange'));
+          store.toast('Вид сброшен к настройкам темы');
+          renderBody();
+        });
+
+        // Акцент + кнопка 2D-пикера «Свой цвет»
         const accRow = document.createElement('div');
         accRow.className = 'ae-chips-row ae-accent-options';
         accRow.setAttribute('role', 'group');
@@ -564,11 +1084,30 @@
           const dot = document.createElement('span');
           dot.className = 'ae-accent-dot';
           b.append(dot);
-          b.addEventListener('click', () => {
-            applyAccent(a.id);
-          });
+          b.addEventListener('click', () => applyAccent(a.id));
           accRow.append(b);
         }
+        const openPickerBtn = document.createElement('button');
+        openPickerBtn.type = 'button';
+        openPickerBtn.id = 'aeCustomColorBtn';
+        openPickerBtn.className = 'ae-subtab ae-custom-color-trigger';
+        const pickerPreviewDot = document.createElement('span');
+        pickerPreviewDot.className = 'ae-orb-color-dot';
+        pickerPreviewDot.setAttribute('aria-hidden', 'true');
+        openPickerBtn.append(pickerPreviewDot, 'Свой цвет…');
+        openPickerBtn.addEventListener('click', () => {
+          const info = T.getAccentInfo();
+          const initial = info.applied
+            || T.normHex(getComputedStyle(document.documentElement).getPropertyValue('--hue'))
+            || '#7DB4FF';
+          openCustomColorModal({
+            initialHex: initial,
+            themeApi: T,
+            onApply: (picked) => applyAccent(picked),
+          });
+        });
+        accRow.append(openPickerBtn);
+
         const accent = document.createElement('div');
         accent.className = 'ae-field';
         accent.append('Цвет акцента', accRow);
@@ -587,16 +1126,11 @@
         const hexStatus = document.createElement('span');
         hexStatus.className = 'ae-hex-status';
         hexStatus.setAttribute('role', 'status');
-        const colorPicker = document.createElement('input');
-        colorPicker.type = 'color';
-        colorPicker.className = 'ae-accent-picker';
-        colorPicker.setAttribute('aria-label', 'Выбрать свой цвет');
-        colorPicker.addEventListener('change', () => applyAccent(colorPicker.value));
         const hexLabel = document.createElement('label');
         hexLabel.className = 'ae-hex-label';
         hexLabel.htmlFor = hex.id;
         hexLabel.textContent = 'HEX';
-        hexForm.append(colorPicker, hexLabel, hex, hexApply, hexStatus);
+        hexForm.append(hexLabel, hex, hexApply, hexStatus);
         hexForm.addEventListener('submit', (event) => {
           event.preventDefault();
           const color = T.normHex(hex.value);
@@ -624,62 +1158,122 @@
             option.firstElementChild.style.backgroundColor = (light ? a.light : a.dark) || '';
           });
           const info = T.getAccentInfo();
-          colorPicker.value = info.applied || T.normHex(getComputedStyle(document.documentElement).getPropertyValue('--hue')) || '#808080';
+          const activeColor = info.applied || T.normHex(getComputedStyle(document.documentElement).getPropertyValue('--hue')) || '#808080';
+          pickerPreviewDot.style.backgroundColor = activeColor;
+          openPickerBtn.classList.toggle('is-active', Boolean(T.normHex(current)));
           hex.removeAttribute('aria-invalid');
           hex.value = T.normHex(current) || '';
           hexStatus.textContent = hex.value && info.adjusted ? `С учётом контраста применён ${info.applied}` : '';
         }
         syncAppearance();
 
-        // Эффект фона и своя картинка
+        // Чипы эффектов фона (все 9 эффектов + «Как в теме» + «Без эффекта»)
         const look = typeof T.getLook === 'function' ? T.getLook() : {};
-        const lookGrid = document.createElement('div');
-        lookGrid.className = 'ae-workshop-grid ae-mt-sm';
-
-        const fxSel = document.createElement('select');
-        fxSel.className = 'ae-select';
+        const fxBlock = document.createElement('div');
+        fxBlock.className = 'ae-field ae-mt-sm';
+        const fxLbl = document.createElement('span');
+        fxLbl.className = 'ae-group-label';
+        fxLbl.textContent = 'Эффект фона';
+        const fxChips = document.createElement('div');
+        fxChips.className = 'ae-chips-row';
+        fxChips.setAttribute('role', 'group');
+        fxChips.setAttribute('aria-label', 'Эффект фона');
         for (const [k, [lbl]] of Object.entries(T.FXS || {})) {
-          const o = document.createElement('option');
-          o.value = k;
-          o.textContent = lbl;
-          if (k === look.fx) o.selected = true;
-          fxSel.append(o);
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = k === look.fx ? 'ae-subtab is-active' : 'ae-subtab';
+          b.dataset.fx = k;
+          b.setAttribute('aria-pressed', String(k === look.fx));
+          b.textContent = lbl;
+          b.addEventListener('click', () => {
+            T.setLook({ fx: k });
+            for (const sib of fxChips.children) {
+              const active = sib.dataset.fx === k;
+              sib.classList.toggle('is-active', active);
+              sib.setAttribute('aria-pressed', String(active));
+            }
+          });
+          fxChips.append(b);
         }
-        fxSel.addEventListener('change', () => {
-          T.setLook({ fx: fxSel.value });
-        });
+        fxBlock.append(fxLbl, fxChips);
 
-        const blurSel = document.createElement('select');
-        blurSel.className = 'ae-select';
-        for (const [k, [lbl]] of Object.entries(T.BLURS || {})) {
-          const o = document.createElement('option');
-          o.value = k;
-          o.textContent = lbl;
-          if (k === look.blur) o.selected = true;
-          blurSel.append(o);
+        // Вспомогательные сегментированные пилюли и ползунки в стиле Luxify
+        function makeSegmentField(caption, key, options, currentVal, shortMap = null) {
+          const box = document.createElement('div');
+          box.className = 'ae-field';
+          const lbl = document.createElement('span');
+          lbl.textContent = caption;
+          const seg = document.createElement('div');
+          seg.className = 'ae-seg-group ae-seg-full';
+          seg.setAttribute('role', 'group');
+          seg.setAttribute('aria-label', caption);
+          for (const [id, [text]] of Object.entries(options)) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = id === currentVal ? 'ae-seg-btn is-active' : 'ae-seg-btn';
+            b.dataset.val = id;
+            b.setAttribute('aria-pressed', String(id === currentVal));
+            b.textContent = (shortMap && shortMap[id]) || text;
+            b.addEventListener('click', () => {
+              T.setLook({ [key]: id });
+              for (const sib of seg.children) {
+                const active = sib.dataset.val === id;
+                sib.classList.toggle('is-active', active);
+                sib.setAttribute('aria-pressed', String(active));
+              }
+            });
+            seg.append(b);
+          }
+          box.append(lbl, seg);
+          return box;
         }
-        blurSel.addEventListener('change', () => {
-          T.setLook({ blur: blurSel.value });
-        });
 
-        function lookField(text, field) {
-          const label = document.createElement('label');
-          label.className = 'ae-field';
-          label.append(text, field);
-          return label;
+        function makePercentSlider(caption, key, min, max, step, currentVal, unit = '%') {
+          const row = document.createElement('div');
+          row.className = 'ae-range-row';
+          const hdr = document.createElement('div');
+          hdr.className = 'ae-range-head';
+          const lbl = document.createElement('span');
+          lbl.textContent = caption;
+          const valEl = document.createElement('span');
+          valEl.className = 'ae-range-val';
+          valEl.textContent = `${currentVal} ${unit}`;
+          hdr.append(lbl, valEl);
+          const rng = document.createElement('input');
+          rng.type = 'range';
+          rng.setAttribute('aria-label', caption);
+          rng.min = String(min);
+          rng.max = String(max);
+          rng.step = String(step);
+          rng.value = String(currentVal);
+          rng.addEventListener('input', () => {
+            const v = String(rng.value);
+            valEl.textContent = `${v} ${unit}`;
+            T.setLook({ [key]: v });
+          });
+          row.append(hdr, rng);
+          return row;
         }
+
         const hasBackdrop = Boolean(window.NoxBackdrop?.has());
         const backgrounds = hasBackdrop ? T.BGS : { theme: T.BGS.theme, solid: T.BGS.solid };
-        const background = makeLookSelect('bg', backgrounds, backgrounds[look.bg] ? look.bg : 'theme');
-        const panels = makeLookSelect('panel', T.PANELS, look.panel);
-        lookGrid.append(accent, lookField('Фон окна', background), lookField('Эффект фона', fxSel),
-          lookField('Размытие панелей', blurSel), lookField('Плотность панелей', panels));
-        lookGrid.append(lookField('Прозрачность окна', makeLookSelect('winAlpha', T.WIN_ALPHAS, look.winAlpha)));
+        const lookGrid = document.createElement('div');
+        lookGrid.className = 'ae-workshop-grid ae-mt-sm';
+        lookGrid.append(
+          makeSegmentField('Фон окна', 'bg', backgrounds, backgrounds[look.bg] ? look.bg : 'theme'),
+          makeSegmentField('Размытие панелей', 'blur', T.BLURS, look.blur, { off: 'Нет', m: 'По теме', l: 'Стекло' }),
+          makeSegmentField('Плотность панелей', 'panel', T.PANELS, look.panel, { s: 'Лёгкие', m: 'По теме', l: 'Плотные', xl: 'Матовые' }),
+          makeSegmentField('Скругление углов', 'round', T.ROUNDS, look.round),
+          makeSegmentField('Радиус окна', 'winRadius', T.WIN_RADII, look.winRadius, { 0: '0', 8: '8', 14: '14', 22: '22', 28: '28' }),
+          makePercentSlider('Прозрачность окна', 'winAlpha', 0, 60, 5, look.winAlpha || '0', '%')
+        );
         if (hasBackdrop) {
-          lookGrid.append(lookField('Затемнение картинки', makeLookSelect('bgDim', T.BG_DIMS, look.bgDim)),
-            lookField('Размытие картинки', makeLookSelect('bgBlur', T.BG_BLURS, look.bgBlur)));
+          lookGrid.append(
+            makePercentSlider('Затемнение картинки', 'bgDim', 0, 90, 5, look.bgDim || '40', '%'),
+            makeSegmentField('Размытие картинки', 'bgBlur', T.BG_BLURS, look.bgBlur)
+          );
         }
-        colorPanel.append(lookGrid);
+        colorPanel.append(accent, fxBlock, lookGrid);
 
         // Своя картинка через NoxBackdrop
         if (window.NoxBackdrop) {
@@ -749,9 +1343,14 @@
         return select;
       }
 
-      if ((group === 'appearance' || searchQuery) && T && matchesSearch('Типографика шрифты размер текста интерфейс заголовки ответы Inter Manrope Unbounded Source Serif 4 JetBrains Mono IBM Plex Serif код моноширинный')) {
-        const panel = makePanel('Шрифты');
+      if ((group === 'appearance' || searchQuery) && T && matchesSearch('Типографика шрифты пары размер текста интерфейс заголовки ответы Inter Manrope Rubik Unbounded Source Serif 4 JetBrains Mono IBM Plex Serif Palatino код моноширинный')) {
+        const panel = makePanel('Шрифты', '', () => {
+          T.setLook({ ui: 'theme', head: 'theme', reply: 'theme', mono: 'theme', size: 'm' });
+          store.toast('Шрифты сброшены к теме');
+          renderBody();
+        });
         const look = T.getLook();
+        const selectsByKey = {};
         const grid = document.createElement('div');
         grid.className = 'ae-workshop-grid ae-mt-sm';
         for (const [key, caption, options] of [
@@ -759,13 +1358,88 @@
           ['head', 'Заголовки', T.FONTS.head],
           ['reply', 'Ответы в чате', { theme: ['Как в теме'], ui: ['Как интерфейс'], head: ['Как заголовки'] }],
           ['mono', 'Код и формулы', T.FONTS.mono],
-          ['size', 'Размер текста', T.SIZES],
         ]) {
           const label = document.createElement('label');
           label.className = 'ae-field';
-          label.append(caption, makeLookSelect(key, options, look[key]));
+          const sel = makeLookSelect(key, options, look[key]);
+          selectsByKey[key] = sel;
+          label.append(caption, sel);
           grid.append(label);
         }
+        const sizeBox = document.createElement('div');
+        sizeBox.className = 'ae-field ae-field-span-2';
+        const sizeLbl = document.createElement('span');
+        sizeLbl.textContent = 'Размер текста';
+        const sizeSeg = document.createElement('div');
+        sizeSeg.className = 'ae-seg-group ae-seg-full';
+        sizeSeg.setAttribute('role', 'group');
+        sizeSeg.setAttribute('aria-label', 'Размер текста');
+        for (const [id, [labelText]] of Object.entries(T.SIZES)) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = id === look.size ? 'ae-seg-btn is-active' : 'ae-seg-btn';
+          b.dataset.val = id;
+          b.setAttribute('aria-pressed', String(id === look.size));
+          b.textContent = labelText;
+          b.addEventListener('click', () => {
+            T.setLook({ size: id });
+            for (const sib of sizeSeg.children) {
+              const active = sib.dataset.val === id;
+              sib.classList.toggle('is-active', active);
+              sib.setAttribute('aria-pressed', String(active));
+            }
+          });
+          sizeSeg.append(b);
+        }
+        sizeBox.append(sizeLbl, sizeSeg);
+        grid.append(sizeBox);
+
+        // Готовые шрифтовые пары в один клик
+        const pairsWrap = document.createElement('div');
+        pairsWrap.className = 'ae-font-pairs';
+        const pairCards = [];
+        const syncPairs = () => {
+          const cur = T.getLook();
+          for (const { btn, pair } of pairCards) {
+            const match = Object.entries(pair.patch).every(([k, v]) => cur[k] === v);
+            btn.classList.toggle('is-active', match);
+            btn.setAttribute('aria-pressed', String(match));
+          }
+        };
+        if (Array.isArray(T.FONT_PAIRS)) {
+          const pairHead = document.createElement('div');
+          pairHead.className = 'ae-group-label';
+          pairHead.textContent = 'Готовые шрифтовые пары';
+          const pairRow = document.createElement('div');
+          pairRow.className = 'ae-font-pair-grid';
+          for (const pair of T.FONT_PAIRS) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'ae-font-pair-card';
+            btn.dataset.fontPair = pair.id;
+            const titleEl = document.createElement('strong');
+            titleEl.textContent = pair.name;
+            const descEl = document.createElement('span');
+            descEl.className = 'ae-font-pair-desc';
+            descEl.textContent = pair.desc;
+            btn.append(titleEl, descEl);
+            btn.addEventListener('click', () => {
+              T.setLook(pair.patch);
+              for (const [k, v] of Object.entries(pair.patch)) {
+                if (selectsByKey[k]) selectsByKey[k].value = v;
+              }
+              syncPairs();
+            });
+            pairRow.append(btn);
+            pairCards.push({ btn, pair });
+          }
+          for (const sel of Object.values(selectsByKey)) {
+            sel.addEventListener('change', syncPairs);
+          }
+          syncPairs();
+          pairsWrap.append(pairHead, pairRow);
+        }
+
         // Образец показывает все три роли сразу: заголовок, текст ответа и моноширинную строку.
         // Шрифты подставляются переменными, поэтому образец меняется без перерисовки панели.
         const sample = document.createElement('div');
@@ -778,7 +1452,7 @@
         mono.className = 'ae-type-mono';
         mono.textContent = 'const nox = "готов"; // 15:00';
         sample.append(title, prose, mono);
-        panel.append(sample, grid);
+        panel.append(pairsWrap, sample, grid);
         wrap.append(panel);
       }
 
@@ -1171,6 +1845,16 @@
 
     return {
       el: root,
+      openSection: (target) => {
+        if (target && tabBtns.has(target)) section = target;
+        clearSearch();
+        root.scrollTop = 0;
+        lastSig = '';
+        store.setRoute('settings');
+        render(store.state);
+        const btn = tabBtns.get(section);
+        if (btn) btn.focus();
+      },
       openVoiceSettings: (target = 'voice') => {
         section = target === 'speech' ? 'speech' : 'voice';
         clearSearch();

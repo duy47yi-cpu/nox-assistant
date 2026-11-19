@@ -8,12 +8,14 @@ const TAINT_SOURCES = new Set([
   'browser_open', 'browser_read', 'browser_tab_read',
   'screen_look', 'screen_region_look', 'desktop_observe', 'ui_elements', 'image_read_text', 'image_look',
   'workspace_read', 'workspace_search', 'document_read', 'document_batch', 'code_read', 'clipboard_get',
+  'fs_read_lines', 'fs_grep',
   'project_brief', 'project_diagnostics', 'mail_unread',
 ]);
 
 // Действия, которыми можно вынести данные наружу или запустить чужой код.
 const EGRESS_TOOLS = new Set([
-  'mail_send', 'shell_run', 'browser_type', 'browser_open', 'url_open', 'clipboard_set',
+  'mail_send', 'shell_run', 'terminal_exec', 'terminal_start', 'terminal_write',
+  'browser_type', 'browser_open', 'url_open', 'clipboard_set',
 ]);
 
 // Действия руками: клики, ввод и клавиши могут выполнить чужие указания из прочитанного

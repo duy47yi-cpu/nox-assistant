@@ -16,7 +16,16 @@
     { id: 'full', label: 'Полный доступ', desc: 'Выполняет поручение сразу по вашей просьбе' },
   ];
 
-  function createTopbar({ store, bridge }) {
+  const QUICK_THEMES = [
+    { id: 'dark', name: 'Тёмная', bg: '#0B1429', hue: '#2559E8' },
+    { id: 'terracotta', name: 'Терракота', bg: '#15110E', hue: '#F08A5D' },
+    { id: 'forest', name: 'Лес', bg: '#0D1411', hue: '#6EE0A8' },
+    { id: 'ocean', name: 'Океан', bg: '#0B1426', hue: '#7DB4FF' },
+    { id: 'paper', name: 'Бумага', bg: '#F4F1EA', hue: '#9A4420' },
+    { id: 'linen', name: 'Лён', bg: '#F3EEE6', hue: '#94302A' },
+  ];
+
+  function createTopbar({ store, bridge, aiModal, orbStageId, getStageVisible, onToggleStage, onOpenSettings } = {}) {
     const { icon, logoSphere } = window.NoxAetherIcons;
 
     const header = document.createElement('header');
@@ -194,7 +203,7 @@
     quickBtn.type = 'button';
     quickBtn.id = 'aeQuickBtn';
     quickBtn.className = 'ae-icon-btn';
-    quickBtn.title = 'Быстрые настройки';
+    quickBtn.title = 'Быстрые настройки и Nox AI';
     quickBtn.setAttribute('aria-label', quickBtn.title);
     quickBtn.setAttribute('aria-haspopup', 'dialog');
     quickBtn.setAttribute('aria-expanded', 'false');
@@ -204,60 +213,302 @@
     quickBtn.setAttribute('aria-controls', quick.id);
     quick.className = 'ae-menu-pop ae-quick-settings';
     quick.setAttribute('role', 'dialog');
-    quick.setAttribute('aria-label', quickBtn.title);
+    quick.setAttribute('aria-label', 'Быстрые настройки и Nox AI');
     quick.hidden = true;
-    function quickField(label, input) {
-      const row = document.createElement('label');
-      row.className = 'ae-quick-field';
-      row.append(label, input);
-      quick.append(row);
-      return input;
+
+    const theme = window.JarvisTheme;
+
+    // Шапка поповера
+    const qHead = document.createElement('div');
+    qHead.className = 'ae-qs-head';
+    const qTitle = document.createElement('span');
+    qTitle.className = 'ae-qs-title';
+    qTitle.textContent = 'Быстрые настройки';
+    const qAllBtn = document.createElement('button');
+    qAllBtn.type = 'button';
+    qAllBtn.className = 'ae-qs-link';
+    qAllBtn.textContent = 'Все настройки →';
+    qAllBtn.addEventListener('click', () => {
+      closeMenus();
+      if (typeof onOpenSettings === 'function') onOpenSettings();
+      else store.setRoute('settings');
+    });
+    qHead.append(qTitle, qAllBtn);
+    quick.append(qHead);
+
+    function makeSection(title) {
+      const sec = document.createElement('section');
+      sec.className = 'ae-qs-sec';
+      const cap = document.createElement('div');
+      cap.className = 'ae-qs-sec-title';
+      cap.textContent = title;
+      sec.append(cap);
+      quick.append(sec);
+      return sec;
     }
-    function toggle(label, onChange) {
+
+    // ── Секция 1: Nox AI и сфера ────────────────────────────────
+    const aiSec = makeSection('Nox AI и сфера');
+
+    const aiModalBtn = document.createElement('button');
+    aiModalBtn.type = 'button';
+    aiModalBtn.id = 'lxAiModalBtn';
+    aiModalBtn.className = 'ae-qs-ai-card';
+    aiModalBtn.setAttribute('aria-haspopup', 'dialog');
+    aiModalBtn.setAttribute('aria-controls', 'lxAiModal');
+    aiModalBtn.setAttribute('aria-expanded', 'false');
+    const aiIconBox = document.createElement('span');
+    aiIconBox.className = 'ae-qs-ai-ico';
+    aiIconBox.append(icon('sparkles'));
+    const aiTextBox = document.createElement('span');
+    aiTextBox.className = 'ae-qs-ai-text';
+    const aiCardTitle = document.createElement('strong');
+    aiCardTitle.textContent = 'Настройки Nox AI';
+    const aiCardSub = document.createElement('span');
+    aiCardSub.className = 'ae-qs-ai-sub';
+    aiCardSub.textContent = 'Подключено · Быстрая';
+    aiTextBox.append(aiCardTitle, aiCardSub);
+    const aiArrow = document.createElement('span');
+    aiArrow.className = 'ae-qs-ai-chev';
+    aiArrow.append(icon('chevronRight'));
+    aiModalBtn.append(aiIconBox, aiTextBox, aiArrow);
+    aiModalBtn.addEventListener('click', () => {
+      closeMenus();
+      if (aiModal && typeof aiModal.open === 'function') aiModal.open(quickBtn);
+    });
+    aiSec.append(aiModalBtn);
+
+    // Быстрый переключатель режима (Быстрая / Умная)
+    const tierRow = document.createElement('div');
+    tierRow.className = 'ae-qs-row';
+    const tierLbl = document.createElement('span');
+    tierLbl.className = 'ae-qs-label';
+    tierLbl.textContent = 'Режим работы';
+    const tierSeg = document.createElement('div');
+    tierSeg.className = 'ae-seg-group';
+    tierSeg.setAttribute('role', 'group');
+    tierSeg.setAttribute('aria-label', 'Режим работы Nox AI');
+    const tierBtns = new Map();
+    for (const [id, text] of [['fast', 'Быстрая'], ['smart', 'Умная']]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ae-seg-btn';
+      b.textContent = text;
+      b.dataset.tier = id;
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', async () => {
+        if (typeof store.setTier === 'function') store.setTier(id);
+        if (bridge && bridge.has('setSetting')) {
+          try { await bridge.call('setSetting', 'tier', id); } catch { /* ignore */ }
+        }
+      });
+      tierBtns.set(id, b);
+      tierSeg.append(b);
+    }
+    tierRow.append(tierLbl, tierSeg);
+    aiSec.append(tierRow);
+
+    // Панель сферы
+    const stageRow = document.createElement('div');
+    stageRow.className = 'ae-qs-row';
+    const stageText = document.createElement('div');
+    stageText.className = 'ae-qs-label-col';
+    const stageLbl = document.createElement('span');
+    stageLbl.className = 'ae-qs-label';
+    stageLbl.textContent = 'Панель сферы';
+    const stageSub = document.createElement('span');
+    stageSub.className = 'ae-qs-meta';
+    stageSub.textContent = 'Справа от чата';
+    stageText.append(stageLbl, stageSub);
+    const stageBtn = document.createElement('button');
+    stageBtn.type = 'button';
+    stageBtn.id = 'aeStageToggle';
+    stageBtn.className = 'ae-qs-switch';
+    stageBtn.setAttribute('role', 'switch');
+    stageBtn.setAttribute('aria-checked', 'true');
+    stageBtn.setAttribute('aria-expanded', 'true');
+    stageBtn.setAttribute('aria-label', 'Панель сферы');
+    if (orbStageId) stageBtn.setAttribute('aria-controls', orbStageId);
+    stageBtn.addEventListener('click', () => {
+      if (typeof onToggleStage === 'function') onToggleStage();
+    });
+    stageRow.append(stageText, stageBtn);
+    aiSec.append(stageRow);
+
+    // ── Секция 2: Звук и окно ───────────────────────────────────
+    const soundSec = makeSection('Звук и окно');
+
+    function quickToggle(label, onChange) {
+      const row = document.createElement('label');
+      row.className = 'ae-qs-row ae-quick-field';
+      const txt = document.createElement('span');
+      txt.className = 'ae-qs-label';
+      txt.textContent = label;
       const input = document.createElement('input');
       input.type = 'checkbox';
+      input.className = 'ae-checkbox';
+      input.setAttribute('role', 'switch');
       input.addEventListener('change', () => onChange(input.checked));
-      return quickField(label, input);
+      row.append(txt, input);
+      soundSec.append(row);
+      return input;
     }
-    const quiet = toggle('Тихий режим', (v) => store.setSetting('quiet', v));
-    const named = toggle('Автовключение микрофона', (v) => store.setSetting('alwaysListen', v));
-    const pinned = toggle('Поверх других окон', (v) => store.setSetting('alwaysOnTop', v));
+    const quiet = quickToggle('Тихий режим', (v) => store.setSetting('quiet', v));
+    const named = quickToggle('Автовключение микрофона', (v) => store.setSetting('alwaysListen', v));
+    const pinned = quickToggle('Поверх других окон', (v) => store.setSetting('alwaysOnTop', v));
+
+    const volWrap = document.createElement('label');
+    volWrap.className = 'ae-qs-slider-row ae-quick-field';
+    const volHead = document.createElement('span');
+    volHead.className = 'ae-qs-slider-head';
+    const volLbl = document.createElement('span');
+    volLbl.className = 'ae-qs-label';
+    volLbl.textContent = 'Громкость голоса';
+    const volVal = document.createElement('span');
+    volVal.className = 'ae-qs-val';
+    volVal.textContent = '80 %';
+    volHead.append(volLbl, volVal);
     const volume = document.createElement('input');
     volume.type = 'range';
+    volume.className = 'ae-qs-range';
     volume.min = '0';
     volume.max = '100';
+    volume.addEventListener('input', () => { volVal.textContent = `${volume.value} %`; });
     volume.addEventListener('change', () => store.setSetting('voiceVolume', Number(volume.value) / 100));
-    quickField('Громкость голоса', volume);
-    const theme = window.JarvisTheme;
-    function lookSelect(label, key, options) {
-      const select = document.createElement('select');
-      select.className = 'ae-select';
-      for (const [id, [text]] of Object.entries(options)) select.add(new Option(text, id));
-      select.addEventListener('change', () => theme.setLook({ [key]: select.value }));
-      quickField(label, select);
-      return select;
+    volWrap.append(volHead, volume);
+    soundSec.append(volWrap);
+
+    // ── Секция 3: Оформление ────────────────────────────────────
+    const lookSec = makeSection('Оформление');
+
+    const themeRow = document.createElement('div');
+    themeRow.className = 'ae-qs-row';
+    const themeSwatches = document.createElement('div');
+    themeSwatches.className = 'ae-qs-swatches';
+    themeSwatches.setAttribute('role', 'group');
+    themeSwatches.setAttribute('aria-label', 'Быстрый выбор темы');
+    const swatchBtns = [];
+    for (const qt of QUICK_THEMES) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ae-qs-swatch';
+      b.dataset.themeId = qt.id;
+      b.title = qt.name;
+      b.setAttribute('aria-label', `Тема ${qt.name}`);
+      b.setAttribute('aria-pressed', 'false');
+      b.style.background = qt.bg;
+      const dot = document.createElement('i');
+      dot.style.background = qt.hue;
+      b.append(dot);
+      b.addEventListener('click', () => {
+        try {
+          if (window.NoxAetherBoot) localStorage.setItem(window.NoxAetherBoot.THEME_CHOSEN_KEY, '1');
+          localStorage.setItem('jarvis.theme', JSON.stringify(qt.id));
+        } catch { /* ignore */ }
+        theme.apply(qt.id);
+        document.dispatchEvent(new Event('jarvis:themechange'));
+        syncQuickLook();
+      });
+      swatchBtns.push(b);
+      themeSwatches.append(b);
     }
-    const blur = lookSelect('Размытие панелей', 'blur', theme.BLURS);
-    const alpha = lookSelect('Прозрачность окна', 'winAlpha', theme.WIN_ALPHAS);
+    const moreThemesBtn = document.createElement('button');
+    moreThemesBtn.type = 'button';
+    moreThemesBtn.className = 'ae-qs-link';
+    moreThemesBtn.textContent = 'Все темы →';
+    moreThemesBtn.addEventListener('click', () => {
+      closeMenus();
+      if (typeof onOpenSettings === 'function') onOpenSettings('appearance');
+      else store.setRoute('settings');
+    });
+    themeRow.append(themeSwatches, moreThemesBtn);
+    lookSec.append(themeRow);
+
+    // Размытие панелей — сегментированный переключатель
+    const blurRow = document.createElement('div');
+    blurRow.className = 'ae-qs-col-field';
+    const blurLbl = document.createElement('span');
+    blurLbl.className = 'ae-qs-label';
+    blurLbl.textContent = 'Размытие панелей';
+    const blurSeg = document.createElement('div');
+    blurSeg.className = 'ae-seg-group ae-seg-full';
+    blurSeg.setAttribute('role', 'group');
+    blurSeg.setAttribute('aria-label', 'Размытие панелей');
+    const blurBtns = new Map();
+    for (const [id, [text]] of Object.entries(theme.BLURS)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ae-seg-btn';
+      b.textContent = id === 'off' ? 'Нет' : (id === 'm' ? 'По теме' : text);
+      b.dataset.val = id;
+      b.setAttribute('aria-pressed', 'false');
+      b.addEventListener('click', () => {
+        theme.setLook({ blur: id });
+        syncQuickLook();
+      });
+      blurBtns.set(id, b);
+      blurSeg.append(b);
+    }
+    blurRow.append(blurLbl, blurSeg);
+    lookSec.append(blurRow);
+
+    // Прозрачность окна — ползунок с %
+    const alphaWrap = document.createElement('label');
+    alphaWrap.className = 'ae-qs-slider-row ae-quick-field';
+    const alphaHead = document.createElement('span');
+    alphaHead.className = 'ae-qs-slider-head';
+    const alphaLbl = document.createElement('span');
+    alphaLbl.className = 'ae-qs-label';
+    alphaLbl.textContent = 'Прозрачность окна';
+    const alphaVal = document.createElement('span');
+    alphaVal.className = 'ae-qs-val';
+    alphaVal.textContent = '0 %';
+    alphaHead.append(alphaLbl, alphaVal);
+    const alpha = document.createElement('input');
+    alpha.type = 'range';
+    alpha.className = 'ae-qs-range';
+    alpha.min = '0';
+    alpha.max = '60';
+    alpha.step = '5';
+    alpha.addEventListener('input', () => {
+      const v = String(alpha.value);
+      alphaVal.textContent = v === '0' ? '0 %' : `${v} %`;
+      theme.setLook({ winAlpha: v });
+    });
+    alphaWrap.append(alphaHead, alpha);
+    lookSec.append(alphaWrap);
+
+    function syncQuickLook() {
+      const look = theme.getLook();
+      const curTheme = document.documentElement.dataset.theme || 'dark';
+      for (const b of swatchBtns) {
+        const active = b.dataset.themeId === curTheme;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-pressed', String(active));
+      }
+      for (const [id, b] of blurBtns.entries()) {
+        const active = id === look.blur;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-pressed', String(active));
+      }
+      if (document.activeElement !== alpha) {
+        alpha.value = String(look.winAlpha || '0');
+        alphaVal.textContent = `${alpha.value} %`;
+      }
+    }
+
     quickWrap.append(quickBtn, quick);
     quickBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       const open = quick.hidden;
       closeMenus();
       if (!open) return;
-      const look = theme.getLook();
-      blur.value = look.blur;
-      alpha.value = look.winAlpha;
+      syncQuickLook();
       quick.hidden = false;
       quickBtn.setAttribute('aria-expanded', 'true');
-      quiet.focus();
+      aiModalBtn.focus();
     });
     quick.addEventListener('keydown', (e) => {
-      if (e.key === 'Tab') {
-        // Не модальный поповер: уход фокуса закрывает его, фокус остаётся там, куда ушёл.
-        closeMenus();
-        return;
-      }
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopPropagation();
@@ -344,7 +595,37 @@
       quiet.checked = Boolean(st.settings.quiet);
       named.checked = Boolean(st.settings.alwaysListen);
       pinned.checked = Boolean(st.settings.alwaysOnTop);
-      if (document.activeElement !== volume) volume.value = String(Math.round((st.settings.voiceVolume ?? 0.8) * 100));
+      if (document.activeElement !== volume) {
+        const volPct = Math.round((st.settings.voiceVolume ?? 0.8) * 100);
+        volume.value = String(volPct);
+        volVal.textContent = `${volPct} %`;
+      }
+
+      const tier = st.tier === 'smart' ? 'smart' : 'fast';
+      const tierText = tier === 'smart' ? 'Умная' : 'Быстрая';
+      const signedIn = Boolean(st.account && st.account.signedIn);
+      aiCardSub.textContent = signedIn ? `Аккаунт Nox · ${tierText}` : `Подключено · ${tierText}`;
+      const aiOpen = Boolean(aiModal && typeof aiModal.isOpen === 'function' && aiModal.isOpen());
+      aiModalBtn.setAttribute('aria-expanded', String(aiOpen));
+      aiModalBtn.classList.toggle('is-active', aiOpen);
+      for (const [id, b] of tierBtns.entries()) {
+        const active = id === tier;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-pressed', String(active));
+      }
+
+      const stageVisible = typeof getStageVisible === 'function' ? Boolean(getStageVisible()) : true;
+      const stageState = typeof store.getOrbEffectiveState === 'function' ? store.getOrbEffectiveState() : 'idle';
+      const stageStatus = window.NoxAetherOrbStage && window.NoxAetherOrbStage.STATE_LABELS
+        ? window.NoxAetherOrbStage.STATE_LABELS[stageState] : '';
+      stageBtn.dataset.state = stageState;
+      stageBtn.classList.toggle('is-on', stageVisible);
+      stageBtn.setAttribute('aria-checked', String(stageVisible));
+      stageBtn.setAttribute('aria-expanded', String(stageVisible));
+      stageSub.textContent = stageVisible
+        ? (stageStatus ? `Показана · ${stageStatus}` : 'Показана рядом с чатом')
+        : 'Скрыта';
+      if (!quick.hidden) syncQuickLook();
 
       const mode = st.mode || 'ask';
       const curMode = MODE_INFO.find((m) => m.id === mode) || MODE_INFO[0];

@@ -154,6 +154,41 @@
   };
   const inkMix = (c, t) => mixRgb(c, [8, 10, 14], t);
   const paperMix = (c, t) => mixRgb(c, [255, 255, 255], t);
+  const NAMED_COLORWAYS = {
+    emerald: [98, 216, 163],
+    green: [98, 216, 163],
+    copper: [240, 138, 93],
+    gold: [232, 186, 104],
+    indigo: [110, 162, 255],
+    silver: [216, 224, 234],
+    cyan: [77, 188, 232],
+  };
+  function darkPalFor(color) {
+    const base = luminanceOf(color) < 0.08 ? paperMix(color, 0.42) : color.slice();
+    return {
+      line: base,
+      lo: inkMix(base, 0.72),
+      hi: paperMix(base, 0.56),
+      pLo: inkMix(base, 0.54),
+      coreHi: paperMix(base, 0.74),
+      coreMid: mixRgb(base, [255, 255, 255], 0.14),
+      coreLo: inkMix(base, 0.62),
+    };
+  }
+  function buildStatePal(base, warn, err, ok, isLight) {
+    const mk = isLight ? lightPalFor : darkPalFor;
+    const tone = (c, k) => (isLight ? mixRgb(c, [8, 12, 20], k) : mixRgb(c, [255, 255, 255], k));
+    return {
+      idle: mk(base),
+      attentive: mk(tone(base, 0.08)),
+      listening: mk(tone(base, 0.14)),
+      thinking: mk(tone(base, 0.22)),
+      speaking: mk(tone(base, 0.06)),
+      waiting_approval: mk(warn),
+      error: mk(err),
+      success: mk(ok),
+    };
+  }
   // Светлая палитра состояния: тёмные точки на светлом фоне, тёмное ядро.
   function lightPalFor(color) {
     return {
@@ -351,10 +386,20 @@
         })
         : null;
       if (this._io) this._io.observe(this.canvas);
-      // html[data-motion="off"] — переключатель «Движение» в Настройках → Вид.
+      // html[data-motion="off"] и смена темы/акцента на корне.
       if (typeof MutationObserver === 'function') {
-        this._mo = new MutationObserver(this._onMotionAttr);
-        this._mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
+        this._mo = new MutationObserver((records) => {
+          let themeChanged = false;
+          for (const rec of records || []) {
+            if (rec.attributeName === 'data-theme' || rec.attributeName === 'data-accent') themeChanged = true;
+          }
+          if (themeChanged) {
+            this._readColors();
+            if (this.w > 0 && this.h > 0) this._draw();
+          }
+          this._sync();
+        });
+        this._mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion', 'data-theme', 'data-accent'] });
       }
     }
 
@@ -494,19 +539,21 @@
       const bg = read('--bg', [20, 18, 14]);
       this._light = luminanceOf(bg) > 0.55;
       if (this._light) {
-        const tone = (base, k) => mixRgb(base, [8, 12, 20], k);
-        this._lightPal = {
-          idle: lightPalFor(accent),
-          attentive: lightPalFor(tone(accent, 0.06)),
-          listening: lightPalFor(tone(accent, 0.10)),
-          thinking: lightPalFor(tone(accent, 0.18)),
-          speaking: lightPalFor(tone(accent, 0.04)),
-          waiting_approval: lightPalFor(warn),
-          error: lightPalFor(err),
-          success: lightPalFor(ok),
-        };
+        this._lightPal = buildStatePal(accent, warn, err, ok, true);
       } else {
         this._lightPal = null;
+      }
+      // Динамическая палитра для colorway: 'theme', именованных материалов ('copper', 'gold', …) и HEX.
+      let cwRgb = null;
+      if (this.colorway === 'theme') cwRgb = accent;
+      else if (this.colorway && NAMED_COLORWAYS[this.colorway]) cwRgb = NAMED_COLORWAYS[this.colorway];
+      else if (typeof this.colorway === 'string' && /^#[0-9a-f]{3,6}$/i.test(this.colorway.trim())) cwRgb = parseCssColor(this.colorway, accent);
+      if (cwRgb && !(this.variant === 'wire' && this.colorway === 'green')) {
+        // На светлой теме 'nox' рисуется тёмным штрихом, а 'wire' остаётся тёмной полой сферой с контрастными линиями.
+        const useLight = this.variant === 'nox' && this._light;
+        this._customPal = buildStatePal(cwRgb, warn, err, ok, useLight);
+      } else {
+        this._customPal = null;
       }
       this._spr = null;
       // Смена темы на лету: цвета переключаем сразу, без растянутого перехода.
@@ -517,7 +564,16 @@
       return this._light;
     }
 
+    setColorway(mode) {
+      this.colorway = mode || undefined;
+      this._readColors();
+      if (this.w > 0 && this.h > 0) this._draw();
+    }
+
     _palette() {
+      if (this._customPal) {
+        return this._customPal[this.state] || this._customPal.idle;
+      }
       if (this.variant === 'nox' && this._light && this._lightPal) {
         return this._lightPal[this.state] || this._lightPal.idle;
       }
@@ -804,16 +860,18 @@
       const segBucket = G.segBucket;
       const u = Math.max(0.7, R / 127.4);
       const bright = this.mix.bright * (1 + this.flash * 0.5);
-      const evenMesh = this.colorway === 'green';
+      const evenMesh = this.colorway === 'green' || this.colorway === 'emerald';
       const line = this.col.line, lo = this.col.lo, hi = this.col.hi;
 
-      // Тёмная основа полой сферы: в референсе ячейки темнее панели и с синевой.
-      // Поверх лежит сетка; ближе к краю основа чуть светлее — объём, а не плоский круг.
+      // Тёмная основа полой сферы: у цветных/тематических сфер — нейтральная глубина в тон палитры,
+      // без жёсткого синего оттенка.
+      const baseAnchor = this._customPal ? [12, 12, 14] : [6, 14, 22];
+      const rimAnchor = this._customPal ? [24, 24, 28] : [13, 32, 46];
       const bodyLimit = Math.min(R * 1.02, Math.min(this.w, this.h) / 2 - 3);
       const fill = ctx.createRadialGradient(cx, cy, R * 0.08, cx, cy, bodyLimit);
-      fill.addColorStop(0, rgba(mixRgb([6, 14, 22], lo, 0.98), 0.92));
-      fill.addColorStop(0.72, rgba(mixRgb([5, 12, 20], lo, 0.92), 0.94));
-      fill.addColorStop(1, rgba(mixRgb([13, 32, 46], lo, 0.94), 0.82));
+      fill.addColorStop(0, rgba(mixRgb(baseAnchor, lo, 0.92), 0.92));
+      fill.addColorStop(0.72, rgba(mixRgb(baseAnchor, lo, 0.88), 0.94));
+      fill.addColorStop(1, rgba(mixRgb(rimAnchor, lo, 0.9), 0.84));
       ctx.fillStyle = fill;
       ctx.beginPath();
       ctx.arc(cx, cy, bodyLimit, 0, TAU);

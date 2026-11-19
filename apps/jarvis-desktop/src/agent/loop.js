@@ -28,6 +28,7 @@ const EXTERNAL_HANDS = new Set(['ui_click', 'ui_type', 'ui_keys', 'desktop_click
 // Чтение живого состояния рабочего стола: тот же вызов через шаг даёт другой ответ, это не зацикливание (предел — maxSteps).
 // desktop_observe — снимок сцены для экранного цикла: окно пересматривается на каждом шаге, как ui_elements.
 const LIVE_STATE_READS = new Set(['desktop_observe', 'ui_windows', 'ui_elements', 'windows_list', 'workspace_list', 'ui_wait', 'wait_for']);
+const WEB_LOOKUPS = new Set(['web_search', 'web_fetch', 'web_wiki', 'web_research']);
 // Прошлые ходы уходят в модель в сжатом виде: длинные ответы инструментов и размышления
 // там уже не нужны целиком, а каждый символ замедляет запрос.
 const OLD_TOOL_CHARS = 1500;
@@ -404,6 +405,7 @@ class Agent {
     this._startedAt = null; // ISO-время начала запуска
     this._calls = []; // безопасная сводка шагов запуска для done.history (без аргументов и текстов)
     this._verification = { confirmed: 0, unverified: 0, failed: 0, reads: 0 };
+    this._webLookupFailures = 0;
     this._unverifiedActions = 0; // действия (не чтения и не автоснимки) без подтверждения: понижают итог хода
     this._unverifiedStreak = 0; // сколько действий подряд осталось без подтверждения (для подсказки модели)
   }
@@ -516,6 +518,7 @@ class Agent {
     this._step = 0;
     this._calls = [];
     this._verification = { confirmed: 0, unverified: 0, failed: 0, reads: 0 };
+    this._webLookupFailures = 0;
     this._unverifiedActions = 0;
     this._unverifiedStreak = 0;
     const text = userText == null ? '' : String(userText);
@@ -726,8 +729,11 @@ class Agent {
       this._pendingCallIds = new Set(calls.map((c) => c.id).filter(Boolean));
       this.history.push(assistant);
 
-      // Текст перед вызовом инструмента уже показан потоком: следующий текст начнётся с новой строки.
-      if (calls.length && this._streamedChars) this._emit({ type: 'text', delta: '\n\n', ...(this._runId ? { runId: this._runId } : {}) });
+      // Текст перед вызовом инструмента показываем сразу (даже без стриминга), чтобы владелец видел ход работы.
+      if (calls.length && (this._streamedChars || text)) {
+        const delta = this._streamedChars ? '\n\n' : `${text}\n\n`;
+        this._emit({ type: 'text', delta, ...(this._runId ? { runId: this._runId } : {}) });
+      }
       if (calls.length === 0) {
         if (text && !this._streamedChars) this._emit({ type: 'text', delta: text, ...(this._runId ? { runId: this._runId } : {}) });
         this._turn.answerChars = text.length;
@@ -917,10 +923,14 @@ class Agent {
     let repeat = false;
     let afterStop = false; // инструмент ответил уже после остановки хода
     let hung = false; // инструмент не ответил и после срока ожидания
+    let approvalToken;
     this._approvalOutcome = ''; // причина закрытия подтверждения этого вызова (D-2)
     if (!tool) {
       resolution = 'deny';
       result = { ok: false, summary: `неизвестный инструмент: ${call.name}` };
+    } else if (call.name === 'browser_pay' && this._turn?.paymentAttempted) {
+      resolution = 'deny';
+      result = { ok: false, summary: 'Попытка оплаты уже была. Сначала проверьте чек или списание' };
     } else if (this._unknownCalls.has(key)) {
       resolution = 'deny';
       // Первый отказ — не зацикливание: модель должна успеть прочитать состояние на следующем шаге.
@@ -954,21 +964,31 @@ class Agent {
       result = { ok: false, summary: 'в прошлом ходу действие на экране осталось без подтверждения (журнал). Сначала прочитай состояние (screen_look, desktop_observe, ui_elements) и спроси владельца, потом повторяй' };
     } else {
       resolution = this._verdict(tool, call.args);
-      if (resolution === 'ask') {
+      if (resolution === 'ask' && tool.prepareApproval) {
+        try {
+          const prepared = await tool.prepareApproval(call.args, signal);
+          approvalToken = prepared.token;
+          call.approvalDetail = prepared.detail;
+        } catch (err) {
+          resolution = 'deny';
+          result = { ok: false, summary: errText(err) };
+        }
+      }
+      if (resolution === 'ask' && !signal.aborted && !this._stopped()) {
         const approvedAction = `${call.name}:${stableKey(call.args || {})}`;
         const askStarted = Date.now();
         resolution = await this._askApproval(tool, call, signal, { step, target, startedAt: stepStartedAt });
         waitMs = Date.now() - askStarted;
         if (`${call.name}:${stableKey(call.args || {})}` !== approvedAction) resolution = 'reject';
         // Отправка, публикация, удаление и производные записи после чтения вкладки: каждое действие — отдельное согласие.
-        if (resolution === 'session' && (isOneShot(tool.name) || (this._hasBrowserContext() && (BROWSER_TAINT_WRITES.has(tool.name) || isEgress(tool.name))))) resolution = 'once';
+        if (resolution === 'session' && (isOneShot(tool.name, call.args) || (this._hasBrowserContext() && (BROWSER_TAINT_WRITES.has(tool.name) || isEgress(tool.name))))) resolution = 'once';
         // Стоп пришёл, пока ждали ответ: одобрение «на сессию» не сохраняем, стоп его уже отозвал.
         if (resolution === 'session' && !this._stopped() && !signal.aborted && !this._runClosed) {
           this.sessionAllow.add(allowKey(tool.name, call.args));
         }
       }
       if (resolution === 'deny' || resolution === 'reject') {
-        result = { ok: false, summary: this._denyText(call, resolution) };
+        result ||= { ok: false, summary: this._denyText(call, resolution) };
       } else if (this._stopped() || signal.aborted || this._runClosed) {
         // Стоп пришёл, пока ждали подтверждение, или отказ/закрытие окна: действие не выполняем.
         resolution = 'stop';
@@ -985,7 +1005,9 @@ class Agent {
         const stepTimer = stepLimit ? setTimeout(() => stepAbort.abort(), stepLimit) : null;
         let exec;
         try {
-          exec = this._execute(tool, call.args, stepAbort.signal, { step, target, startedAt: stepStartedAt });
+          if (call.name === 'browser_pay' && resolution === 'once' && this._turn) this._turn.paymentAttempted = true;
+          exec = this._execute(tool, call.args, stepAbort.signal, { step, target, startedAt: stepStartedAt, callId: call.id,
+            approvalToken: resolution === 'once' ? approvalToken : undefined });
           result = await this._settleOrGiveUp(exec, stepAbort.signal);
         } finally {
           if (stepTimer) clearTimeout(stepTimer);
@@ -1045,7 +1067,10 @@ class Agent {
       : result.verified === 'failed' ? 'failed'
         : result.verified === 'unknown' ? 'unverified'
           : risk !== 'T0' && !stopped ? 'unverified' : null;
-    if (callStatus === 'failed') this._verification.failed += 1;
+    if (callStatus === 'failed') {
+      this._verification.failed += 1;
+      if (!stopped && WEB_LOOKUPS.has(call.name)) this._webLookupFailures += 1;
+    }
     else if (callStatus === 'unverified') this._verification.unverified += 1;
     else if (risk === 'T0') this._verification.reads += 1; // чтение — не действие, даже если у него есть verify
     else if (result.verified === 'confirmed') this._verification.confirmed += 1;
@@ -1229,6 +1254,7 @@ class Agent {
         ownerAllowed: typeof tool.ownerAllowed === 'function' && tool.ownerAllowed(args) === true,
         ownerText: this._ownerText || '',
         installEvidence: this._installEvidence,
+        navigationSource: (tool.name === 'url_open' || tool.name === 'browser_open') && this._navigationSource(args?.url),
         tainted: this._tainted === true || (typeof this._hasTaintHistory === 'function' && this._hasTaintHistory()),
         handsTainted: this._foreign === true || (typeof this._hasForeignHistory === 'function' && this._hasForeignHistory()),
         browserTainted: typeof this._hasBrowserContext === 'function' ? this._hasBrowserContext() : Boolean(this._browserTainted),
@@ -1238,6 +1264,14 @@ class Agent {
     }
     // Открыть доступ можно только явным 'allow' или 'ask'.
     return verdict === 'allow' || verdict === 'ask' ? verdict : 'deny';
+  }
+
+  _navigationSource(raw) {
+    try {
+      return this._turn?.searchSources.has(new URL(raw).href) === true;
+    } catch {
+      return false;
+    }
   }
 
   // Считаем чтение недоверенным даже при повреждённом или обрезанном результате.
@@ -1328,7 +1362,8 @@ class Agent {
     } catch {
       explain = ''; // пояснение инструмента упало: причина всё равно должна быть понятной
     }
-    const reasonParts = [safeWords(`режим «${this.mode}»`), safeWords(`риск ${tool.risk || 'не указан'}`), explain, safeWords(note)].filter(Boolean);
+    const fallback = { full: 'Нужно ваше решение для этого действия', ask: 'Выбран режим «Спрашивать»', auto: 'Действию нужно подтверждение в режиме «Авто»' };
+    const reasonParts = [safeWords(note) || fallback[this.mode], safeWords(call.approvalDetail) || explain].filter(Boolean);
     // Предпросмотр изменения (если инструмент умеет): окно покажет, что именно изменится, до кнопок.
     const preview = this._preview(tool, call.args);
     const payload = {
@@ -1340,9 +1375,9 @@ class Agent {
       name: tool.name,
       args: structuredClone(call.args),
       risk: tool.risk,
-      reason: reasonParts.join('; ') || 'действие требует вашего разрешения',
+      reason: reasonParts.join('. ') || 'Действие требует вашего разрешения',
       // Для отправки, публикации и удаления «до перезапуска» не предлагаем: каждое действие — отдельное согласие.
-      allowSession: !isOneShot(tool.name) && !(tool.name === 'remember' && this._hasBrowserContext()),
+      allowSession: !isOneShot(tool.name, call.args) && !(tool.name === 'remember' && this._hasBrowserContext()),
       ...(preview ? { preview } : {}),
     };
     this._status('waiting_approval', {
@@ -1385,7 +1420,13 @@ class Agent {
         background: this.background,
         runId: this._runId,
         ownerText: this._ownerText,
+        approvalToken: info.approvalToken,
         step: info && Number.isInteger(info.step) ? info.step : null,
+        reportProgress: tool.name === 'web_research' ? (completed, total) => {
+          if (!signal.aborted && info.callId) this._emit({
+            type: 'tool_progress', id: info.callId, runId: this._runId, completed, total,
+          });
+        } : undefined,
       });
       const r = await tool.run(args, ctx);
       const out = {
@@ -1605,7 +1646,8 @@ class Agent {
     if (outcome === 'unsure') return 'unverified';
     if (outcome !== 'answer') return 'failed';
     const v = this._verification || {};
-    if ((v.failed || 0) > 0) return 'failed';
+    const recovered = this._turn?.searchSources?.size ? this._webLookupFailures : 0;
+    if ((v.failed || 0) > recovered) return 'failed';
     // Действие без подтверждения — «не проверено». Чтения (screen_look, desktop_observe, read_*)
     // и автоснимки (args.auto) сюда не входят: их «не проверено» — это отсутствие проверки у
     // наблюдения, а не действие. Иначе подтверждённый клик вместе с обязательным снимком экрана

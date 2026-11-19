@@ -29,7 +29,19 @@
   const BLOCK_BUCKETS = 7;
   const SEG_BUCKETS = 5;
 
-  const VARIANTS = ['flux', 'membrane', 'resonance', 'crystal', 'plasma', 'comb'];
+  const VARIANTS = [
+    'astrolabe', 'aperture', 'mercury', 'horizon',
+    'flux', 'membrane', 'resonance', 'crystal', 'plasma', 'comb',
+  ];
+  const NAMED_COLORWAYS = {
+    emerald: [98, 216, 163],
+    green: [98, 216, 163],
+    copper: [240, 138, 93],
+    gold: [232, 186, 104],
+    indigo: [110, 162, 255],
+    silver: [216, 224, 234],
+    cyan: [77, 188, 232],
+  };
 
   // Все состояния, которые приходят после mapState('nox', …), плюс синонимы ядра.
   const STATES = ['idle', 'listening', 'thinking', 'speaking', 'waiting_approval', 'success', 'error'];
@@ -172,6 +184,7 @@
       if (!this.ctx) throw new Error('Авторская сфера: canvas 2D недоступен');
 
       this.variant = VARIANTS.includes(o.variant) ? o.variant : 'flux';
+      this.colorway = o.colorway || 'theme';
       this.state = this._normalizeState(o.state);
       this.cfg = { ...DEFAULTS };
       this._applyConfig(o, true);
@@ -260,6 +273,15 @@
       const v = Number(scale);
       this.cfg.scale = Number.isFinite(v) ? clamp(v, 0.5, 1.8) : 1;
       this._sync();
+      this._draw();
+    }
+
+    setColorway(mode) {
+      this.colorway = mode || 'theme';
+      this._readColors();
+      if (this.col && this._pal && this._pal[this.state]) {
+        this.col = this._pal[this.state].slice();
+      }
       this._draw();
     }
 
@@ -358,7 +380,13 @@
       }
       const read = (name, fb) => parseColor(css ? css.getPropertyValue(name) : '', fb);
       const readText = (name) => (css ? String(css.getPropertyValue(name) || '').trim() : '');
-      const accent = read('--hue', fallback.accent);
+      const themeAccent = read('--hue', fallback.accent);
+      const cw = String(this.colorway || 'theme').trim();
+      let accent = themeAccent;
+      if (cw && cw !== 'theme') {
+        if (NAMED_COLORWAYS[cw]) accent = NAMED_COLORWAYS[cw].slice();
+        else if (/^#[0-9a-f]{3,6}$/i.test(cw)) accent = parseColor(cw, themeAccent);
+      }
       const warn = read('--warn', fallback.warn);
       const err = read('--err', fallback.err);
       const ok = read('--ok', fallback.ok);
@@ -366,6 +394,9 @@
       // иначе акцент, осветлённый для тёмной темы, становится бледным.
       const bgColor = parseColor(readText('--bg') || readText('--surface') || readText('--g1'), [12, 14, 18]);
       this._light = luminanceOf(bgColor) > 0.55;
+      if (this._light && cw !== 'theme' && luminanceOf(accent) > 0.42) {
+        accent = darken(accent, 0.36);
+      }
       this._pal = {
         idle: accent,
         listening: this._light ? darken(accent, 0.08) : lighten(accent, 0.2),
@@ -454,11 +485,20 @@
         : null;
       if (this._io) this._io.observe(this.canvas);
       if (typeof MutationObserver === 'function' && doc && doc.documentElement) {
-        this._mo = new MutationObserver(() => {
+        this._mo = new MutationObserver((records) => {
+          let themeChanged = false;
+          for (const rec of records || []) {
+            if (rec.attributeName === 'data-theme' || rec.attributeName === 'data-accent') themeChanged = true;
+          }
+          if (themeChanged) {
+            this._readColors();
+            if (this.col && this._pal && this._pal[this.state]) this.col = this._pal[this.state].slice();
+            this._draw();
+          }
           if (this._still()) this._snap();
           this._sync();
         });
-        this._mo.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-motion', 'data-animations'] });
+        this._mo.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-motion', 'data-animations', 'data-theme', 'data-accent'] });
       }
     }
 
@@ -578,6 +618,10 @@
 
     _buildGeometry() {
       switch (this.variant) {
+        case 'astrolabe': this._buildAstrolabe(); break;
+        case 'aperture': this._buildAperture(); break;
+        case 'mercury': this._buildMercury(); break;
+        case 'horizon': this._buildHorizon(); break;
         case 'membrane': this._buildMembrane(); break;
         case 'resonance': this._buildResonance(); break;
         case 'crystal': this._buildCrystal(); break;
@@ -586,6 +630,34 @@
         default: this._buildFlux(); break;
       }
       this._ensureBuffers();
+    }
+
+    _buildAstrolabe() {
+      const ticks = Math.max(24, Math.round(48 * this.cfg.detail));
+      const rings = [
+        { r: 0.96, tiltX: 0.42, tiltZ: 0.16, speed: 0.55, width: 1.45, ticks },
+        { r: 0.78, tiltX: -0.68, tiltZ: 0.52, speed: -0.82, width: 1.25, ticks: Math.round(ticks * 0.75) },
+        { r: 0.58, tiltX: 0.95, tiltZ: -0.44, speed: 1.15, width: 1.05, ticks: Math.round(ticks * 0.5) },
+      ];
+      this._geo = { kind: 'procedural', n: 0, rings, steps: Math.max(56, Math.round(72 * this.cfg.detail)) };
+    }
+
+    _buildAperture() {
+      const blades = Math.max(6, Math.min(12, Math.round(9 * Math.sqrt(this.cfg.detail))));
+      const marks = Math.max(18, Math.round(36 * this.cfg.detail));
+      this._geo = { kind: 'procedural', n: 0, blades, marks };
+    }
+
+    _buildMercury() {
+      const lobes = Math.max(40, Math.round(72 * this.cfg.detail));
+      const rings = Math.max(2, Math.min(5, Math.round(3 * this.cfg.detail)));
+      this._geo = { kind: 'procedural', n: 0, lobes, rings };
+    }
+
+    _buildHorizon() {
+      const rows = Math.max(9, Math.min(23, Math.round(15 * this.cfg.detail)));
+      const cols = Math.max(36, Math.round(54 * this.cfg.detail));
+      this._geo = { kind: 'procedural', n: 0, rows, cols };
     }
 
     _makeLines(kind, lines, blockSplits) {
@@ -1132,6 +1204,10 @@
       const bright = this.mix.bright * this.cfg.light;
       this._drawHalo(ctx, w / 2, h / 2, this._R, bright);
       switch (this.variant) {
+        case 'astrolabe': this._paintAstrolabe(ctx, bright); break;
+        case 'aperture': this._paintAperture(ctx, bright); break;
+        case 'mercury': this._paintMercury(ctx, bright); break;
+        case 'horizon': this._paintHorizon(ctx, bright); break;
         case 'membrane': this._paintMembrane(ctx, bright); break;
         case 'resonance': this._paintResonance(ctx, bright); break;
         case 'crystal': this._paintCrystal(ctx, bright); break;
@@ -1494,6 +1570,381 @@
       ctx.globalCompositeOperation = 'source-over';
       this._drawCore(ctx, cx, cy, R, bright, 0.055, 0.85);
     }
+
+    // ── Новые предметные сферы: Астролябия, Диафрагма, Ртуть, Горизонт ──
+
+    _paintAstrolabe(ctx, bright) {
+      const cx = this._cx;
+      const cy = this._cy;
+      const R = this._R;
+      const geo = this._geo;
+      const phase = this._phaseNow();
+      const angle = this._still() ? this._staticAngle : this.angle;
+      const voice = this._voiceOut();
+      const ink = this._light ? darken(this.col, 0.25) : this.col;
+      const basePlate = this._light ? mixRgb(this.col, [242, 244, 248], 0.84) : mixRgb(this.col, [10, 12, 16], 0.88);
+
+      // Матовое центральное ядро с боковым студийным бликом
+      const coreR = R * (0.34 + voice * 0.045 + this.flash * 0.03);
+      const coreGrad = ctx.createRadialGradient(cx - coreR * 0.34, cy - coreR * 0.38, coreR * 0.05, cx, cy, coreR);
+      coreGrad.addColorStop(0, this._rgbaOf(this._light ? lighten(ink, 0.45) : lighten(ink, 0.58), 0.94));
+      coreGrad.addColorStop(0.52, this._rgbaOf(ink, this._light ? 0.86 : 0.72));
+      coreGrad.addColorStop(1, this._rgbaOf(darken(ink, 0.65), 0.92));
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreR, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = this._rgbaOf(this._light ? darken(ink, 0.3) : lighten(ink, 0.4), 0.42 * bright);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Внешняя тонкая шкала-обод с 4 кардинальными метками
+      ctx.strokeStyle = this._rgbaOf(ink, (this._light ? 0.32 : 0.24) * bright);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 1.02, 0, TAU);
+      ctx.stroke();
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * TAU;
+        ctx.moveTo(cx + Math.cos(a) * R * 0.97, cy + Math.sin(a) * R * 0.97);
+        ctx.lineTo(cx + Math.cos(a) * R * 1.05, cy + Math.sin(a) * R * 1.05);
+      }
+      ctx.strokeStyle = this._rgbaOf(ink, 0.55 * bright);
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      // Три точёных гироскопических кольца с градусными насечками в 3D-проекции
+      const steps = geo.steps || 64;
+      for (let ri = 0; ri < geo.rings.length; ri++) {
+        const ring = geo.rings[ri];
+        const rxA = ring.tiltX + Math.sin(phase * 0.45 + ri * 1.7) * 0.14 * this.mix.amp;
+        const rzA = ring.tiltZ + angle * ring.speed * 0.55;
+        const spin = phase * ring.speed * 0.65;
+        const rr = R * ring.r * (1 + voice * (0.025 + ri * 0.01));
+        const crx = Math.cos(rxA), srx = Math.sin(rxA);
+        const crz = Math.cos(rzA), srz = Math.sin(rzA);
+
+        // Дуги кольца разделяем на дальнюю и ближнюю половины для чистого объёма
+        for (const frontPass of [false, true]) {
+          ctx.beginPath();
+          let started = false;
+          for (let s = 0; s <= steps; s++) {
+            const u = (s / steps) * TAU + spin;
+            const lx = Math.cos(u) * rr;
+            const ly = Math.sin(u) * rr;
+            const y1 = ly * crx;
+            const z1 = ly * srx;
+            const x2 = lx * crz - y1 * srz;
+            const y2 = lx * srz + y1 * crz;
+            const isFront = z1 >= 0;
+            if (isFront !== frontPass) {
+              started = false;
+              continue;
+            }
+            const persp = PERSPECTIVE / (PERSPECTIVE - z1 / Math.max(1, R));
+            const sx = cx + x2 * persp;
+            const sy = cy + y2 * persp;
+            if (!started) {
+              ctx.moveTo(sx, sy);
+              started = true;
+            } else {
+              ctx.lineTo(sx, sy);
+            }
+          }
+          const alpha = (frontPass ? (0.72 - ri * 0.08) : (0.22 - ri * 0.03)) * bright * (this._light ? 1.15 : 1);
+          ctx.strokeStyle = this._rgbaOf(frontPass ? ink : basePlate, alpha);
+          ctx.lineWidth = ring.width * (frontPass ? 1.1 : 0.78);
+          ctx.stroke();
+        }
+
+        // Градусные насечки на передней дуге
+        const tickCount = ring.ticks || 24;
+        ctx.beginPath();
+        for (let t = 0; t < tickCount; t++) {
+          const u = (t / tickCount) * TAU + spin;
+          const major = t % 4 === 0;
+          const len = major ? 0.065 : 0.034;
+          const sinU = Math.sin(u);
+          const cosU = Math.cos(u);
+          const zMid = sinU * rr * srx;
+          if (zMid < -R * 0.05) continue;
+          const rIn = rr * (1 - len);
+          const rOut = rr * (1 + len * 0.45);
+          const xA = cosU * rIn * crz - sinU * rIn * crx * srz;
+          const yA = cosU * rIn * srz + sinU * rIn * crx * crz;
+          const xB = cosU * rOut * crz - sinU * rOut * crx * srz;
+          const yB = cosU * rOut * srz + sinU * rOut * crx * crz;
+          const pA = PERSPECTIVE / (PERSPECTIVE - (sinU * rIn * srx) / Math.max(1, R));
+          const pB = PERSPECTIVE / (PERSPECTIVE - (sinU * rOut * srx) / Math.max(1, R));
+          ctx.moveTo(cx + xA * pA, cy + yA * pA);
+          ctx.lineTo(cx + xB * pB, cy + yB * pB);
+        }
+        ctx.strokeStyle = this._rgbaOf(ink, 0.46 * bright);
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+      }
+    }
+
+    _paintAperture(ctx, bright) {
+      const cx = this._cx;
+      const cy = this._cy;
+      const R = this._R;
+      const geo = this._geo;
+      const phase = this._phaseNow();
+      const voice = this._voiceOut();
+      const blades = geo.blades || 9;
+      const marks = geo.marks || 36;
+      const accent = this.col;
+
+      // Раскрытие диафрагмы зависит от состояния и голоса
+      const baseOpen = {
+        idle: 0.44,
+        listening: 0.62,
+        thinking: 0.48,
+        speaking: 0.58,
+        waiting_approval: 0.24,
+        success: 0.68,
+        error: 0.14,
+      }[this.state] ?? 0.44;
+      const breath = this._still() ? 0 : Math.sin(phase * 1.1) * 0.035 * this.mix.amp;
+      const stepPulse = this.state === 'thinking' && !this._still()
+        ? Math.sin(Math.floor(phase * 2.2) * 0.9) * 0.055
+        : 0;
+      const irisR = R * clamp(baseOpen + breath + stepPulse + voice * 0.18 + this.flash * 0.1, 0.12, 0.78);
+      const rot = (this._still() ? this._staticAngle : this.angle) * 0.5 + (this.state === 'thinking' ? Math.floor(phase * 2) * 0.08 : 0);
+
+      // Корпус-оправа: чернёный металл на тёмной теме, матовый анодированный на светлой
+      const shellDark = this._light ? mixRgb(accent, [36, 42, 50], 0.78) : [17, 19, 23];
+      const shellMid = this._light ? mixRgb(accent, [62, 68, 78], 0.72) : [32, 36, 43];
+      const shellHi = this._light ? [225, 229, 235] : [68, 74, 86];
+
+      const rimGrad = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
+      rimGrad.addColorStop(0, this._rgbaOf(shellHi, 0.95));
+      rimGrad.addColorStop(0.45, this._rgbaOf(shellMid, 0.98));
+      rimGrad.addColorStop(1, this._rgbaOf(shellDark, 0.98));
+      ctx.fillStyle = rimGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, TAU);
+      ctx.fill();
+
+      // Насечка фокусировочного кольца на внешней кромке
+      ctx.beginPath();
+      for (let m = 0; m < marks; m++) {
+        const a = (m / marks) * TAU + rot * 0.2;
+        const r1 = R * 0.92;
+        const r2 = R * 0.985;
+        ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+        ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+      }
+      ctx.strokeStyle = this._rgbaOf(this._light ? [255, 255, 255] : accent, 0.24 * bright);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Внутренняя оптическая полость и лепестки затвора (внутри clip)
+      const innerR = R * 0.87;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR, 0, TAU);
+      ctx.clip();
+
+      // Глубокая линза со светом акцента
+      const lensGrad = ctx.createRadialGradient(cx - irisR * 0.28, cy - irisR * 0.32, irisR * 0.08, cx, cy, innerR);
+      lensGrad.addColorStop(0, this._rgbaOf(lighten(accent, 0.58), 0.92 * bright));
+      lensGrad.addColorStop(0.46, this._rgbaOf(accent, 0.78 * bright));
+      lensGrad.addColorStop(0.88, this._rgbaOf(darken(accent, 0.68), 0.95));
+      lensGrad.addColorStop(1, this._rgbaOf([6, 8, 12], 1));
+      ctx.fillStyle = lensGrad;
+      ctx.fillRect(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
+
+      // Стеклянный блик линзы
+      ctx.beginPath();
+      ctx.ellipse(cx - irisR * 0.28, cy - irisR * 0.34, Math.max(2, irisR * 0.34), Math.max(1.5, irisR * 0.16), -0.55, 0, TAU);
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.fill();
+
+      // 9 перекрывающихся лепестков затвора
+      const step = TAU / blades;
+      for (let i = 0; i < blades; i++) {
+        const a0 = rot + i * step;
+        const a1 = a0 + step * 1.15;
+        const aOuter = a0 + step * 1.95;
+        const px0 = cx + Math.cos(a0) * irisR;
+        const py0 = cy + Math.sin(a0) * irisR;
+        const px1 = cx + Math.cos(a1) * irisR;
+        const py1 = cy + Math.sin(a1) * irisR;
+        const ox1 = cx + Math.cos(aOuter) * (innerR * 1.25);
+        const oy1 = cy + Math.sin(aOuter) * (innerR * 1.25);
+        const ox0 = cx + Math.cos(a0 + step * 0.6) * (innerR * 1.25);
+        const oy0 = cy + Math.sin(a0 + step * 0.6) * (innerR * 1.25);
+        const shade = (i % 2 === 0 ? 0.96 : 0.88);
+        const bladeCol = mixRgb(shellDark, shellMid, 0.35 + 0.2 * Math.sin(a0 - 0.8));
+        ctx.beginPath();
+        ctx.moveTo(px0, py0);
+        ctx.lineTo(px1, py1);
+        ctx.lineTo(ox1, oy1);
+        ctx.lineTo(ox0, oy0);
+        ctx.closePath();
+        ctx.fillStyle = this._rgbaOf(bladeCol, shade);
+        ctx.fill();
+        ctx.strokeStyle = this._rgbaOf(lighten(accent, 0.3), 0.22 * bright);
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Тонкий обод вокруг стеклянной оправы
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerR, 0, TAU);
+      ctx.strokeStyle = this._rgbaOf(accent, 0.44 * bright);
+      ctx.lineWidth = 1.15;
+      ctx.stroke();
+    }
+
+    _paintMercury(ctx, bright) {
+      const cx = this._cx;
+      const cy = this._cy;
+      const R = this._R;
+      const geo = this._geo;
+      const phase = this._phaseNow();
+      const voice = this._voiceOut();
+      const lobes = geo.lobes || 64;
+      const amp = (0.022 + voice * 0.055 + this.flash * 0.025) * this.mix.amp;
+      const accent = this.col;
+
+      // Построение плавного контура капли жидкого металла
+      const traceBlob = (scale, phaseShift) => {
+        ctx.beginPath();
+        for (let i = 0; i <= lobes; i++) {
+          const a = (i / lobes) * TAU;
+          const w1 = Math.sin(a * 3 + phase * 1.15 + phaseShift) * amp;
+          const w2 = Math.cos(a * 5 - phase * 0.85 + phaseShift * 1.3) * (amp * 0.45);
+          const r = R * scale * (1 + w1 + w2);
+          const x = cx + Math.cos(a) * r;
+          const y = cy + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+      };
+
+      // Основное металлическое тело с направленным студийным светом
+      const metalDark = this._light ? darken(accent, 0.62) : darken(accent, 0.82);
+      const metalMid = this._light ? mixRgb(accent, [92, 102, 114], 0.42) : mixRgb(accent, [140, 152, 168], 0.36);
+      const metalHi = lighten(mixRgb(accent, [255, 255, 255], 0.55), 0.35);
+
+      traceBlob(0.95, 0);
+      const bodyGrad = ctx.createRadialGradient(cx - R * 0.34, cy - R * 0.36, R * 0.05, cx + R * 0.1, cy + R * 0.12, R * 1.04);
+      bodyGrad.addColorStop(0, this._rgbaOf(metalHi, 0.96));
+      bodyGrad.addColorStop(0.28, this._rgbaOf(metalMid, 0.96));
+      bodyGrad.addColorStop(0.72, this._rgbaOf(metalDark, 0.98));
+      bodyGrad.addColorStop(1, this._rgbaOf(mixRgb(accent, metalMid, 0.45), 0.92));
+      ctx.fillStyle = bodyGrad;
+      ctx.fill();
+
+      // Внутренние металлические слои ряби (отражение среды)
+      ctx.save();
+      traceBlob(0.95, 0);
+      ctx.clip();
+
+      const ringCount = geo.rings || 3;
+      for (let r = 0; r < ringCount; r++) {
+        traceBlob(0.82 - r * 0.16, r * 1.25 + phase * 0.35);
+        ctx.strokeStyle = this._rgbaOf(lighten(accent, 0.42), (0.18 + r * 0.07) * bright);
+        ctx.lineWidth = 1.15;
+        ctx.stroke();
+      }
+
+      // Чёткий верхне-левый зеркальный серп (материал, а не размытое пятно)
+      ctx.beginPath();
+      ctx.ellipse(cx - R * 0.34, cy - R * 0.36, R * 0.34, R * 0.16, -0.68, 0, TAU);
+      ctx.fillStyle = 'rgba(255,255,255,0.44)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.ellipse(cx - R * 0.4, cy - R * 0.42, R * 0.14, R * 0.06, -0.68, 0, TAU);
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.fill();
+
+      // Контровой цветной край снизу справа
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 0.9, 0.25, 1.38);
+      ctx.strokeStyle = this._rgbaOf(lighten(accent, 0.35), 0.56 * bright);
+      ctx.lineWidth = Math.max(1.5, R * 0.025);
+      ctx.stroke();
+      ctx.restore();
+
+      // Тонкий точёный контур капли
+      traceBlob(0.95, 0);
+      ctx.strokeStyle = this._rgbaOf(this._light ? darken(accent, 0.35) : lighten(accent, 0.35), 0.46 * bright);
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+
+    _paintHorizon(ctx, bright) {
+      const cx = this._cx;
+      const cy = this._cy;
+      const R = this._R;
+      const geo = this._geo;
+      const phase = this._phaseNow();
+      const voice = this._voiceOut();
+      const rows = geo.rows || 15;
+      const cols = geo.cols || 48;
+      const ink = this._light ? darken(this.col, 0.18) : this.col;
+      const plateCol = this._light ? mixRgb(this.col, [248, 249, 251], 0.92) : mixRgb(this.col, [10, 12, 16], 0.9);
+
+      // Диск-основа прибора с тонким кантом
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 0.98, 0, TAU);
+      ctx.fillStyle = this._rgbaOf(plateCol, 0.92);
+      ctx.fill();
+      ctx.strokeStyle = this._rgbaOf(ink, (this._light ? 0.34 : 0.28) * bright);
+      ctx.lineWidth = 1.15;
+      ctx.stroke();
+
+      // Внутри круга — слоистые акустические линии рельефа (стиль Braun / прибор)
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * 0.94, 0, TAU);
+      ctx.clip();
+
+      const waveGain = (0.048 + voice * 0.11 + this.flash * 0.05) * this.mix.amp;
+      for (let r = 0; r < rows; r++) {
+        const v = (r + 0.5) / rows; // 0..1 сверху вниз
+        const yn = (v - 0.5) * 1.84; // -0.92..+0.92
+        const halfW = Math.sqrt(Math.max(0.02, 1 - yn * yn));
+        const baseY = cy + yn * R * 0.92;
+        const centerWeight = 1 - Math.abs(yn) * 0.72;
+        ctx.beginPath();
+        for (let c = 0; c <= cols; c++) {
+          const u = (c / cols) * 2 - 1; // -1..+1
+          const x = cx + u * halfW * R * 0.95;
+          const env = Math.exp(-u * u * 2.2) * centerWeight;
+          const wave = (
+            Math.sin(u * 4.4 + phase * 1.45 + r * 0.55) * 0.65
+            + Math.cos(u * 7.8 - phase * 1.05 + r * 0.32) * 0.35
+          ) * R * waveGain * env;
+          const y = baseY - wave;
+          if (c === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        const emphasis = 0.24 + 0.68 * centerWeight;
+        ctx.strokeStyle = this._rgbaOf(ink, emphasis * bright * (this._light ? 1.08 : 0.96));
+        ctx.lineWidth = 0.9 + centerWeight * 1.05;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Спокойный экваториальный маркер по бокам
+      ctx.beginPath();
+      ctx.moveTo(cx - R * 1.03, cy);
+      ctx.lineTo(cx - R * 0.96, cy);
+      ctx.moveTo(cx + R * 0.96, cy);
+      ctx.lineTo(cx + R * 1.03, cy);
+      ctx.strokeStyle = this._rgbaOf(ink, 0.62 * bright);
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
   }
 
   ExtraOrb.ignoreSystemMotion = false;
@@ -1501,12 +1952,16 @@
   // ── Реестр библиотеки: метаданные и регистрация ─────────────────────
 
   const VARIANT_META = {
-    flux: { name: 'Поток', subtitle: 'Живые струи света вокруг тёплого ядра', detailLabel: 'Плотность струй' },
-    membrane: { name: 'Мембрана', subtitle: 'Дышащая сетка-оболочка с мягкой кромкой', detailLabel: 'Плотность сетки' },
-    resonance: { name: 'Резонанс', subtitle: 'Полосы, бегущие по сфере в такт волне', detailLabel: 'Число полос' },
-    crystal: { name: 'Кристалл', subtitle: 'Огранённый многогранник с искрами граней', detailLabel: 'Детализация граней' },
-    plasma: { name: 'Плазма', subtitle: 'Трепещущие сгустки света без чёткой формы', detailLabel: 'Турбулентность' },
-    comb: { name: 'Соты', subtitle: 'Ячеистый панцирь с волной отклика', detailLabel: 'Число ячеек' },
+    astrolabe: { name: 'Астролябия', subtitle: 'Три точёных гироскопических кольца с градусной шкалой', detailLabel: 'Насечки шкалы', systemLabel: 'Приборы и материал' },
+    aperture: { name: 'Диафрагма', subtitle: 'Оптический затвор из лепестков и стеклянной линзы', detailLabel: 'Число лепестков', systemLabel: 'Приборы и материал' },
+    mercury: { name: 'Ртуть', subtitle: 'Плотная капля жидкого металла со студийным бликом', detailLabel: 'Плавность контура', systemLabel: 'Приборы и материал' },
+    horizon: { name: 'Горизонт', subtitle: 'Акустические линии рельефа в точёной круглой оправе', detailLabel: 'Число линий', systemLabel: 'Приборы и материал' },
+    flux: { name: 'Поток', subtitle: 'Живые струи света вокруг тёплого ядра', detailLabel: 'Плотность струй', systemLabel: 'Авторские сферы' },
+    membrane: { name: 'Мембрана', subtitle: 'Дышащая сетка-оболочка с мягкой кромкой', detailLabel: 'Плотность сетки', systemLabel: 'Авторские сферы' },
+    resonance: { name: 'Резонанс', subtitle: 'Полосы, бегущие по сфере в такт волне', detailLabel: 'Число полос', systemLabel: 'Авторские сферы' },
+    crystal: { name: 'Кристалл', subtitle: 'Огранённый многогранник с искрами граней', detailLabel: 'Детализация граней', systemLabel: 'Авторские сферы' },
+    plasma: { name: 'Плазма', subtitle: 'Трепещущие сгустки света без чёткой формы', detailLabel: 'Турбулентность', systemLabel: 'Авторские сферы' },
+    comb: { name: 'Соты', subtitle: 'Ячеистый панцирь с волной отклика', detailLabel: 'Число ячеек', systemLabel: 'Авторские сферы' },
   };
 
   function makeFields(detailLabel) {
@@ -1539,7 +1994,7 @@
       variant,
       name: meta.name,
       subtitle: meta.subtitle,
-      systemLabel: 'Авторские сферы',
+      systemLabel: meta.systemLabel || 'Авторские сферы',
       defaults: { ...DEFAULTS },
       fields: makeFields(meta.detailLabel),
       presets: {

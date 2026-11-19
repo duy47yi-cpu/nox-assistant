@@ -238,3 +238,75 @@ test('PDF: текст читается, скан и битый файл дают
   assert.equal(bad.ok, false);
   assert.match(bad.summary, /повреждён/);
 });
+
+test('поиск по 85+ DOCX сохраняет индекс на диск: 85, 0, 0 распаковок, перечтение только изменённого файла и переживание перезапуска', async (t) => {
+  const os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nox-doc-index-'));
+  const extraDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nox-doc-extra-'));
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(extraDir, { recursive: true, force: true });
+  });
+  const { WorkspaceIndex } = require('../src/rag/index');
+
+  for (let i = 0; i < 85; i += 1) {
+    fs.writeFileSync(path.join(dir, `doc-${String(i).padStart(3, '0')}.docx`), `marker-${i}`);
+  }
+  const extraDoc = path.join(extraDir, 'external.docx');
+  fs.writeFileSync(extraDoc, 'alpha-external');
+
+  let reads = 0;
+  const fakeReader = async (abs) => {
+    reads += 1;
+    const body = fs.readFileSync(abs, 'utf8');
+    return { sections: [{ text: `Содержимое документа ${path.basename(abs)} ключ ${body}` }], incomplete: false };
+  };
+
+  const index = new WorkspaceIndex(dir);
+  index.setFolders([extraDir]);
+
+  // 1-й запрос: распакованы все 86 файлов (85 в рабочей + 1 в подключённой).
+  const first = await index.searchWithDocuments('marker-42', 5, fakeReader);
+  assert.equal(reads, 86);
+  assert.equal(first.hits[0].path, 'doc-042.docx');
+  assert.equal(fs.existsSync(index.documentsFile), true, 'индекс документов сохранён на диск');
+
+  // 2-й и 3-й запросы: 0 повторных распаковок (нет порога на 80 файлах).
+  reads = 0;
+  const second = await index.searchWithDocuments('marker-0', 5, fakeReader);
+  assert.equal(reads, 0);
+  assert.equal(second.hits[0].path, 'doc-000.docx');
+
+  const third = await index.searchWithDocuments('alpha-external', 5, fakeReader);
+  assert.equal(reads, 0);
+  assert.equal(third.hits[0].path, extraDoc);
+
+  // Перезапуск (новый экземпляр WorkspaceIndex): 0 повторных распаковок!
+  const reloaded = new WorkspaceIndex(dir);
+  reloaded.setFolders([extraDir]);
+  reads = 0;
+  const afterRestart = await reloaded.searchWithDocuments('marker-84', 5, fakeReader);
+  assert.equal(reads, 0, 'после перезапуска документы берутся из documents.json');
+  assert.equal(afterRestart.hits[0].path, 'doc-084.docx');
+
+  // Изменили 1 документ -> перечитан ровно 1 файл.
+  const target = path.join(dir, 'doc-010.docx');
+  fs.writeFileSync(target, 'свежий рецепт ржаной закваски');
+  const future = new Date(Date.now() + 5000);
+  fs.utimesSync(target, future, future);
+  reads = 0;
+  const afterEdit = await reloaded.searchWithDocuments('ржаной закваски', 5, fakeReader);
+  assert.equal(reads, 1, 'перечитан только изменившийся документ');
+  assert.equal(afterEdit.hits[0].path, 'doc-010.docx');
+
+  // Удалили файл и отключили дополнительную папку -> вычищены из индекса, оставшиеся не перечитываются.
+  fs.rmSync(path.join(dir, 'doc-005.docx'));
+  reloaded.setFolders([]);
+  reads = 0;
+  const afterPrune = await reloaded.searchWithDocuments('alpha-external', 5, fakeReader);
+  assert.equal(reads, 0, 'оставшиеся файлы не перечитываются после отключения папки');
+  assert.equal(afterPrune.hits.length, 0, 'отключённая папка не отдаёт результаты');
+  const persisted = JSON.parse(fs.readFileSync(reloaded.documentsFile, 'utf8'));
+  assert.equal(Boolean(persisted.entries[extraDoc]), false, 'отключённая папка удалена из documents.json');
+  assert.equal(Boolean(persisted.entries[path.join(dir, 'doc-005.docx')]), false, 'удалённый файл убран из documents.json');
+});

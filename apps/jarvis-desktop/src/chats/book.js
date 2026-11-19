@@ -1,7 +1,9 @@
 'use strict';
 
 // Вкладки чатов. У каждого чата своя история; активная — тот же массив, что agent.history.
-const { randomUUID } = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { randomUUID, createHash } = require('crypto');
 
 const TITLE_MAX = 32;
 const NEW_TITLE = 'Новый чат';
@@ -9,25 +11,52 @@ const NEW_TITLE = 'Новый чат';
 const makeChat = (history = [], updatedAt = Date.now()) => ({ id: randomUUID(), history, updatedAt });
 
 function titleOf(chat) {
-  const first = chat.history.find((m) => m.role === 'user' && !m.fromTool && typeof m.content === 'string' && m.content.trim());
+  if (!chat) return NEW_TITLE;
+  if (chat._loaded === false && typeof chat._title === 'string' && chat._title.trim()) return chat._title;
+  const first = Array.isArray(chat.history)
+    ? chat.history.find((m) => m.role === 'user' && !m.fromTool && typeof m.content === 'string' && m.content.trim())
+    : null;
   if (!first) return NEW_TITLE;
   const line = first.content.trim().split('\n')[0];
   return line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX - 1)}…` : line;
 }
 
 class ChatBook {
-  // data — содержимое файла разговора: новый вид {activeId, chats} или старый {history} одного разговора.
-  constructor(data) {
+  // data — содержимое файла разговора: v2-каталог, v1 {activeId, chats} или старый {history} одного разговора.
+  constructor(data, { loadHistory = null } = {}) {
+    this._loadHistory = typeof loadHistory === 'function' ? loadHistory : null;
     const stored = data && Array.isArray(data.chats) ? data.chats : [];
+    const isV2 = data && data.version === 2;
     this.chats = stored
-      .filter((c) => c && typeof c.id === 'string' && Array.isArray(c.history))
-      .map((c) => ({ id: c.id, history: c.history, updatedAt: Number.isFinite(c.updatedAt) ? c.updatedAt : 0 }));
-    if (!this.chats.length) this.chats.push(makeChat(data && Array.isArray(data.history) ? data.history : [], 0));
+      .filter((c) => c && typeof c.id === 'string' && (Array.isArray(c.history) || isV2))
+      .map((c) => {
+        const hasHistory = Array.isArray(c.history);
+        return {
+          id: c.id,
+          history: hasHistory ? c.history : [],
+          updatedAt: Number.isFinite(c.updatedAt) ? c.updatedAt : 0,
+          _loaded: hasHistory || !this._loadHistory,
+          _title: typeof c.title === 'string' && c.title.trim() ? c.title.trim() : null,
+        };
+      });
+    if (!this.chats.length) {
+      this.chats.push({ ...makeChat(data && Array.isArray(data.history) ? data.history : [], 0), _loaded: true, _title: null });
+    }
     this.activeId = this.chats.some((c) => c.id === data?.activeId) ? data.activeId : this.chats[0].id;
+    this._ensureLoaded(this.active());
+  }
+
+  _ensureLoaded(chat) {
+    if (!chat || chat._loaded !== false) return chat;
+    chat.history = this._loadHistory ? this._loadHistory(chat.id) : [];
+    chat._loaded = true;
+    chat._title = null;
+    return chat;
   }
 
   active() {
-    return this.chats.find((c) => c.id === this.activeId);
+    const chat = this.chats.find((c) => c.id === this.activeId);
+    return this._ensureLoaded(chat);
   }
 
   list() {
@@ -44,8 +73,8 @@ class ChatBook {
 
   // Пустой чат уже есть — переходим в него, а не копим одинаковые вкладки.
   create() {
-    const empty = this.chats.find((c) => c.history.length === 0);
-    const chat = empty || makeChat();
+    const empty = this.chats.find((c) => (c._loaded === false ? c._title === NEW_TITLE : c.history.length === 0));
+    const chat = empty ? this._ensureLoaded(empty) : { ...makeChat(), _loaded: true, _title: null };
     if (!empty) this.chats.push(chat);
     this.activeId = chat.id;
     this.touch(chat.id);
@@ -53,7 +82,9 @@ class ChatBook {
   }
 
   select(id) {
-    if (!this.chats.some((c) => c.id === id)) return false;
+    const chat = this.chats.find((c) => c.id === id);
+    if (!chat) return false;
+    this._ensureLoaded(chat);
     this.activeId = id;
     return true;
   }
@@ -63,13 +94,115 @@ class ChatBook {
     const at = this.chats.findIndex((c) => c.id === id);
     if (at < 0) return false;
     this.chats.splice(at, 1);
-    if (!this.chats.length) this.chats.push(makeChat());
-    if (this.activeId === id) this.activeId = this.chats[Math.min(at, this.chats.length - 1)].id;
+    if (!this.chats.length) this.chats.push({ ...makeChat(), _loaded: true, _title: null });
+    if (this.activeId === id) {
+      this.activeId = this.chats[Math.min(at, this.chats.length - 1)].id;
+      this._ensureLoaded(this.active());
+    }
     return true;
   }
 
+  toCatalog() {
+    return {
+      version: 2,
+      activeId: this.activeId,
+      chats: this.chats.map((c) => ({ id: c.id, title: titleOf(c), updatedAt: c.updatedAt || 0 })),
+    };
+  }
+
   toJSON(mapHistory = (h) => h) {
-    return { activeId: this.activeId, chats: this.chats.map((c) => ({ id: c.id, history: mapHistory(c.history), updatedAt: c.updatedAt || 0 })) };
+    return {
+      activeId: this.activeId,
+      chats: this.chats.map((c) => {
+        this._ensureLoaded(c);
+        return { id: c.id, history: mapHistory(c.history), updatedAt: c.updatedAt || 0 };
+      }),
+    };
+  }
+}
+
+function safeChatFile(chatsDir, id) {
+  const raw = String(id || '');
+  const clean = raw.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const name = clean && clean.length <= 80 && clean === raw && !clean.startsWith('.')
+    ? clean
+    : `chat_${createHash('sha256').update(raw).digest('hex').slice(0, 24)}`;
+  return path.join(chatsDir, `${name}.json`);
+}
+
+function writeAtomic(file, content) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, content, 'utf8');
+  fs.renameSync(tmp, file);
+}
+
+// Раздельное хранение чатов: лёгкий каталог в conversation.json + отдельный файл на каждый чат в chats/.
+// Обычное сообщение перезаписывает только активный чат и маленький каталог, не трогая десятки старых чатов.
+class ChatStorage {
+  constructor(indexFile, { chatsDir, normalizeHistory = (h) => h, serializeHistory = (h) => h } = {}) {
+    this.indexFile = path.resolve(indexFile);
+    this.chatsDir = path.resolve(chatsDir || path.join(path.dirname(this.indexFile), 'chats'));
+    this.normalizeHistory = normalizeHistory;
+    this.serializeHistory = serializeHistory;
+    this._persistedIds = new Set();
+  }
+
+  chatFile(id) {
+    return safeChatFile(this.chatsDir, id);
+  }
+
+  readChatHistory(id) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.chatFile(id), 'utf8'));
+      const raw = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.history) ? parsed.history : []);
+      return this.normalizeHistory(raw);
+    } catch {
+      return [];
+    }
+  }
+
+  load() {
+    let data = null;
+    try {
+      data = JSON.parse(fs.readFileSync(this.indexFile, 'utf8'));
+    } catch {
+      // нет файла или повреждён: начинаем с пустого чата
+    }
+    const isV2 = Boolean(data && data.version === 2 && Array.isArray(data.chats));
+    const book = new ChatBook(data, isV2 ? { loadHistory: (id) => this.readChatHistory(id) } : {});
+    this._persistedIds.clear();
+    if (isV2) {
+      for (const chat of book.chats) this._persistedIds.add(chat.id);
+    } else {
+      // Старый формат (v1 или одиночный {history}): нормализуем все чаты; на диск они разойдутся при первом save().
+      for (const chat of book.chats) chat.history = this.normalizeHistory(chat.history);
+    }
+    return book;
+  }
+
+  save(book, { chatId = book.activeId, touch = false, deletedIds = [] } = {}) {
+    if (touch) book.touch(chatId);
+    // При переходе со старого общего файла сперва выкладываем все ещё не сохранённые чаты, чтобы ничего не потерять.
+    for (const chat of book.chats) {
+      if (!this._persistedIds.has(chat.id)) {
+        const history = this.serializeHistory(chat.history);
+        writeAtomic(this.chatFile(chat.id), JSON.stringify({ id: chat.id, updatedAt: chat.updatedAt || 0, history }));
+        this._persistedIds.add(chat.id);
+      }
+    }
+    const target = book.chats.find((c) => c.id === chatId);
+    if (target && target._loaded !== false) {
+      const history = this.serializeHistory(target.history);
+      writeAtomic(this.chatFile(target.id), JSON.stringify({ id: target.id, updatedAt: target.updatedAt || 0, history }));
+      this._persistedIds.add(target.id);
+    }
+    writeAtomic(this.indexFile, JSON.stringify(book.toCatalog()));
+    for (const id of deletedIds) {
+      this._persistedIds.delete(id);
+      try { fs.rmSync(this.chatFile(id), { force: true }); } catch { /* уже удалён */ }
+    }
+    return true;
   }
 }
 
@@ -83,4 +216,4 @@ function markCutTurn(history) {
   return history;
 }
 
-module.exports = { ChatBook, NEW_TITLE, markCutTurn, INTERRUPTED_TEXT };
+module.exports = { ChatBook, ChatStorage, NEW_TITLE, markCutTurn, INTERRUPTED_TEXT };

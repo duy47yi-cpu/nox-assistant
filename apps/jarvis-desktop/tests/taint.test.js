@@ -101,6 +101,43 @@ describe('заражение контекста: правила', () => {
     // Запись в файл — не исходящее: секрет в тексте не повод спрашивать.
     assert.equal(hasSecretEgress({ name: 'workspace_write', args: { text: 'пароль: hunter2' } }), false);
   });
+
+  test('Полный доступ открывает запрошенную публичную страницу из источника этого хода', () => {
+    const request = { mode: 'full', name: 'url_open', risk: 'T1', args: { url: 'https://www.cbr.ru/currency_base/daily/' },
+      ownerText: 'открой браузер и покажи мне курс доллара', tainted: true, navigationSource: true };
+    assert.equal(decide(request), 'allow');
+    assert.equal(decide({ ...request, navigationSource: false }), 'ask');
+    assert.equal(decide({ ...request, ownerText: 'покажи мне курс доллара' }), 'ask');
+    assert.equal(decide({ ...request, ownerText: 'не открывай браузер' }), 'ask');
+    assert.equal(decide({ ...request, ownerText: 'открой локальную страницу', args: { url: 'https://127.0.0.1/test' } }), 'ask');
+    assert.equal(decide({ ...request, args: { url: 'https://example.com/?q=private' } }), 'ask');
+    assert.equal(decide({ ...request, browserTainted: true }), 'ask');
+    assert.equal(decide({ ...request, args: { url: 'https://www.paypal.com/' } }), 'deny');
+    assert.equal(decide({ ...request, mode: 'ask' }), 'ask');
+    assert.equal(decide({ ...request, navigationSource: false, ownerText: 'открой https://www.cbr.ru/currency_base/daily/' }), 'allow');
+  });
+
+  test('Полный доступ после чтения выполняет именно названную команду в рабочей папке', () => {
+    const request = { mode: 'full', name: 'terminal_exec', risk: 'T2', args: { command: 'git status --short' },
+      ownerText: 'Выполни команду `git status --short`', workspace: process.cwd(), tainted: true };
+    assert.equal(decide(request), 'allow');
+    assert.equal(decide({ ...request, args: { command: 'git status --short; Get-Date' } }), 'ask');
+    assert.equal(decide({ ...request, args: { ...request.args, cwd: '..' } }), 'ask');
+    assert.equal(decide({ ...request, ownerText: 'Проверь команду `git status --short`' }), 'ask');
+    assert.equal(decide({ ...request, browserTainted: true }), 'ask');
+    assert.equal(decide({ ...request, mode: 'ask' }), 'ask');
+  });
+
+  test('Полный доступ после поиска открывает прямо названный сервис по имени или домену', () => {
+    const opened = (ownerText, url) => decide({ mode: 'full', risk: 'T1', name: 'url_open', args: { url }, ownerText, tainted: true });
+    assert.equal(opened('открой ютуб', 'https://www.youtube.com/'), 'allow');
+    assert.equal(opened('ютуб открой', 'https://www.youtube.com/'), 'allow');
+    assert.equal(opened('открой Spotify', 'https://open.spotify.com/'), 'allow');
+    assert.equal(opened('открой сайт Claude', 'https://claude.ai/'), 'allow');
+    assert.equal(opened('открой example.org', 'https://www.example.org/'), 'allow');
+    assert.equal(opened('открой Spotify', 'https://other.example/spotify'), 'ask');
+    assert.equal(opened('открой Spotify', 'https://open.spotify.com/?token=private'), 'ask');
+  });
 });
 
 describe('заражение контекста: цикл агента', () => {

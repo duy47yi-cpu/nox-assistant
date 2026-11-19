@@ -11,6 +11,7 @@ const { stem, looksSecret } = require('../memory/store');
 
 const INDEX_DIR = 'rag';
 const INDEX_FILE = 'index.json';
+const DOCUMENTS_INDEX_FILE = 'documents.json';
 const TEXT_EXTENSIONS = ['.md', '.txt', '.json', '.csv', '.yaml', '.yml', '.xml', '.html', '.py', '.js', '.ts', '.tsx', '.jsx', '.sql', '.log'];
 const CLOSED_DIRS = new Set(['data', 'node_modules', 'dist']);
 // Папка без доступа или исчезнувшая во время обхода: пропускаем, а не роняем весь поиск.
@@ -18,7 +19,7 @@ const SKIP_CODES = new Set(['ENOENT', 'EACCES', 'EPERM', 'EBUSY']);
 const MAX_FILE_BYTES = 1024 * 1024;
 const DOCUMENT_EXTENSIONS = ['.pdf', '.docx'];
 const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
-const MAX_CACHED_DOCUMENTS = 80;
+const MAX_CACHED_DOCUMENTS = 2000;
 const MAX_DEPTH = 8;
 const MAX_CHUNK = 800;
 const MIN_SENTENCE = 12; // короче — приклеиваем к соседнему предложению, а не делаем отдельный кусок
@@ -303,9 +304,11 @@ class WorkspaceIndex {
     this.rootDir = path.resolve(rootDir);
     this.indexDir = path.join(this.rootDir, INDEX_DIR);
     this.indexFile = path.join(this.indexDir, INDEX_FILE);
+    this.documentsFile = path.join(this.indexDir, DOCUMENTS_INDEX_FILE);
     this._cache = null;
     this._dirty = false;
     this._documents = new Map();
+    this._documentsLoaded = false;
     // Полный доступ (решение владельца 31.10.2026): файловые инструменты работают с любыми папками, как в Codex.
     // Включается и выключается из main.js вместе с режимом доступа.
     this.unrestricted = false;
@@ -319,12 +322,66 @@ class WorkspaceIndex {
   }
 
   // Новый список подключённых папок; индекс перестроится при следующем поиске.
+  // Кэш документов из оставшихся папок сохраняется, ушедшие папки очищаются при следующем сохранении.
   setFolders(list) {
-    this._documents.clear();
     this.folders = (Array.isArray(list) ? list : [])
       .filter((p) => typeof p === 'string' && path.isAbsolute(p))
       .map((p) => path.resolve(p));
+    const allowedRoots = [this.rootDir, ...this.folders];
+    let pruned = false;
+    for (const abs of [...this._documents.keys()]) {
+      if (!allowedRoots.some((root) => isInside(root, abs))) {
+        this._documents.delete(abs);
+        pruned = true;
+      }
+    }
+    if (pruned && this._documentsLoaded) this._saveDocumentsIndex();
     this.invalidate();
+  }
+
+  _loadDocumentsIndex() {
+    if (this._documentsLoaded) return;
+    this._documentsLoaded = true;
+    let raw;
+    try {
+      raw = fs.readFileSync(this.documentsFile, 'utf8');
+    } catch {
+      return;
+    }
+    let parsed = null;
+    try { parsed = JSON.parse(raw); } catch { parsed = null; }
+    if (!parsed || parsed.version !== 1 || !parsed.entries || typeof parsed.entries !== 'object') return;
+    for (const [abs, entry] of Object.entries(parsed.entries)) {
+      if (!entry || !Number.isFinite(entry.mtimeMs) || !Number.isFinite(entry.size) || !Array.isArray(entry.chunks)) continue;
+      this._documents.set(abs, {
+        mtimeMs: entry.mtimeMs,
+        size: entry.size,
+        incomplete: false,
+        chunks: entry.chunks,
+      });
+    }
+  }
+
+  _saveDocumentsIndex() {
+    try {
+      fs.mkdirSync(this.indexDir, { recursive: true });
+      const entries = {};
+      for (const [abs, entry] of this._documents.entries()) {
+        if (entry && !entry.incomplete) {
+          entries[abs] = { mtimeMs: entry.mtimeMs, size: entry.size, chunks: entry.chunks };
+        }
+      }
+      const data = { version: 1, builtAt: new Date().toISOString(), entries };
+      const tmp = path.join(this.indexDir, `.${DOCUMENTS_INDEX_FILE}.${crypto.randomUUID()}.tmp`);
+      try {
+        fs.writeFileSync(tmp, JSON.stringify(data), 'utf8');
+        fs.renameSync(tmp, this.documentsFile);
+      } finally {
+        fs.rmSync(tmp, { force: true });
+      }
+    } catch {
+      // Индекс документов — производный кэш: сбой записи не должен срывать сам поиск.
+    }
   }
 
   // Сканирует папки и сохраняет индекс в rag/index.json. Возвращает число кусков.
@@ -426,14 +483,18 @@ class WorkspaceIndex {
     return hits.slice(0, toLimit(limit));
   }
 
-  // PDF читается асинхронно. Текстовый индекс сохраняет прежний синхронный интерфейс.
+  // PDF и DOCX читаются асинхронно; извлечённый индекс сохраняется в rag/documents.json.
   async searchWithDocuments(query, limit, readDocument, signal, alternatives = []) {
     const hits = this.search(query, limit, alternatives);
     const terms = searchTerms(query, alternatives);
     if (!terms.exact.length) return { hits, incomplete: 0 };
     const folders = this.folders;
+    this._loadDocumentsIndex();
+    const docFiles = this._allFiles(DOCUMENT_EXTENSIONS);
+    const seen = new Set(docFiles);
     let incomplete = 0;
-    for (const abs of this._allFiles(DOCUMENT_EXTENSIONS)) {
+    let changed = false;
+    for (const abs of docFiles) {
       signal?.throwIfAborted();
       try {
         const st = await fs.promises.lstat(abs);
@@ -453,6 +514,7 @@ class WorkspaceIndex {
           if (!entry.incomplete && folders === this.folders) {
             this._documents.delete(abs);
             this._documents.set(abs, entry);
+            changed = true;
             if (this._documents.size > MAX_CACHED_DOCUMENTS) this._documents.delete(this._documents.keys().next().value);
           }
         }
@@ -468,6 +530,13 @@ class WorkspaceIndex {
     }
     signal?.throwIfAborted();
     if (folders !== this.folders) throw new Error('подключённые папки изменились, повторите поиск');
+    for (const abs of [...this._documents.keys()]) {
+      if (!seen.has(abs)) {
+        this._documents.delete(abs);
+        changed = true;
+      }
+    }
+    if (changed) this._saveDocumentsIndex();
     hits.sort((a, b) => b.score - a.score || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     return { hits: hits.slice(0, toLimit(limit)), incomplete };
   }

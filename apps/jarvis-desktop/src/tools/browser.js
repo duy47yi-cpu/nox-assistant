@@ -91,7 +91,7 @@ const SNAPSHOT_SCRIPT = `(() => {
   return { url: location.href, title: document.title, text: text.slice(0, ${MAX_TEXT}), textLength: text.length, elements, widget, moreBelow, hasPassword };
 })()`;
 
-const CLICK_FN = `((index) => {
+const CLICK_FN = `((index, payment) => {
   const el = (window.__noxEls || [])[index - 1];
   if (!el || !el.isConnected) return { ok: false, why: 'stale' };
   if (el.disabled) return { ok: false, why: 'disabled' };
@@ -107,14 +107,32 @@ const CLICK_FN = `((index) => {
     const confirmation = /подтверд|заказать|оформить|confirm|submit|place order/i.test(label);
     return paymentLabel.test(label) || paymentDestination.test(destination) || (checkoutPage && confirmation);
   };
-  if (isPayment()) return { ok: false, why: 'payment' };
+  const paymentState = () => {
+    const clean = (value) => String(value || '').replace(/\\s+/g, ' ').trim();
+    const label = clean(el.innerText || el.getAttribute('aria-label') || el.value || el.textContent);
+    const text = clean(document.body && document.body.innerText);
+    const link = el.closest('a[href]');
+    const destination = String((link && link.href) || el.formAction || (el.form && el.form.action) || '');
+    if (!isPayment() || !label || !text.includes(payment.total)) return null;
+    return { url: location.href, label, destination, text };
+  };
+  const paymentMatches = () => {
+    if (!payment) return !isPayment();
+    const current = paymentState();
+    return !!current && JSON.stringify(current) === JSON.stringify(payment.state);
+  };
+  if (payment && payment.inspect) {
+    const state = paymentState();
+    return state ? { ok: true, state } : { ok: false, why: 'order-changed' };
+  }
+  if (!paymentMatches()) return { ok: false, why: payment ? 'order-changed' : 'payment' };
   // Новые окна запрещены: ссылка «в новой вкладке» открывается здесь же.
   if (el.tagName === 'A') el.removeAttribute('target');
   el.scrollIntoView({ block: 'center' });
   el.focus();
   if (!el.isConnected) return { ok: false, why: 'stale' };
   if (el.disabled) return { ok: false, why: 'disabled' };
-  if (isPayment()) return { ok: false, why: 'payment' };
+  if (!paymentMatches()) return { ok: false, why: payment ? 'order-changed' : 'payment' };
   el.click();
   return { ok: true };
 })`;
@@ -140,7 +158,7 @@ const TYPE_FN = `((index, text) => {
 })`;
 
 const scrollScript = (pages) => `window.scrollBy(0, window.innerHeight * ${JSON.stringify(pages)})`;
-const clickScript = (index) => `${CLICK_FN}(${JSON.stringify(index)})`;
+const clickScript = (index, payment = null) => `${CLICK_FN}(${JSON.stringify(index)},${JSON.stringify(payment)})`;
 const typeScript = (index, text) => `${TYPE_FN}(${JSON.stringify(index)}, ${JSON.stringify(text)})`;
 
 class BrowserError extends Error {}
@@ -484,6 +502,19 @@ class BrowserPage {
     return this._act(clickScript(index), { ...ctx, settle: true, compare: true });
   }
 
+  inspectPayment(index, total, signal) {
+    return this._exclusive(async () => {
+      const wc = this._opened(false);
+      const result = await wc.executeJavaScript(clickScript(index, { inspect: true, total }));
+      if (!result?.ok || !result.state || result.state.text.length > MAX_TEXT) throw new BrowserError(actError(result?.why || 'order-changed'));
+      return { index, total, state: result.state };
+    }, signal);
+  }
+
+  pay(approval, ctx) {
+    return this._act(clickScript(approval.index, approval), { ...ctx, settle: true, compare: true });
+  }
+
   type(index, text, ctx = {}) {
     return this._act(typeScript(index, text), { ...ctx, settle: false });
   }
@@ -536,6 +567,7 @@ function checkOpenUrl(raw) {
 
 function actError(why) {
   if (why === 'payment') return 'оплату делает владелец сам';
+  if (why === 'order-changed') return 'Сумма, страница или кнопка оплаты изменились либо не видны';
   if (why === 'stale') return 'такого элемента больше нет: сначала прочитай страницу заново';
   if (why === 'disabled') return 'элемент сейчас недоступен';
   if (why === 'field') return 'это не поле для текста';
@@ -628,6 +660,7 @@ function expectVerdict(expect, data) {
 // Фон работает в своём окне: чат и долгие поручения не перебивают друг другу страницу. Сессия (входы) общая.
 function browserTools(chatPage, backgroundPage = chatPage, opts = {}) {
   const pageOf = (ctx = {}) => (ctx.background ? backgroundPage : chatPage);
+  const paymentTokens = new WeakSet();
   const confirmLoaded = async (args, result, ctx) => {
     const now = pageOf(ctx).currentUrl();
     let same = false;
@@ -784,6 +817,37 @@ function browserTools(chatPage, backgroundPage = chatPage, opts = {}) {
       },
     });
   }
+
+  if (opts.enablePayments === true) list.push({
+    name: 'browser_pay',
+    description: 'После прямой просьбы оплатить конкретный заказ. index — номер кнопки оплаты из открытой страницы, total — точная видимая строка с итоговой суммой и валютой. Показывает владельцу отдельный запрос согласия. После попытки не повторяй платёж, если нет квитанции.',
+    risk: 'T3',
+    parameters: { type: 'object', properties: { index: pageArg, total: { type: 'string', minLength: 3, maxLength: 160 } }, required: ['index', 'total'] },
+    async prepareApproval(args, signal) {
+      const total = String(args?.total || '').replace(/\s+/g, ' ').trim();
+      if (indexError(args?.index) || total.length > 160 || !/\d/.test(total) || !/(?:[₽$€£₸¥]|\b(?:RUB|USD|EUR|GBP|KZT|CNY)\b|рубл|тенге|евро|доллар)/iu.test(total) || looksSecretEgress(total)) {
+        throw new BrowserError('Нужна видимая итоговая сумма с валютой');
+      }
+      const token = await chatPage.inspectPayment(args.index, total, signal);
+      const host = new URL(token.state.url).hostname;
+      if (looksSecretEgress(token.state.label)) throw new BrowserError('Проверьте кнопку оплаты на сайте');
+      paymentTokens.add(token);
+      return { token, detail: `${host} · ${token.state.label.slice(0, MAX_ELEMENT_TEXT)} · ${total}` };
+    },
+    run(args, ctx = {}) {
+      const token = ctx.approvalToken;
+      if (!token || token.index !== args.index || ctx.background || !paymentTokens.delete(token)) {
+        return { ok: false, summary: 'Оплата требует отдельного согласия на текущий заказ', data: {} };
+      }
+      return wrap(ctx, (page) => page.pay(token, ctx), 'Отправлено на оплату');
+    },
+    async verify(args, result, ctx) {
+      const receipt = /(?:оплата (?:прошла|успешна|проведена)|заказ оплачен|payment (?:was )?(?:successful|completed)|order (?:has been )?paid)/iu;
+      return !result.data?.unchanged && !receipt.test(ctx?.approvalToken?.state.text || '') && receipt.test(result.data?.text || '')
+        ? { status: 'confirmed', evidence: 'Сайт показал сообщение об успешной оплате' }
+        : { status: 'unknown', evidence: 'Сайт не показал подтверждение оплаты. Проверьте чек или списание' };
+    },
+  });
 
   return list;
 }

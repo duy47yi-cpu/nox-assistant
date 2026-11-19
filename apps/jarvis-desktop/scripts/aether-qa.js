@@ -917,11 +917,11 @@ async function runChatRedesignQa(win) {
   };
   await setViewport(win, 1200, 720);
   const railWide = await railProbe();
-  check('Рейка v2 на 1200×720: панель 56, 6 кнопок с брендом 28, группы, без скролла',
-    railWide.ids.join('|') === 'aeRailHomeBtn|lxAiModalBtn|aeStageToggle|aeHistoryToggle|aeLimitsTrigger|aeAccountTrigger'
+  check('Рейка v2 на 1200×720: панель 56, 5 кнопок с брендом 28, группы, без скролла',
+    railWide.ids.join('|') === 'aeRailHomeBtn|aeHistoryToggle|aeRailNewChatBtn|aeLimitsTrigger|aeAccountTrigger'
     && railWide.labels && railWide.brandIcon === 28 && railWide.panel.width === 56
     && railWide.panel.x === 8 && railWide.radius === '16px'
-    && railWide.groups.join('|') === 'Nox AI|История|Аккаунт' && !railWide.overflow
+    && railWide.groups.join('|') === 'Чаты|Аккаунт' && !railWide.overflow
     && railWide.tabs.join(' · ') === 'Главная · Команды · Дополнения · Nox AI · Настройки', railWide);
   const brandHome = await js(win, `(() => {
     const brand = document.querySelector('#aeRailHomeBtn');
@@ -929,7 +929,7 @@ async function runChatRedesignQa(win) {
     return { route: window.__noxAether.getRoute(), current: brand.getAttribute('aria-current') };
   })()`);
   check('Бренд рейки ведёт на «Главную»', brandHome.route === 'personal' && brandHome.current === 'page', brandHome);
-  const aiPill = await hoverPill('#lxAiModalBtn');
+  const aiPill = await hoverPill('#aeHistoryToggle');
   check('Подпись верхней кнопки видна при наведении и не уходит за окно', aiPill.visible && aiPill.fits
     && aiPill.title && aiPill.aria, aiPill);
   await js(win, `window.__noxAether.setRoute('chat')`);
@@ -991,7 +991,7 @@ async function runChatRedesignQa(win) {
   await setViewport(win, 864, 520);
   const railCompact = await railProbe();
   check('Рейка v2 на 864×520: компактная панель 48, бренд 24, без скролла',
-    railCompact.ids.length === 6 && railCompact.labels && railCompact.brandIcon === 24
+    railCompact.ids.length === 5 && railCompact.labels && railCompact.brandIcon === 24
     && railCompact.panel.width === 48 && railCompact.panel.x === 8 && railCompact.radius === '16px'
     && !railCompact.overflow, railCompact);
   const limitsPill = await hoverPill('#aeLimitsTrigger');
@@ -2109,8 +2109,10 @@ async function runQa(win) {
   await js(win, `window.__noxAether.store.selectChat(${JSON.stringify(sourceChat)})`);
   const reopened = await js(win, `[...document.querySelectorAll('.ae-sources-trigger')].map((button) => button.textContent)`);
   const expected = [1, 5, 20].map((count) => `Источники · ${count}`);
-  const history = JSON.parse(fs.readFileSync(path.join(dataDir, 'conversation.json'), 'utf8'));
-  const persisted = history.chats.find((chat) => chat.id === sourceChat)?.history
+  const { ChatStorage } = require('../src/chats/book');
+  const reloadedBook = new ChatStorage(path.join(dataDir, 'conversation.json')).load();
+  reloadedBook.select(sourceChat);
+  const persisted = (reloadedBook.active()?.history || [])
     .filter((m) => m.searchSources).map((m) => m.searchSources.length);
   const compact = (panel) => panel?.fits && panel.anchored && panel.width >= 300 && panel.width <= 340 &&
     panel.height <= 272 && panel.rowHeight >= 48 && panel.rowHeight <= 54 && panel.icon && panel.clippedTitle;
@@ -2213,7 +2215,7 @@ async function runRailThemesQa(win) {
       root.dataset.theme = id;
       const rail = document.querySelector('.ae-utility-rail');
       const railStyle = getComputedStyle(rail);
-      const button = document.querySelector('#lxAiModalBtn');
+      const button = document.querySelector('#aeHistoryToggle');
       const buttonStyle = getComputedStyle(button);
       const pill = getComputedStyle(button, '::before');
       const probe = document.createElement('span');
@@ -2243,9 +2245,9 @@ async function runRailThemesQa(win) {
     return { id: item.id, label: labelOf(item.id), textPanel: round(textPanel), textTop: round(textTop), pill: round(pill), focus: round(ring), min: round(Math.min(textPanel, textTop, pill, ring)) };
   });
   const weak = metrics.filter((item) => item.min < 4.5);
-  check('Все темы из IDS собраны: ' + themeIds.length, themeIds.length === 36, themeIds);
+  check('Все темы из IDS собраны: ' + themeIds.length, themeIds.length === 26, themeIds);
   check('Все темы: контраст рейки не ниже 4,5:1', weak.length === 0, { weak, metrics });
-  const representatives = ['signal', 'dark', 'paper-white', 'snow', 'neon-noir', 'ocean'];
+  const representatives = ['dark', 'terracotta', 'ocean', 'espresso', 'paper', 'linen', 'lavender', 'neon-noir'];
   for (const id of representatives) {
     await js(win, `document.documentElement.dataset.theme = ${JSON.stringify(id)}; true`);
     await settle(win, 360);
@@ -2291,7 +2293,7 @@ async function runRailThemesQa(win) {
     return detail;
   };
   const pills = {};
-  for (const selector of ['#lxAiModalBtn', '#aeLimitsTrigger', '#aeAccountTrigger']) pills[selector] = await hoverPill(selector);
+  for (const selector of ['#aeHistoryToggle', '#aeLimitsTrigger', '#aeAccountTrigger']) pills[selector] = await hoverPill(selector);
   check('Пилюли у правого края на 864: видны, с title/aria и в окне',
     Object.values(pills).every((item) => item && item.visible && item.fits && item.title && item.aria), pills);
   const popovers = await js(win, `(() => {

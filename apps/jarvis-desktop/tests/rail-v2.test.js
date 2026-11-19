@@ -20,33 +20,36 @@ test('index.html подключает rail-v2.css последним — нов�
   assert.ok(html.indexOf('rail-v2.css') < html.indexOf('</head>'), 'ссылка должна быть в <head>');
 });
 
-test('рейка — вставная панель с прежними id, группами и разделителями', () => {
+test('рейка — чистая вставная панель: бренд, чаты и аккаунт; Nox AI и сфера перенесены в быстрые настройки шапки', () => {
   const src = read('aether.js');
+  const topbar = read(path.join('components', 'topbar.js'));
   assert.match(src, /rail\.className = 'ae-utility-rail ae-rail-v2'/);
   assert.match(src, /rail\.id = 'aeUtilityRail'/);
   assert.match(src, /rail\.setAttribute\('aria-label', 'Служебная рейка'\)/);
 
-  for (const id of ['lxAiModalBtn', 'aeStageToggle']) {
-    assert.match(src, new RegExp("railButton\\('" + id + "'"), 'Кнопка рейки ' + id + ' должна остаться');
-  }
   assert.doesNotMatch(src, /lxMuteBtn/, 'Значок озвучки убран с рейки в настройки');
+  assert.doesNotMatch(src, /railButton\('lxAiModalBtn'/, 'Кнопка «Настройки Nox AI» перенесена с рейки в быстрые настройки');
+  assert.doesNotMatch(src, /railButton\('aeStageToggle'/, 'Переключатель сферы перенесён с рейки в быстрые настройки');
+  assert.match(src, /railButton\('aeRailNewChatBtn'/);
   assert.match(src, /homeBtn\.id = 'aeRailHomeBtn'/);
-  assert.match(src, /railGroup\('Nox AI', aiModalBtn, stageBtn\)/);
-  assert.match(src, /railGroup\('История', historyDrawer\.trigger\)/);
+  assert.match(src, /railGroup\('Чаты', historyDrawer\.trigger, newChatBtn\)/);
   assert.match(src, /railGroup\('Аккаунт', accountPanel\.el\)/);
   assert.match(src, /\.className = 'ae-rail-group'/);
   assert.match(src, /\.className = 'ae-rail-sep'/);
   assert.match(src, /rail\.replaceChildren\(/);
-  assert.match(src, /rail\.append\(aiModalBtn, historyDrawer\.trigger, stageBtn, accountPanel\.el\)/);
+
+  // Nox AI и панель сферы доступны из кнопки быстрых настроек в правом верхнем углу.
+  assert.match(topbar, /aiModalBtn\.id = 'lxAiModalBtn'/);
+  assert.match(topbar, /stageBtn\.id = 'aeStageToggle'/);
 });
 
-test('все обработчики и aria прежних кнопок сохранены', () => {
+test('все обработчики и aria кнопок рейки и быстрых настроек сохранены', () => {
   const src = read('aether.js');
-  assert.match(src, /aiModalBtn\.addEventListener\('click', \(\) => \{\s*aiModal\.open\(\);/);
-  assert.match(src, /aiModalBtn\.setAttribute\('aria-haspopup', 'dialog'\)/);
-  assert.match(src, /aiModalBtn\.setAttribute\('aria-controls', 'lxAiModal'\)/);
-  assert.match(src, /stageBtn\.setAttribute\('aria-controls', orbStage\.el\.id\)/);
-  assert.match(src, /stageBtn\.setAttribute\('aria-expanded', String\(stageVisible\)\)/);
+  const topbar = read(path.join('components', 'topbar.js'));
+  assert.match(topbar, /aiModalBtn\.setAttribute\('aria-haspopup', 'dialog'\)/);
+  assert.match(topbar, /aiModalBtn\.setAttribute\('aria-controls', 'lxAiModal'\)/);
+  assert.match(topbar, /stageBtn\.setAttribute\('aria-controls', orbStageId\)/);
+  assert.match(topbar, /stageBtn\.setAttribute\('aria-expanded', String\(stageVisible\)\)/);
 
   const history = read(path.join('components', 'history-drawer.js'));
   assert.match(history, /trigger\.id = 'aeHistoryToggle'/);
@@ -75,9 +78,9 @@ test('у каждой кнопки рейки есть title, aria-label и по
 
   // Каждая кнопка, созданная фабрикой, получает подпись из своего же аргумента.
   const labels = [...src.matchAll(/railButton\('([\w]+)', '([^']+)'/g)].map((m) => ({ id: m[1], label: m[2] }));
-  assert.deepEqual(labels.map((x) => x.id), ['lxAiModalBtn', 'aeStageToggle']);
+  assert.deepEqual(labels.map((x) => x.id), ['aeRailNewChatBtn']);
   assert.ok(labels.every((x) => x.label.trim().length > 2), 'подписи не должны быть пустыми');
-  assert.deepEqual(labels.map((x) => x.label), ['Настройки Nox AI', 'Панель сферы']);
+  assert.deepEqual(labels.map((x) => x.label), ['Новый чат']);
 });
 
 test('бренд сверху: знак Nox на 28 px ведёт на «Главную»', () => {
@@ -176,14 +179,14 @@ test('широкий экран: колонка под панель, узкий 
   assert.match(compact, /--rlx-icon:\s*22px/);
 });
 
-test('токены рейки определены для всех 7 тем из IDS и AETHER_IDS', () => {
+test('токены рейки определены для всех 26 тем из IDS и AETHER_IDS', () => {
   const boot = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'theme-boot.js'), 'utf8');
   const readIds = (name) => {
     const block = new RegExp('const ' + name + ' = \\[([\\s\\S]*?)\\];').exec(boot);
     return block ? [...block[1].matchAll(/'([^']+)'/g)].map((match) => match[1]) : [];
   };
   const ids = [...readIds('IDS'), ...readIds('AETHER_IDS')].filter((id) => id !== 'system');
-  assert.equal(ids.length, 7, 'в IDS и AETHER_IDS должно быть 7 настоящих тем');
+  assert.equal(ids.length, 26, 'в IDS и AETHER_IDS должно быть 26 настоящих тем');
   const themes = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'themes.css'), 'utf8');
   const missing = ids.filter((id) => !themes.includes('[data-theme="' + id + '"]'));
   assert.deepEqual(missing, [], 'у каждой темы должны быть токены в themes.css');
@@ -203,7 +206,7 @@ test('режим --rail-themes проверяет все темы, контра�
   assert.match(qa, /async function runRailThemesQa/);
   assert.match(qa, /readIds\('IDS'\)/);
   assert.match(qa, /readIds\('AETHER_IDS'\)/);
-  assert.match(qa, /themeIds\.length === 36/);
+  assert.match(qa, /themeIds\.length === 26/);
   assert.match(qa, /item\.min < 4\.5/);
   assert.match(qa, /'rail-theme-' \+ id \+ '-1200x720\.png'/);
   assert.match(qa, /'rail-theme-' \+ id \+ '-864x520\.png'/);

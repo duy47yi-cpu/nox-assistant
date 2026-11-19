@@ -5,6 +5,21 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { decide, hardDeny, isSensitive } = require('../src/policy/modes');
 
+test('опасное системное удаление требует прямой просьбы и отдельного подтверждения', () => {
+  const action = { mode: 'full', name: 'terminal_exec', risk: 'T2', args: { command: 'Remove-Item -LiteralPath C:/Windows/System32 -Recurse' } };
+  assert.equal(decide({ ...action, ownerText: 'освободи место на диске' }), 'deny');
+  assert.equal(decide({ ...action, ownerText: 'удали C:/Windows/System32' }), 'ask');
+  assert.equal(decide({ ...action, ownerText: 'выполни команду `Remove-Item -LiteralPath C:/Windows/System32 -Recurse`' }), 'ask');
+});
+
+test('оплата на странице требует отдельного подтверждения после прямой просьбы', () => {
+  const action = { mode: 'full', name: 'browser_pay', risk: 'T3', args: { index: 7, total: 'Итого: 500 ₽' } };
+  assert.equal(decide({ ...action, ownerText: 'оплати заказ' }), 'ask');
+  assert.equal(decide({ ...action, ownerText: 'покажи цену заказа' }), 'deny');
+  assert.equal(decide({ ...action, ownerText: 'не оплачивай заказ' }), 'deny');
+  assert.equal(decide({ ...action, ownerText: 'что будет, если я скажу «оплати заказ»?' }), 'deny');
+});
+
 test('git checkout не принимается за оплату; платёж в составной команде запрещён', () => {
   const shell = (command) => decide({ mode: 'full', name: 'shell_run', risk: 'T2', args: { command } });
   assert.equal(shell('git checkout payment-fix'), 'allow');

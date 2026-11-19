@@ -10,7 +10,7 @@ const { SERVICES } = require('../music/intent');
 function youtubeTools(urlOpen, { find = findYoutubeCandidates, notePlay = null } = {}) {
   const youtubePlay = {
     name: 'youtube_play',
-    description: 'Найти на YouTube песню или видео по запросу и открыть его. Открывает, только если название совпадает с запросом; иначе вернёт варианты, и надо спросить владельца. start — с какой секунды включить (например 16).',
+    description: 'Найти на YouTube песню или видео по запросу и открыть его. Открывает, только если название совпадает с запросом; иначе вернёт варианты, и надо спросить владельца. start — с какой секунды включить (например 16). browser — необязательный браузер (например firefox, chrome, edge).',
     risk: 'T1',
     parameters: {
       type: 'object',
@@ -18,6 +18,7 @@ function youtubeTools(urlOpen, { find = findYoutubeCandidates, notePlay = null }
         query: { type: 'string', minLength: 1, maxLength: 200 },
         start: { type: 'integer', minimum: 0, maximum: 86400 },
         mood: { type: 'boolean' },
+        browser: { type: 'string', maxLength: 64 },
       },
       required: ['query'],
     },
@@ -27,12 +28,14 @@ function youtubeTools(urlOpen, { find = findYoutubeCandidates, notePlay = null }
       if (!query) return { ok: false, summary: 'пустой запрос', data: {} };
       const start = Number.isInteger(args.start) && args.start > 0 ? args.start : null;
       const mood = Boolean(args && args.mood === true);
+      const browser = typeof (args && args.browser) === 'string' && args.browser.trim() ? args.browser.trim() : '';
+      const openArgs = (url) => (browser ? { url, browser } : { url });
       const candidates = await find(query);
       const pick = chooseVideo(query, candidates, { mood });
       if (!pick.video) {
         // Видео не нашли: открываем страницу поиска, секунду туда не передать.
         const url = SERVICES.youtube.url(query);
-        const res = await urlOpen.run({ url }, ctx);
+        const res = await urlOpen.run(openArgs(url), ctx);
         if (!res.ok) return res;
         return { ok: true, summary: `открыт поиск «${query}»: первое видео не найдено${start ? ', перемотку сделать не удалось' : ''}`, data: { ...res.data, url, videoId: null, start: null } };
       }
@@ -43,7 +46,7 @@ function youtubeTools(urlOpen, { find = findYoutubeCandidates, notePlay = null }
         return { ok: true, quiet: true, summary: `не открыл: не уверен, какое видео по запросу «${query}». Варианты: ${options}`, data: { options: pick.options.map((v) => ({ title: v.title, url: v.url })) } };
       }
       const url = atSecond(pick.video.url, start);
-      const res = await urlOpen.run({ url }, ctx);
+      const res = await urlOpen.run(openArgs(url), ctx);
       if (!res.ok) return res;
       // История не критична: музыка уже играет.
       try {

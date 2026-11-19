@@ -18,6 +18,8 @@ const ACTION_LABELS = {
   windows_minimize_all: 'Сворачивание окон', windows_restore_all: 'Возврат окон',
   windows_close_all: 'Закрытие окон', window_close_active: 'Закрытие окна',
   ui_click: 'Нажатие', ui_type: 'Ввод текста', youtube_play: 'Запуск видео',
+  terminal_exec: 'Выполнение команды', terminal_start: 'Запуск процесса', terminal_write: 'Ввод в терминал',
+  terminal_stop: 'Остановка процесса', os_kill: 'Завершение процесса', fs_edit: 'Правка файла',
 };
 
 const CLARIFY_SPEC = {
@@ -113,6 +115,7 @@ const READ_ONLY_STATUS_ACTIONS = new Set([
   'browser_snapshot', 'image_look', 'image_read_text', 'clipboard_get',
   'workspace_read', 'workspace_list', 'workspace_search', 'document_read', 'document_batch',
   'code_read', 'web_search', 'web_wiki', 'web_fetch', 'web_research', 'web_check_claims',
+  'terminal_read', 'os_sysinfo', 'os_processes', 'fs_glob', 'fs_grep', 'fs_read_lines',
 ]);
 
 // Чтение или автоснимок: такой шаг не может понизить итог хода до «не подтверждено».

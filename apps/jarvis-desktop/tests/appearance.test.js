@@ -177,10 +177,10 @@ test('убранная тема (signal, porcelain, dawn, glass, archive, tablet
   }
 });
 
-test('палитра акцента: от 6 до 8 цветов', () => {
+test('палитра акцента: от 6 до 12 цветов', () => {
   const { T } = boot();
   const colors = T.ACCENTS.filter((a) => a.id !== 'theme');
-  assert.ok(colors.length >= 6 && colors.length <= 8, String(colors.length));
+  assert.ok(colors.length >= 6 && colors.length <= 12, String(colors.length));
 });
 
 test('свой цвет HEX: проверка кода, контраст от 4,5:1 на каждой теме и честное пояснение', () => {

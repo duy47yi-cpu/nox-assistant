@@ -4,7 +4,7 @@
 // Вердикты: 'allow' | 'ask' | 'deny'. Владелец решил не отказывать, а спрашивать; 'deny' остаётся как возможность.
 //
 // Решение владельца (01.11.2026, уточнено 08.11.2026):
-// - оплата запрещена всегда, в любом режиме: платит владелец сам;
+// - оплата на странице в «Полном доступе»: прямая просьба и отдельное согласие на текущий заказ;
 // - в «Полном доступе» удаление, установка и выключение выполняются по прямой повелительной просьбе владельца
 //   в его сообщении этого хода («установи», «удали», «выключи»), без вопроса, какой бы ни была команда;
 // - в «Полном доступе» отправка сообщения (почта, мессенджер, ответ в окне) по прямой просьбе владельца
@@ -20,15 +20,18 @@ const path = require('path');
 const { saidByOwner } = require('../tools/memory');
 const { looksSecretEgress } = require('../memory/store');
 const { isEgress, isHandsAction } = require('./taint');
+const { isBlockedHost } = require('../tools/web');
 
 const RISKS = new Set(['T0', 'T1', 'T2', 'T3']);
 // Инструменты, которые могут обратиться за пределы песочницы: их вызовы всегда подтверждаются.
-const UNBOUNDED_TOOLS = new Set(['shell_run', 'library_run']);
+const UNBOUNDED_TOOLS = new Set(['shell_run', 'library_run', 'terminal_exec', 'terminal_start', 'terminal_write']);
+// Инструменты, запускающие произвольную команду оболочки: все проверки оплаты/установки/выключения/удаления общие.
+const SHELL_COMMAND_TOOLS = new Set(['shell_run', 'terminal_exec', 'terminal_start']);
 // Необратимо или за пределами владельца: каждый вызов — отдельное согласие, без «на сессию».
 // Нажатие и ввод в браузере тоже: номер элемента на другой странице значит другое.
-const ONE_SHOT_TOOLS = /(^|_)(send|publish|delete|remove|post|upload|push)(_|$)|^browser_(click|type|tab_read)$/i;
+const ONE_SHOT_TOOLS = /(^|_)(send|publish|delete|remove|post|upload|push)(_|$)|^browser_(click|type|tab_read|pay)$|^os_kill$/i;
 
-// Оплата: запрещена всегда. Признак — слово в названии инструмента: у инструментов из внешних сервисов
+// Признак оплаты — слово в названии инструмента: у инструментов из внешних сервисов
 // другого признака нет. В команде PowerShell те же слова опаснее: 'subscribe' и 'order' там обычные слова
 // (Subscribe-Object, Sort-Object), поэтому в команде берём только однозначные.
 const PAY_TOOL_NAME = /(^|_)(charge|checkout|subscribe|order|pay|payment|transfer|purchase|buy)(_|$)/i;
@@ -60,11 +63,11 @@ const PINNED_MEMORY_KINDS = new Set(['profile', 'agreement']);
 const BROWSER_TAINT_WRITES = new Set([
   'remember', 'workspace_write', 'workspace_move', 'workspace_copy', 'workspace_mkdir', 'workspace_restore',
   'deal_add', 'deal_update', 'command_create', 'goal_create', 'mission_create', 'task_create', 'task_submit',
-  'snippet_add',
+  'snippet_add', 'fs_edit', 'terminal_exec', 'terminal_start', 'terminal_write', 'os_kill',
 ]);
 
-function isOneShot(name) {
-  return ONE_SHOT_TOOLS.test(toolWords(name));
+function isOneShot(name, args) {
+  return ONE_SHOT_TOOLS.test(toolWords(name)) || dangerousDeletion(name, args);
 }
 
 const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
@@ -176,7 +179,7 @@ function hostOf(url) {
   }
 }
 
-// Признак оплаты в вызове инструмента. Оплата запрещена всегда, поэтому проверка идёт по всем признакам сразу.
+// Признак оплаты проверяется по аргументам, оболочке и наблюдаемому элементу окна.
 function matchesUiElement(name, args, pattern, { skipType = false } = {}) {
   const n = String(name || '');
   if (!HARD_UI.has(n) || (skipType && n === 'ui_type') || !args) return false;
@@ -197,7 +200,7 @@ function isSecretScreen({ name, args } = {}) {
 function isPayment({ name, args } = {}) {
   const n = String(name || '');
   if (PAY_TOOL_NAME.test(toolWords(n))) return true;
-  if (n === 'shell_run') {
+  if (SHELL_COMMAND_TOOLS.has(n)) {
     const command = String((args && args.command) || '');
     if (!PLAIN_GIT_CHECKOUT.test(command) && PAY_SHELL.test(command)) return true;
   }
@@ -237,7 +240,7 @@ const INSTALL_ELEMENT = /установ|обновить драйвер|скач
 function isInstall({ name, args } = {}) {
   if (INSTALL_TOOL_NAME.test(toolWords(name))) return true;
   const n = String(name || '');
-  if (n === 'shell_run') return INSTALL_SHELL.test(String((args && args.command) || '')) || SYSTEM_CHANGE_SHELL.test(String((args && args.command) || ''));
+  if (SHELL_COMMAND_TOOLS.has(n)) return INSTALL_SHELL.test(String((args && args.command) || '')) || SYSTEM_CHANGE_SHELL.test(String((args && args.command) || ''));
   return matchesUiElement(n, args, INSTALL_ELEMENT, { skipType: true });
 }
 
@@ -246,16 +249,26 @@ const POWER_SHELL = /\b(Restart|Stop)-Computer\b|\bshutdown(\.exe)?\b[^\n]*(\/|-
 const POWER_ELEMENT = /перезагруз|завершение работы|выключение|выключить компьютер|выход из системы|выйти из системы|\brestart\b|shut ?down|sign out/i;
 // Удаление командой PowerShell (инструменты удаления по имени и так спрашивают всегда, см. isDeletion).
 const SHELL_DELETE = /Remove-Item|\b(del|erase|rmdir|rd|rm|ri)\b\s|\[System\.IO\.(File|Directory)\]::Delete|Clear-RecycleBin|\.Delete\s*\(/i;
+const STORAGE_ERASE = /\b(?:format(?:\.com)?\s+[a-z]:|(?:Clear|Initialize)-Disk\b|(?:Remove|Format)-Partition\b|Format-Volume\b|Remove-Volume\b|diskpart\b[\s\S]*\bclean\b)/i;
+const SYSTEM_TARGET = /(?:^|[\s'"(=])(?:[a-z]:[\\/](?:(?:windows(?:\.old)?|program files(?: \(x86\))?|programdata|boot|system volume information)(?=[\\/\s'"),]|$)|(?=[\s'"),]|$))|\$(?:env:)?(?:windir|systemroot|systemdrive|programfiles))(?:[^\r\n]*)/i;
+
+function dangerousDeletion(name, args = {}) {
+  if (SHELL_COMMAND_TOOLS.has(name)) {
+    const command = String(args?.command || '');
+    return STORAGE_ERASE.test(command) || (isShellDeletion({ name, args }) && SYSTEM_TARGET.test(command));
+  }
+  return isDeletion({ name, args }) && SYSTEM_TARGET.test(String(args?.path || ''));
+}
 
 function isPowerOff({ name, args } = {}) {
   const n = String(name || '');
   if (n === 'pc_shutdown') return true;
-  if (n === 'shell_run') return POWER_SHELL.test(String((args && args.command) || ''));
+  if (SHELL_COMMAND_TOOLS.has(n)) return POWER_SHELL.test(String((args && args.command) || ''));
   return matchesUiElement(n, args, POWER_ELEMENT, { skipType: true });
 }
 
 function isShellDeletion({ name, args } = {}) {
-  return String(name || '') === 'shell_run' && SHELL_DELETE.test(`${String((args && args.command) || '')} `);
+  return SHELL_COMMAND_TOOLS.has(String(name || '')) && SHELL_DELETE.test(`${String((args && args.command) || '')} `);
 }
 
 // Shift+Delete в проводнике удаляет мимо корзины. Клавиши ui_keys идут строкой через пробел: "tab shift+delete".
@@ -273,6 +286,8 @@ const OWNER_WORDS = {
   power: ['перезагрузи', 'перезагрузите', 'перезагрузить', 'выключи', 'выключите', 'выключить', 'restart', 'reboot', 'shutdown'],
   delete: ['удали', 'удалите', 'удалить', 'сотри', 'сотрите', 'стереть', 'delete', 'remove'],
   install: ['установи', 'установите', 'установить', 'install'],
+  pay: ['оплати', 'оплатите', 'оплатить', 'купи', 'купите', 'купить', 'pay', 'buy'],
+  open: ['открой', 'откройте', 'открыть', 'открывай', 'перейди', 'перейдите', 'зайди', 'зайдите', 'open'],
 };
 // Вежливые слова, которые могут стоять перед повелительным глаголом в начале предложения или клаузы.
 const OWNER_LEAD_WORDS = new Set(['пожалуйста', 'please', 'ну', 'давай', 'теперь', 'джарвис', 'нокс', 'nox']);
@@ -304,6 +319,50 @@ function ownerAsked(kind, ownerText) {
   // Обсуждение, вопрос, цитата или пересылка чужой команды — не просьба выполнить действие сейчас.
   if (OWNER_TALK.test(text)) return false;
   return ownerImperative(kind, text);
+}
+
+function ownerAskedNavigation(name, args, ownerText, navigationSource) {
+  if (name !== 'url_open' && name !== 'browser_open') return false;
+  const text = String(ownerText || '');
+  const links = /https?:\/\/[^\s<>"'«»`]+/gi;
+  const intent = text.replace(links, ' ');
+  if (intent.includes('?') || /(?:^|[^\p{L}])(?:не|нельзя|если|когда|спроси|not|never|if)(?:$|[^\p{L}])/iu.test(intent)) return false;
+  const openLast = /^\s*(?:[\p{L}\p{N}.-]+[\s,]+){1,5}(?:открой|откройте|открывай)[.!\s]*$/iu;
+  const showPage = /^\s*(?:джарвис[\s,]+|нокс[\s,]+)?покажи(?:те)?\s+(?:мне\s+)?(?:сайт|страницу)(?=\s|$)/iu;
+  if (!ownerImperative('open', intent) && !openLast.test(intent) && !showPage.test(intent)) return false;
+  try {
+    const url = new URL(args?.url);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return false;
+    const named = (text.match(links) || []).some((link) => {
+      try { return new URL(link.replace(/[),.!]+$/, '')).href === url.href; } catch { return false; }
+    });
+    if (named) return true;
+    if (url.protocol !== 'https:' || url.port || url.search || url.hash || isBlockedHost(url.hostname)
+        || HARD_BROWSER_HOST.test(url.hostname)) return false;
+    if (navigationSource === true) return true;
+    if (url.pathname !== '/') return false;
+    const mention = intent.toLowerCase().match(/[\p{L}\p{N}]+(?:[.-][\p{L}\p{N}]+)*/gu) || [];
+    const host = url.hostname.replace(/^www\./, '');
+    const services = [
+      ['youtube.com', ['youtube', 'ютуб', 'ютюб']],
+      ['spotify.com', ['spotify', 'спотифай']],
+      ['claude.ai', ['claude', 'клод']],
+    ];
+    return mention.includes(host) || services.some(([domain, names]) =>
+      (host === domain || host.endsWith(`.${domain}`)) && names.some((word) => mention.includes(word)));
+  } catch {
+    return false;
+  }
+}
+
+function ownerAskedShell(name, args, ownerText, workspace) {
+  if (!SHELL_COMMAND_TOOLS.has(name) || typeof args?.command !== 'string') return false;
+  if (args.shell && args.shell !== 'powershell') return false;
+  if (args.cwd && (typeof args.cwd !== 'string' || typeof workspace !== 'string' || !path.isAbsolute(workspace)
+      || fold(path.resolve(workspace, args.cwd)) !== fold(path.resolve(workspace)))) return false;
+  const match = /^\s*(?:(?:джарвис|нокс)[,\s]+)?(?:выполни(?:те)?|запусти(?:те)?|run|execute)\s+(?:(?:команду|command)\s+)?([\s\S]+?)\s*$/iu.exec(String(ownerText || ''));
+  const command = match?.[1].replace(/^`([\s\S]+)`$/, '$1');
+  return Boolean(command) && command === args.command.trim();
 }
 
 // Прямая просьба отправить сообщение: повелительный глагол отправки первым словом клаузы. Вопрос и отрицание — нет.
@@ -404,11 +463,13 @@ function ownerAskedMail(ownerText, args) {
 
 // Почему действие ограничено: показываем владельцу и в вопросе, и в отказе.
 function describe({ name, args } = {}) {
+  if (name === 'browser_pay') return 'Подтвердите списание суммы за показанный заказ';
   if (isPayment({ name, args })) return 'оплату делает владелец сам';
-  if (isDeletion({ name, args })) return 'удаление: отменить может быть невозможно';
-  if (isInstall({ name, args })) return 'установка программы: подтверждая, вы соглашаетесь с её лицензией';
-  if (isPowerOff({ name, args })) return 'выключение или перезагрузка компьютера: несохранённое в программах пропадёт';
-  if (isShellDeletion({ name, args })) return 'удаление файлов командой: отменить нельзя';
+  if (dangerousDeletion(name, args)) return 'Это действие может повредить Windows, программы или данные на диске';
+  if (isDeletion({ name, args })) return 'Удаление может быть необратимым';
+  if (isInstall({ name, args })) return 'У этой программы установка требует согласия с лицензией';
+  if (isPowerOff({ name, args })) return 'После выключения или перезагрузки несохранённые изменения пропадут';
+  if (isShellDeletion({ name, args })) return 'Команда может удалить файлы мимо корзины';
   return null;
 }
 
@@ -416,7 +477,7 @@ function describe({ name, args } = {}) {
 function hardDeny({ name, args }) {
   const n = String(name || '');
   if (HARD_TOOL_NAME.test(toolWords(n))) return `запрет: ${n} (удаление, отправка, оплата — только с владельцем)`;
-  if (n === 'shell_run' && HARD_SHELL.test(String((args && args.command) || ''))) {
+  if (SHELL_COMMAND_TOOLS.has(n) && HARD_SHELL.test(String((args && args.command) || ''))) {
     return 'запрет: команда удаляет файлы, отправляет почту или платит';
   }
   if (isShiftDelete({ name, args })) return 'запрет: Shift+Delete удаляет мимо корзины (только по прямой просьбе владельца)';
@@ -443,7 +504,10 @@ function isSensitive({ name, args } = {}) {
 
 // Секрет в исходящем: письмо, команда, ввод в браузере, ссылка или буфер. Спрашиваем даже в «Полном доступе»:
 // пароль и ключ не должны уйти наружу по невнимательности. Это вопрос, а не отказ: владелец подтвердит.
-const SECRET_EGRESS_TOOLS = new Set(['mail_send', 'shell_run', 'browser_type', 'browser_open', 'url_open', 'web_fetch', 'clipboard_set', 'ui_type', 'desktop_type']);
+const SECRET_EGRESS_TOOLS = new Set([
+  'mail_send', 'shell_run', 'terminal_exec', 'terminal_start', 'terminal_write',
+  'browser_type', 'browser_open', 'url_open', 'web_fetch', 'clipboard_set', 'ui_type', 'desktop_type',
+]);
 function hasSecretEgress({ name, args, source } = {}) {
   const n = String(name || '');
   const isMcp = source === 'mcp' || n.startsWith('mcp__');
@@ -456,12 +520,23 @@ function hasSecretEgress({ name, args, source } = {}) {
 }
 
 // Решение политики. Правило владельца:
-// «Полный доступ» — прямые просьбы владельца разрешены; оплата запрещена, внешние источники проверяются отдельно.
+// «Полный доступ» — прямые просьбы разрешены; оплата и опасное удаление требуют отдельного решения.
 // «Спрашивать» — как ручной режим Claude Code: чтение и поиск сразу, любое действие, которое что-то меняет,
 // спрашиваем (кроме уже разрешённого «на сессию»).
 // «Авто» — как авторежим Claude Code: чтение и правки внутри рабочей папки сразу, остальное спрашиваем.
-function decide({ mode, name, risk, args, workspace, sessionAllow, hasPathParam = true, source, ownerAllowed = false, ownerText = '', ownerCommand = false, tainted = false, handsTainted = false, browserTainted = false, installEvidence = null } = {}) {
-  // Оплата запрещена всегда: платит владелец сам.
+function decide({ mode, name, risk, args, workspace, sessionAllow, hasPathParam = true, source, ownerAllowed = false, ownerText = '', ownerCommand = false, tainted = false, handsTainted = false, browserTainted = false, installEvidence = null, navigationSource = false } = {}) {
+  if (name === 'browser_pay') return mode === 'full' && ownerAsked('pay', ownerText) ? 'ask' : 'deny';
+  if (dangerousDeletion(name, args)) {
+    const authorized = ownerAsked('delete', ownerText) && (SHELL_COMMAND_TOOLS.has(name)
+      ? ownerNamedShellDelete(ownerText, args?.command, workspace)
+      : ownerNamedWorkspaceTarget(ownerText, args?.path, workspace));
+    return mode === 'full' && (authorized || ownerAskedShell(name, args, ownerText, workspace)) ? 'ask' : 'deny';
+  }
+  // Остальные способы нажатия и произвольные платёжные команды не могут привязать согласие к заказу.
+  if ((name === 'browser_open' || name === 'url_open') && isPayment({ name, args }) && mode === 'full'
+      && (ownerAsked('pay', ownerText) || ownerAskedNavigation(name, args, ownerText, false))) {
+    return hasSecretEgress({ name, args, source }) ? 'ask' : 'allow';
+  }
   if (isPayment({ name, args })) return 'deny';
   if (browserTainted && BROWSER_TAINT_WRITES.has(name)) return 'ask';
   // Для удаления и установки без прямой просьбы владельца требуется подтверждение.
@@ -471,7 +546,7 @@ function decide({ mode, name, risk, args, workspace, sessionAllow, hasPathParam 
   const searchMatches = name === 'app_install' && installEvidence && args && typeof args.id === 'string'
     && typeof installEvidence.id === 'string' && installEvidence.id.toLowerCase() === args.id.trim().toLowerCase()
     && ownerAskedInstallTarget(ownerText, installEvidence.query);
-  const explicitInstall = name === 'shell_run'
+  const explicitInstall = SHELL_COMMAND_TOOLS.has(name)
     ? ownerNamedTarget(ownerText, args && args.command) || ownerAskedInstallTarget(ownerText, installPackageOf(args && args.command))
     : ownerAskedInstallTarget(ownerText, args && args.id);
   if (isInstall({ name, args }) && !(mode === 'full' && (ownerCommand || (ownerAsked('install', ownerText) && (explicitInstall || searchMatches))))) return 'ask';
@@ -484,7 +559,9 @@ function decide({ mode, name, risk, args, workspace, sessionAllow, hasPathParam 
   if (EXTERNAL_SOURCES.has(source) && ownerAllowed !== true && !directMail && !selectedCommand) return 'ask';
   // Заражение контекста: если в этом ходу или в истории вкладки уже был недоверенный текст, исходящее действие
   // спрашиваем, кроме прямой просьбы владельца отправить.
-  if ((tainted || browserTainted) && isEgress(name, source) && !ownerSends) return 'ask';
+  const ownerNavigates = mode === 'full' && ownerAskedNavigation(name, args, ownerText, navigationSource && !browserTainted);
+  const ownerRuns = mode === 'full' && !browserTainted && ownerAskedShell(name, args, ownerText, workspace);
+  if ((tainted || browserTainted) && isEgress(name, source) && !ownerSends && !ownerNavigates && !ownerRuns) return 'ask';
   // Чужой текст и руки: клик или ввод после чужой страницы/файла могут выполнить чужое указание.
   // Прямая просьба владельца отправить («отправь», «ответь») это снимает.
   if (handsTainted && isHandsAction(name) && !ownerSends) return 'ask';

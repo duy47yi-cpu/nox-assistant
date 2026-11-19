@@ -809,33 +809,57 @@ html[data-ae-density="compact"] .ae-feed { gap: 10px; padding-top: 12px; }
   text-transform: uppercase;
   line-height: 1.25;
 }
-.ae-reply-thinking {
+.ae-reply-thinking,
+.ae-reply-working {
+  display: inline-flex;
+  align-items: baseline;
   color: var(--text-2);
   font-family: var(--ae-answer-font, var(--font));
   font-size: var(--fs-read, 14.5px);
   line-height: 1.54;
   white-space: nowrap;
 }
-.ae-reply-thinking-label {
+.ae-reply-working {
+  margin-top: 2px;
+  font-size: 13.5px;
+}
+.ae-reply-thinking-label,
+.ae-reply-working-label {
   display: inline-block;
 }
-.ae-reply-dots {
+.ae-reply-dots,
+.ae-reply-working-dots {
   display: inline-block;
 }
-@media (prefers-reduced-motion: no-preference) {
-  html:not([data-animations="off"]) .ae-reply-dots {
-    animation: aeReplyDots 1.2s step-end infinite;
-  }
+html:not([data-animations="off"]) .ae-reply-dots,
+html:not([data-animations="off"]) .ae-reply-working-dots {
+  animation: aeReplyDots 1.2s step-end infinite;
 }
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  html:not([data-animations="off"]) .ae-reply-thinking-label {
-    --thinking-base: color-mix(in srgb, var(--text) 66%, var(--bg));
-    --thinking-highlight: color-mix(in srgb, var(--text) 78%, var(--accent));
-    background-image: linear-gradient(105deg, var(--thinking-base) 28%, var(--thinking-highlight) 45%, var(--text) 50%, var(--thinking-highlight) 55%, var(--thinking-base) 72%);
-    background-size: 250% 100%;
+@media (forced-colors: none) {
+  html:not([data-animations="off"]) .ae-reply-thinking-label,
+  html:not([data-animations="off"]) .ae-reply-working-label,
+  html:not([data-animations="off"]) .ae-step-line[data-state="running"] .ae-step-label {
+    --thinking-base: color-mix(in srgb, var(--text) 42%, var(--bg));
+    --thinking-highlight: color-mix(in srgb, var(--text) 92%, var(--accent));
+    background-image: linear-gradient(105deg, var(--thinking-base) 20%, var(--thinking-highlight) 44%, var(--text) 50%, var(--thinking-highlight) 56%, var(--thinking-base) 80%);
+    background-size: 260% 100%;
+    -webkit-background-clip: text;
     background-clip: text;
+    -webkit-text-fill-color: transparent;
     color: transparent;
-    animation: aeReplyShimmer 1.2s linear infinite;
+    animation: aeReplyShimmer 1.35s linear infinite;
+  }
+  html:not([data-animations="off"]) .ae-reply-dots,
+  html:not([data-animations="off"]) .ae-reply-working-dots {
+    --thinking-base: color-mix(in srgb, var(--text) 42%, var(--bg));
+    --thinking-highlight: color-mix(in srgb, var(--text) 92%, var(--accent));
+    background-image: linear-gradient(105deg, var(--thinking-base) 20%, var(--thinking-highlight) 44%, var(--text) 50%, var(--thinking-highlight) 56%, var(--thinking-base) 80%);
+    background-size: 260% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    animation: aeReplyDots 1.2s step-end infinite, aeReplyShimmer 1.35s linear infinite;
   }
 }
 @keyframes aeReplyDots {
@@ -2315,13 +2339,13 @@ html[data-aether][data-glass="off"] :is(.ae-chat-view, .ae-orb-stage) { backdrop
 /* Разделы Aether на светлых и новых темах: страница и настройки берут фон своей палитры,
  * а не тёмно-синюю подложку облика из nox-luxify.css. Старые тёмные темы сохраняют
  * привычный градиент; «Своя картинка» и прозрачность окна остаются главными. */
-html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="neon-noir"]):not([data-win-alpha]):not([data-own-bg]) body.ae-body {
+html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"], [data-theme="obsidian"], [data-theme="terracotta"], [data-theme="forest"], [data-theme="slate"], [data-theme="velvet"], [data-theme="amber"], [data-theme="nord"], [data-theme="neon-noir"], [data-theme="ocean"], [data-theme="espresso"], [data-theme="plum"], [data-theme="moss"]):not([data-win-alpha]):not([data-own-bg]) body.ae-body {
   background-color: var(--bg);
   background-image: var(--bg-image, none);
 }
 /* Панели Настроек в этих темах — из токенов темы, а не тёмно-синие из nox-luxify.css:
  * иначе на светлой палитре подписи поля тёмные на тёмном. */
-html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="neon-noir"]) .ae-settings-page .ae-settings-group {
+html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"], [data-theme="obsidian"], [data-theme="terracotta"], [data-theme="forest"], [data-theme="slate"], [data-theme="velvet"], [data-theme="amber"], [data-theme="nord"], [data-theme="neon-noir"], [data-theme="ocean"], [data-theme="espresso"], [data-theme="plum"], [data-theme="moss"]) .ae-settings-page .ae-settings-group {
   background: var(--surface);
   border: 1px solid var(--border);
   color: var(--text);

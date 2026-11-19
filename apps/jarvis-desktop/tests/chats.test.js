@@ -107,3 +107,68 @@ test('select() не переписывает updatedAt старого чата',
   const oldChat = book.chats.find((c) => c.id === 'c1');
   assert.equal(oldChat.updatedAt, olderAt, 'просмотр старого чата не должен менять его дату');
 });
+
+test('ChatStorage: миграция v1 → v2, запись только активного чата из 85, удаление закрытого и восстановление оборванного хода', (t) => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { ChatStorage, markCutTurn, INTERRUPTED_TEXT } = require('../src/chats/book');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nox-chat-storage-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const indexFile = path.join(dir, 'conversation.json');
+
+  // 1. Старый монолитный v1-файл с 85 неактивными чатами и 1 активным.
+  const v1Chats = Array.from({ length: 85 }, (_, i) => ({
+    id: `old-${i}`,
+    updatedAt: 1000 + i,
+    history: [
+      { role: 'user', content: `Старый вопрос ${i}` },
+      { role: 'assistant', content: `Длинный ответ ${i}: ` + 'x'.repeat(2000) },
+    ],
+  }));
+  v1Chats.push({ id: 'active-1', updatedAt: 99999, history: [{ role: 'user', content: 'Свежий диалог' }, { role: 'assistant', content: 'Готово' }] });
+  fs.writeFileSync(indexFile, JSON.stringify({ activeId: 'active-1', chats: v1Chats }), 'utf8');
+
+  const storage = new ChatStorage(indexFile, { normalizeHistory: (h) => markCutTurn(h) });
+  const book = storage.load();
+  assert.equal(book.chats.length, 86);
+  assert.equal(book.activeId, 'active-1');
+  storage.save(book, { touch: true });
+
+  // После миграции conversation.json — лёгкий v2-каталог без историй внутри.
+  const catalog = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
+  assert.equal(catalog.version, 2);
+  assert.equal(catalog.chats.length, 86);
+  assert.ok(!('history' in catalog.chats[0]), 'истории вынесены в отдельные файлы');
+  assert.ok(fs.statSync(indexFile).size < 16000, 'каталог из 86 чатов компактный');
+
+  // 2. Повторная загрузка (холодный старт на v2) и сохранение новой реплики: неактивные файлы не перезаписываются.
+  const storage2 = new ChatStorage(indexFile, { normalizeHistory: (h) => markCutTurn(h) });
+  const book2 = storage2.load();
+  const inactiveFile = storage2.chatFile('old-0');
+  const beforeMtime = fs.statSync(inactiveFile).mtimeMs;
+  const oldTime = new Date(Date.now() - 60000);
+  fs.utimesSync(inactiveFile, oldTime, oldTime);
+  const pinnedMtime = fs.statSync(inactiveFile).mtimeMs;
+
+  // Пользователь отправил реплику и приложение аварийно закрылось до ответа.
+  book2.active().history.push({ role: 'user', content: 'Последняя реплика перед сбоем' });
+  storage2.save(book2, { touch: true });
+
+  assert.equal(fs.statSync(inactiveFile).mtimeMs, pinnedMtime, 'неактивный чат не перезаписан');
+  assert.ok(beforeMtime > 0);
+
+  // 3. Перезапуск после сбоя: последняя реплика сохранена и отмечена markCutTurn, старый чат лениво подгружается по select().
+  const storage3 = new ChatStorage(indexFile, { normalizeHistory: (h) => markCutTurn(h) });
+  const book3 = storage3.load();
+  assert.equal(book3.active().history.at(-2).content, 'Последняя реплика перед сбоем');
+  assert.equal(book3.active().history.at(-1).content, INTERRUPTED_TEXT);
+  assert.equal(book3.select('old-0'), true);
+  assert.equal(book3.active().history[0].content, 'Старый вопрос 0');
+
+  // 4. Закрытие чата удаляет его файл с диска.
+  book3.close('old-0');
+  storage3.save(book3, { deletedIds: ['old-0'] });
+  assert.equal(fs.existsSync(inactiveFile), false, 'файл закрытого чата удалён');
+});
