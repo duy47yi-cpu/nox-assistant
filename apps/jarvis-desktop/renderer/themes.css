@@ -536,6 +536,102 @@ body, .theme-mini {
   --panel-pct: 5%; --glass-blur: 22px;
 }
 
+[data-theme="liquid"] {
+  color-scheme: dark;
+  --theme-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --theme-font-head: "Manrope", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --g1: #09111B; --g2: #09111B; --g3: #09111B;
+  --bg: #09111B; --bg-image: none;
+  --surface: #101B2B; --surface-2: #17263B; --surface-3: #20344F; --border: #304A6B;
+  --text: #EEF6FF; --text-2: #BDD3EA; --text-3: #98B4D1;
+  --hue: #6FD4FF; --accent-ink: #06131E;
+  --hue-deals: #B39BFF; --hue-journal: #5EE0A8; --hue-commands: #6FD4FF; --hue-settings: #FF88BD;
+  --contour: #1B2C42; --contour-index: #375273;
+  --ok: #56E39F; --warn: #F4BF59; --err: #FF8585; --on-stop: #09111B;
+  --scrim: #040910B8; --shadow-pop: 0 12px 32px #00000059; --shadow-dialog: 0 28px 72px #00000080;
+  --panel-pct: 6%; --glass-blur: 30px;
+}
+
+[data-theme="frost"] {
+  color-scheme: light;
+  --theme-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --theme-font-head: "Manrope", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --g1: #EBF1F6; --g2: #EBF1F6; --g3: #EBF1F6;
+  --bg: #EBF1F6; --bg-image: none;
+  --surface: #F7FAFC; --surface-2: #DEE8F0; --surface-3: #CFDCE7; --border: #B3C6D6;
+  --text: #0E1A26; --text-2: #304457; --text-3: #40566B;
+  --hue: #125B7A; --accent-ink: #FFFFFF;
+  --hue-deals: #5B3E9E; --hue-journal: #186A4A; --hue-commands: #125B7A; --hue-settings: #962F5D;
+  --contour: #D6E2EC; --contour-index: #9CB4C9;
+  --ok: #166C42; --warn: #7C5000; --err: #AA2B2B; --on-stop: #FFFFFF;
+  --scrim: #0E1A2655; --shadow-pop: 0 10px 28px #0E1A261F; --shadow-dialog: 0 24px 64px #0E1A2633;
+  --panel-pct: 9%; --glass-blur: 36px;
+}
+
+[data-theme="midnight"] {
+  color-scheme: dark;
+  --theme-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --theme-font-head: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+  --g1: #080C17; --g2: #080C17; --g3: #080C17;
+  --bg: #080C17; --bg-image: none;
+  --surface: #0F1629; --surface-2: #17213B; --surface-3: #202D4F; --border: #2E3E69;
+  --text: #EDF1FC; --text-2: #B8C4E0; --text-3: #97A6C7;
+  --hue: #86A8FF; --accent-ink: #080E1E;
+  --hue-deals: #BCA0FF; --hue-journal: #60DDA4; --hue-commands: #74C7FF; --hue-settings: #FA8CC0;
+  --contour: #19223B; --contour-index: #34446B;
+  --ok: #5CE09F; --warn: #F2BC57; --err: #FF8A8A; --on-stop: #080C17;
+  --scrim: #04060DB8; --shadow-pop: 0 10px 28px #00000059; --shadow-dialog: 0 24px 64px #00000080;
+  --panel-pct: 4%; --glass-blur: 22px;
+}
+
+[data-theme="dusk"] {
+  color-scheme: dark;
+  --theme-font: "Manrope", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --theme-font-head: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --g1: #14101C; --g2: #14101C; --g3: #14101C;
+  --bg: #14101C; --bg-image: none;
+  --surface: #1D1729; --surface-2: #282038; --surface-3: #352B4A; --border: #4B3D66;
+  --text: #F5EFFA; --text-2: #CBBFD9; --text-3: #AE9EC2;
+  --hue: #E69AC8; --accent-ink: #180D16;
+  --hue-deals: #B99EFF; --hue-journal: #6CE0AC; --hue-commands: #84C4FF; --hue-settings: #E69AC8;
+  --contour: #271F36; --contour-index: #4C3D66;
+  --ok: #62DE9F; --warn: #F4BE5E; --err: #FF8E8E; --on-stop: #14101C;
+  --scrim: #0A0710B8; --shadow-pop: 0 10px 28px #00000059; --shadow-dialog: 0 24px 64px #00000080;
+  --panel-pct: 5%; --glass-blur: 24px;
+}
+
+[data-theme="oled"] {
+  color-scheme: dark;
+  --theme-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --theme-font-head: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --g1: #050507; --g2: #050507; --g3: #050507;
+  --bg: #050507; --bg-image: none;
+  --surface: #0D0E12; --surface-2: #16181F; --surface-3: #20232D; --border: #303542;
+  --text: #F4F6FA; --text-2: #BFC5D2; --text-3: #9AA2B2;
+  --hue: #58D9E8; --accent-ink: #050E12;
+  --hue-deals: #B69BFF; --hue-journal: #5EE0A4; --hue-commands: #78BEFF; --hue-settings: #FF89BD;
+  --contour: #15171E; --contour-index: #303542;
+  --ok: #55E09D; --warn: #F3BE58; --err: #FF8484; --on-stop: #050507;
+  --scrim: #000000C8; --shadow-pop: 0 10px 28px #00000073; --shadow-dialog: 0 24px 64px #00000099;
+  --panel-pct: 4%; --glass-blur: 20px;
+}
+
+[data-theme="gradient"] {
+  color-scheme: dark;
+  --theme-font: "Manrope", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --theme-font-head: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+  --g1: #0E0F1F; --g2: #0E0F1F; --g3: #0E0F1F;
+  --bg: #0E0F1F; --bg-image: none;
+  --surface: #161830; --surface-2: #202342; --surface-3: #2B2F57; --border: #3E4478;
+  --text: #F0F1FC; --text-2: #BEC3E2; --text-3: #9FA6CC;
+  --hue: #A796FF; --accent-ink: #0C0A1C;
+  --hue-deals: #A796FF; --hue-journal: #62E0AA; --hue-commands: #78C4FF; --hue-settings: #FA8CC2;
+  --contour: #1E213D; --contour-index: #3D4273;
+  --ok: #5FE0A2; --warn: #F4BF5A; --err: #FF8A8A; --on-stop: #0E0F1F;
+  --scrim: #070812B8; --shadow-pop: 0 10px 28px #00000059; --shadow-dialog: 0 24px 64px #00000080;
+  --panel-pct: 5%; --glass-blur: 24px;
+}
+
 /* Фон окна: у градиентных тем цвет лежит на .app */
 .app { background: var(--bg-image), var(--bg); }
 
@@ -564,7 +660,7 @@ html[data-fx] .theme-fx { display: block; }
   --fx-moon-halo: color-mix(in srgb, var(--fx-moon-tint) 11%, transparent);
   --fx-moon-beam: color-mix(in srgb, var(--fx-moon-tint) 6%, transparent);
 }
-:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"]) {
+:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"], [data-theme="frost"]) {
   --fx-star-1: color-mix(in srgb, var(--text) 90%, transparent);
   --fx-star-2: color-mix(in srgb, color-mix(in srgb, var(--warn) 65%, var(--text)) 88%, transparent);
   --fx-star-3: color-mix(in srgb, color-mix(in srgb, var(--hue) 75%, var(--text)) 85%, transparent);
@@ -610,7 +706,7 @@ html[data-fx="waves"] .theme-fx::after {
   background: var(--fx-wave-dark) repeat-x 0 100% / 1200px 100%;
   animation: fxWave 85s linear infinite;
 }
-html[data-fx="waves"]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"]) .theme-fx::before, html[data-fx="waves"]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"]) .theme-fx::after { background-image: var(--fx-wave-light); }
+html[data-fx="waves"]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"], [data-theme="frost"]) .theme-fx::before, html[data-fx="waves"]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"], [data-theme="frost"]) .theme-fx::after { background-image: var(--fx-wave-light); }
 @keyframes fxWave { to { background-position-x: -1200px; } }
 
 /* Лунный свет: мягкое пятно света сверху справа и редкий косой луч; свет медленно дышит. */
@@ -724,13 +820,20 @@ html[data-animations="off"] .theme-fx::after { animation: none !important; }
 
 /* ── Стекло панели чата ─ контур и фон видны сквозь матовую панель ─ */
 [data-theme] { --glass: 80%; --glass-edge: #FFFFFF24; }
-:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"]) { --glass: 86%; --glass-edge: #FFFFFF99; }
+:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"], [data-theme="frost"]) { --glass: 86%; --glass-edge: #FFFFFF99; }
 :is([data-theme="moonlight"]) { --glass: 62%; --glass-edge: #FFFFFF26; }
 html:is([data-theme="moonlight"]):not([data-glass="off"]) {
   --glass-composer: blur(var(--glass-blur)) saturate(150%);
   --glass-panel: blur(var(--glass-blur)) saturate(150%);
   --glass-dialog: blur(var(--glass-blur)) saturate(150%); }
 html:is([data-theme="moonlight"]) .rail { backdrop-filter: var(--glass-panel, none); -webkit-backdrop-filter: var(--glass-panel, none); }
+html:is([data-theme="liquid"], [data-theme="frost"]):not([data-glass="off"]) {
+  --glass-composer: blur(var(--glass-blur)) saturate(165%);
+  --glass-panel: blur(var(--glass-blur)) saturate(165%);
+  --glass-dialog: blur(var(--glass-blur)) saturate(165%);
+}
+:is([data-theme="liquid"]) { --glass: 66%; --glass-edge: #A8DCFF2E; }
+:is([data-theme="frost"]) { --glass: 74%; --glass-edge: #FFFFFFBA; }
 .convo {
   background: color-mix(in srgb, var(--surface) var(--glass), transparent);
   border-color: var(--glass-edge);

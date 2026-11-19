@@ -65,6 +65,13 @@ const WIDGET_TYPES = Object.freeze([
   Object.freeze({ id: 'meetings', title: 'Встречи', defaultW: 6, defaultH: 5 }),
   Object.freeze({ id: 'news', title: 'Новости', defaultW: 4, defaultH: 3 }),
   Object.freeze({ id: 'pet', title: 'Питомец', defaultW: 4, defaultH: 3 }),
+  Object.freeze({ id: 'clock', title: 'Часы и сессия', defaultW: 4, defaultH: 2 }),
+  Object.freeze({ id: 'history', title: 'История команд', defaultW: 4, defaultH: 4 }),
+  Object.freeze({ id: 'controls', title: 'Панель управления', defaultW: 4, defaultH: 3 }),
+  Object.freeze({ id: 'focus', title: 'Таймер фокуса', defaultW: 4, defaultH: 3 }),
+  Object.freeze({ id: 'disk', title: 'Диск', defaultW: 4, defaultH: 2 }),
+  Object.freeze({ id: 'clipboard', title: 'Буфер и вставки', defaultW: 4, defaultH: 3 }),
+  Object.freeze({ id: 'scratchpad', title: 'Быстрая заметка', defaultW: 4, defaultH: 3 }),
 ]);
 
 const WIDGET_BY_ID = new Map(WIDGET_TYPES.map((item) => [item.id, item]));
@@ -123,6 +130,20 @@ const CONFIG_SCHEMA = Object.freeze({
     limit: Object.freeze({ kind: 'int', min: 1, max: 20 }),
   }),
   pet: Object.freeze({}),
+  clock: Object.freeze({}),
+  history: Object.freeze({
+    limit: Object.freeze({ kind: 'int', min: 1, max: 20 }),
+  }),
+  controls: Object.freeze({}),
+  focus: Object.freeze({
+    workMin: Object.freeze({ kind: 'int', min: 5, max: 90 }),
+    breakMin: Object.freeze({ kind: 'int', min: 1, max: 30 }),
+  }),
+  disk: Object.freeze({}),
+  clipboard: Object.freeze({
+    limit: Object.freeze({ kind: 'int', min: 1, max: 15 }),
+  }),
+  scratchpad: Object.freeze({}),
 });
 
 // Девять шаблонов: шесть прежних из видео 3 (00:34–00:50) и три новых — «Ночь»,
@@ -209,6 +230,46 @@ const TEMPLATES = Object.freeze({
       Object.freeze({ type: 'apps', x: 9, y: 1, w: 4, h: 4, config: Object.freeze({ limit: 6 }) }),
       Object.freeze({ type: 'system', x: 1, y: 5, w: 8, h: 3, config: Object.freeze({}) }),
       Object.freeze({ type: 'pet', x: 9, y: 5, w: 4, h: 3, config: Object.freeze({}) }),
+    ]),
+  }),
+  // Главная: сбалансированная сетка 3×3 — погода, курсы ЦБ, таймер фокуса, панель управления, ПК, история, задачи, музыка и быстрая заметка.
+  home: Object.freeze({
+    id: 'home',
+    title: 'Главная',
+    widgets: Object.freeze([
+      Object.freeze({ type: 'weather', x: 1, y: 1, w: 4, h: 3, config: Object.freeze({}) }),
+      Object.freeze({ type: 'currency', x: 5, y: 1, w: 4, h: 3, config: Object.freeze({ codes: Object.freeze(['USD', 'EUR', 'CNY']) }) }),
+      Object.freeze({ type: 'focus', x: 9, y: 1, w: 4, h: 3, config: Object.freeze({ workMin: 25, breakMin: 5 }) }),
+      Object.freeze({ type: 'controls', x: 1, y: 4, w: 4, h: 4, config: Object.freeze({}) }),
+      Object.freeze({ type: 'system', x: 5, y: 4, w: 4, h: 4, config: Object.freeze({}) }),
+      Object.freeze({ type: 'history', x: 9, y: 4, w: 4, h: 4, config: Object.freeze({ limit: 5 }) }),
+      Object.freeze({ type: 'tasks', x: 1, y: 8, w: 4, h: 3, config: Object.freeze({ filter: 'active', limit: 5 }) }),
+      Object.freeze({ type: 'music', x: 5, y: 8, w: 4, h: 3, config: Object.freeze({}) }),
+      Object.freeze({ type: 'scratchpad', x: 9, y: 8, w: 4, h: 3, config: Object.freeze({}) }),
+    ]),
+  }),
+  // Утро: часы, погода, повестка дня, курсы валют и новости.
+  morning: Object.freeze({
+    id: 'morning',
+    title: 'Утро',
+    widgets: Object.freeze([
+      Object.freeze({ type: 'clock', x: 1, y: 1, w: 4, h: 2, config: Object.freeze({}) }),
+      Object.freeze({ type: 'weather', x: 5, y: 1, w: 4, h: 2, config: Object.freeze({}) }),
+      Object.freeze({ type: 'currency', x: 9, y: 1, w: 4, h: 2, config: Object.freeze({ codes: Object.freeze(['USD', 'EUR', 'CNY']) }) }),
+      Object.freeze({ type: 'today', x: 1, y: 3, w: 6, h: 4, config: Object.freeze({ limit: 8 }) }),
+      Object.freeze({ type: 'news', x: 7, y: 3, w: 6, h: 4, config: Object.freeze({ limit: 5 }) }),
+    ]),
+  }),
+  // Время и заметки: часы, таймер фокуса, напоминания, быстрая заметка и память.
+  time: Object.freeze({
+    id: 'time',
+    title: 'Время и заметки',
+    widgets: Object.freeze([
+      Object.freeze({ type: 'clock', x: 1, y: 1, w: 4, h: 2, config: Object.freeze({}) }),
+      Object.freeze({ type: 'focus', x: 5, y: 1, w: 4, h: 3, config: Object.freeze({ workMin: 25, breakMin: 5 }) }),
+      Object.freeze({ type: 'scratchpad', x: 9, y: 1, w: 4, h: 4, config: Object.freeze({}) }),
+      Object.freeze({ type: 'reminders', x: 1, y: 3, w: 4, h: 4, config: Object.freeze({ limit: 8 }) }),
+      Object.freeze({ type: 'notes', x: 5, y: 4, w: 4, h: 3, config: Object.freeze({ limit: 6 }) }),
     ]),
   }),
 });

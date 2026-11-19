@@ -27,6 +27,11 @@
     espresso: 'Эспрессо',
     plum: 'Слива',
     moss: 'Мох',
+    liquid: 'Жидкое стекло',
+    midnight: 'Полночь',
+    dusk: 'Сумерки',
+    oled: 'Глубокая чёрная',
+    gradient: 'Индиго',
     paper: 'Бумага',
     ceramic: 'Керамика',
     sage: 'Шалфей',
@@ -36,7 +41,44 @@
     lavender: 'Лаванда',
     sky: 'Небо',
     'rose-day': 'Пыльная роза',
+    frost: 'Матовое стекло',
     system: 'Как в системе',
+  };
+
+  // Короткая понятная характеристика настроения и палитры каждой темы.
+  const THEME_MOODS = {
+    dark: 'Тёмно-синяя · фирменная',
+    light: 'Светлая · чистая',
+    cobalt: 'Насыщенный синий · контраст',
+    neon: 'Ночная · яркий пурпур',
+    moonlight: 'Лунное стекло · прохладная',
+    obsidian: 'Графит · строгий минимал',
+    terracotta: 'Тёплая глина · мягкий акцент',
+    forest: 'Глубокий хвойный · изумруд',
+    slate: 'Холодный камень · голубой',
+    velvet: 'Винный бархат · розовый',
+    amber: 'Тёплый янтарь · вечерний',
+    nord: 'Северный фьорд · бирюза',
+    'neon-noir': 'Тёмный нуар · лайм',
+    ocean: 'Глубокий океан · лазурь',
+    espresso: 'Тёплый кофе · карамель',
+    plum: 'Глубокая слива · сирень',
+    moss: 'Лесной мох · оливковый',
+    liquid: 'Прозрачное стекло · лёд',
+    midnight: 'Ночное небо · сапфир',
+    dusk: 'Закатные сумерки · роза',
+    oled: 'Чистый чёрный · бирюза',
+    gradient: 'Ночной индиго · мягкий свет',
+    paper: 'Тёплая бумага · книжная',
+    ceramic: 'Матовая керамика · терракота',
+    sage: 'Нежный шалфей · зелень',
+    'graphite-day': 'Дневной графит · строгий',
+    snow: 'Снежная · свежий голубой',
+    linen: 'Тёплый лён · спокойная',
+    lavender: 'Светлая лаванда · фиолет',
+    sky: 'Ясное небо · воздушная',
+    'rose-day': 'Пыльная роза · мягкая',
+    frost: 'Светлое стекло · прохлада',
   };
 
   // Готовые стили оформления в один клик (тема, акцент, шрифты, поверхность и сфера).
@@ -103,11 +145,56 @@
       swatch: ['#F1EEF7', '#FAF9FD', '#5D3AA3'],
       theme: 'lavender',
       accent: 'theme',
-      look: { ui: 'inter', head: 'plex', reply: 'ui', mono: 'jetbrains', round: 'l', blur: 'm', panel: 'm', fx: 'off', winAlpha: '0' },
+      look: { ui: 'inter', head: 'plex', reply: 'ui', mono: 'jetbrains', round: 'l', blur: 'm', panel: 'm', fx: 'off', artBg: 'none', winAlpha: '0' },
       orbId: 'extra:mercury',
       orbColor: 'theme',
     },
+    {
+      id: 'liquid-glass',
+      name: 'Жидкое стекло',
+      desc: 'Жидкое стекло · Сияние · Горизонт',
+      swatch: ['#09111B', '#17263B', '#6FD4FF'],
+      theme: 'liquid',
+      accent: 'theme',
+      look: { ui: 'inter', head: 'manrope', reply: 'ui', mono: 'jetbrains', round: 'l', blur: 'l', panel: 'm', fx: 'off', artBg: 'aurora', winAlpha: '10' },
+      orbId: 'extra:horizon',
+      orbColor: 'theme',
+    },
+    {
+      id: 'frost-day',
+      name: 'Матовый день',
+      desc: 'Матовое стекло · Лёгкий воздух',
+      swatch: ['#EBF1F6', '#F7FAFC', '#125B7A'],
+      theme: 'frost',
+      accent: 'theme',
+      look: { ui: 'inter', head: 'manrope', reply: 'ui', mono: 'jetbrains', round: 'l', blur: 'l', panel: 'xl', fx: 'off', artBg: 'none', winAlpha: '0' },
+      orbId: 'extra:aperture',
+      orbColor: 'theme',
+    },
+    {
+      id: 'night-oled',
+      name: 'Ночной OLED',
+      desc: 'Глубокая чёрная · Строгий контраст',
+      swatch: ['#050507', '#0D0E12', '#58D9E8'],
+      theme: 'oled',
+      accent: 'theme',
+      look: { ui: 'inter', head: 'ui', reply: 'ui', mono: 'jetbrains', round: 'm', blur: 'off', panel: 's', fx: 'off', artBg: 'none', winAlpha: '0' },
+      orbId: 'nox:wire',
+      orbColor: 'theme',
+    },
   ];
+
+  const CUSTOM_STYLES_KEY = 'aether.customStyles';
+  function loadCustomStyles() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CUSTOM_STYLES_KEY) || '[]');
+      if (!Array.isArray(raw)) return [];
+      return raw.filter((item) => item && typeof item === 'object' && typeof item.id === 'string' && typeof item.name === 'string');
+    } catch { return []; }
+  }
+  function saveCustomStyles(list) {
+    try { localStorage.setItem(CUSTOM_STYLES_KEY, JSON.stringify((list || []).slice(0, 24))); } catch { /* ignore */ }
+  }
 
   // Преобразования HSV ↔ RGB ↔ HEX для 2D-пикера «Свой цвет».
   function hsvToRgb(h, s, v) {
@@ -365,7 +452,7 @@
     return svg;
   }
 
-  function createSettingsView({ store, bridge }) {
+  function createSettingsView({ store, bridge, onSendPrompt }) {
     const lib = window.NoxOrbLibrary;
     const boot = window.NoxAetherBoot;
     const T = window.JarvisTheme;
@@ -419,6 +506,7 @@
       ['window', 'Окно и чат', 'panelLeft'],
       ['appearance', 'Оформление', 'palette'],
       ['general', 'Основные и доступ', 'settings'],
+      ['memory', 'Память и планы', 'file'],
       ['voice', 'Голосовой ввод', 'mic'],
       ['speech', 'Озвучка', 'volume'],
     ];
@@ -1013,28 +1101,74 @@
           button.dataset.themeId = id;
           button.dataset.scheme = lightSet.has(id) ? 'light' : 'dark';
           button.setAttribute('aria-pressed', 'false');
-          button.title = `Тема «${THEME_LABELS[id] || id}»`;
+          button.title = `Тема «${THEME_LABELS[id] || id}» — ${THEME_MOODS[id] || ''}`;
           button.setAttribute('aria-label', `Тема ${THEME_LABELS[id] || id}`);
+
+          // Понятное мини-окно реального интерфейса Nox в цветах этой темы:
+          // верхняя строка, левая рейка, сообщение пользователя, ответ Nox и кнопка акцента.
           const sample = document.createElement('span');
           sample.className = 'ae-theme-sample';
           sample.dataset.theme = id;
           sample.setAttribute('aria-hidden', 'true');
+
+          const topbarSample = document.createElement('i');
+          topbarSample.className = 'ae-tm-topbar';
+          const winDots = document.createElement('i');
+          winDots.className = 'ae-tm-win-dots';
+          const tabActive = document.createElement('i');
+          tabActive.className = 'ae-tm-tab-pill';
+          topbarSample.append(winDots, tabActive);
+
           const rail = document.createElement('i');
           rail.className = 'ae-tm-rail';
+          const railDot1 = document.createElement('i');
+          railDot1.className = 'ae-tm-rail-dot is-hi';
+          const railDot2 = document.createElement('i');
+          railDot2.className = 'ae-tm-rail-dot';
+          rail.append(railDot1, railDot2);
+
           const panelSample = document.createElement('i');
           panelSample.className = 'ae-tm-panel';
+          const userBubble = document.createElement('i');
+          userBubble.className = 'ae-tm-user';
           const line = document.createElement('i');
           line.className = 'ae-tm-line';
           const shortLine = document.createElement('i');
           shortLine.className = 'ae-tm-line ae-tm-short';
-          panelSample.append(line, shortLine);
+          const miniInput = document.createElement('i');
+          miniInput.className = 'ae-tm-input';
+          panelSample.append(userBubble, line, shortLine, miniInput);
+
           const dot = document.createElement('i');
           dot.className = 'ae-tm-dot';
-          sample.append(rail, panelSample, dot);
+
+          sample.append(topbarSample, rail, panelSample, dot);
+
+          const meta = document.createElement('span');
+          meta.className = 'ae-theme-card-meta';
+          const headRow = document.createElement('span');
+          headRow.className = 'ae-theme-card-row';
           const title = document.createElement('span');
           title.className = 'ae-theme-card-name';
           title.textContent = THEME_LABELS[id] || id;
-          button.append(sample, title);
+
+          const swatches = document.createElement('span');
+          swatches.className = 'ae-theme-swatches';
+          swatches.dataset.theme = id;
+          swatches.setAttribute('aria-hidden', 'true');
+          for (const cls of ['is-bg', 'is-surf', 'is-hue']) {
+            const sw = document.createElement('i');
+            sw.className = `ae-theme-sw ${cls}`;
+            swatches.append(sw);
+          }
+          headRow.append(title, swatches);
+
+          const mood = document.createElement('span');
+          mood.className = 'ae-theme-card-mood';
+          mood.textContent = THEME_MOODS[id] || (lightSet.has(id) ? 'Светлая палитра' : 'Тёмная палитра');
+          meta.append(headRow, mood);
+
+          button.append(sample, meta);
           button.addEventListener('click', () => applyTheme(id));
           gallery.append(button);
         }
@@ -1197,6 +1331,42 @@
         }
         fxBlock.append(fxLbl, fxChips);
 
+        // Живые арт-фоны (офлайн, на CSS)
+        const artBlock = document.createElement('div');
+        artBlock.className = 'ae-field ae-mt-sm';
+        const artLbl = document.createElement('span');
+        artLbl.className = 'ae-group-label';
+        artLbl.textContent = 'Живые арт-фоны';
+        const artGrid = document.createElement('div');
+        artGrid.className = 'ae-art-gallery';
+        artGrid.setAttribute('role', 'group');
+        artGrid.setAttribute('aria-label', 'Живые арт-фоны');
+        const curArt = look.artBg || 'none';
+        for (const [ak, [albl]] of Object.entries(T.ART_BGS || {})) {
+          const ab = document.createElement('button');
+          ab.type = 'button';
+          ab.className = ak === curArt ? 'ae-art-card is-active' : 'ae-art-card';
+          ab.dataset.artChoice = ak;
+          ab.setAttribute('aria-pressed', String(ak === curArt));
+          const thumb = document.createElement('span');
+          thumb.className = `ae-art-thumb ae-art-thumb-${ak}`;
+          thumb.setAttribute('aria-hidden', 'true');
+          const cap = document.createElement('span');
+          cap.className = 'ae-art-name';
+          cap.textContent = albl;
+          ab.append(thumb, cap);
+          ab.addEventListener('click', () => {
+            T.setLook({ artBg: ak });
+            for (const sib of artGrid.children) {
+              const active = sib.dataset.artChoice === ak;
+              sib.classList.toggle('is-active', active);
+              sib.setAttribute('aria-pressed', String(active));
+            }
+          });
+          artGrid.append(ab);
+        }
+        artBlock.append(artLbl, artGrid);
+
         // Вспомогательные сегментированные пилюли и ползунки в стиле Luxify
         function makeSegmentField(caption, key, options, currentVal, shortMap = null) {
           const box = document.createElement('div');
@@ -1273,7 +1443,7 @@
             makeSegmentField('Размытие картинки', 'bgBlur', T.BG_BLURS, look.bgBlur)
           );
         }
-        colorPanel.append(accent, fxBlock, lookGrid);
+        colorPanel.append(accent, artBlock, fxBlock, lookGrid);
 
         // Своя картинка через NoxBackdrop
         if (window.NoxBackdrop) {
@@ -1327,6 +1497,176 @@
         }
 
         wrap.append(colorPanel);
+
+        // Мои сохранённые стили + экспорт и импорт в файл .json
+        const customPanel = makePanel('Мои стили и обмен', 'Сохраните текущее оформление как свой пресет или перенесите его через файл.');
+        const saveForm = document.createElement('form');
+        saveForm.className = 'ae-custom-style-form';
+        const nameInp = document.createElement('input');
+        nameInp.type = 'text';
+        nameInp.className = 'ae-input';
+        nameInp.maxLength = 40;
+        nameInp.placeholder = 'Название стиля, например «Ночной рабочий»';
+        nameInp.setAttribute('aria-label', 'Название нового стиля');
+        const saveStyleBtn = document.createElement('button');
+        saveStyleBtn.type = 'submit';
+        saveStyleBtn.className = 'ae-btn ae-btn-primary ae-btn-sm';
+        saveStyleBtn.textContent = 'Сохранить текущий';
+        const exportBtn = document.createElement('button');
+        exportBtn.type = 'button';
+        exportBtn.className = 'ae-btn ae-btn-secondary ae-btn-sm';
+        exportBtn.textContent = 'Экспорт (.json)';
+        const importInp = document.createElement('input');
+        importInp.type = 'file';
+        importInp.accept = '.json,application/json';
+        importInp.hidden = true;
+        const importBtn = document.createElement('button');
+        importBtn.type = 'button';
+        importBtn.className = 'ae-btn ae-btn-secondary ae-btn-sm';
+        importBtn.textContent = 'Импорт (.json)';
+
+        function captureCurrentStyle(styleName) {
+          const snap = lib ? lib.getSnapshot() : null;
+          let themeId = document.documentElement.dataset.theme || 'dark';
+          try {
+            const sv = JSON.parse(localStorage.getItem('jarvis.theme'));
+            if (typeof sv === 'string' && T.ALL_IDS.includes(sv)) themeId = sv;
+          } catch { /* ignore */ }
+          const cs = getComputedStyle(document.documentElement);
+          return {
+            format: 'nox-style-v1',
+            id: `cs_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+            name: String(styleName || '').trim().slice(0, 40) || `Стиль ${new Date().toLocaleDateString('ru-RU')}`,
+            theme: themeId,
+            accent: typeof T.getAccent === 'function' ? T.getAccent() : 'theme',
+            look: typeof T.getLook === 'function' ? T.getLook() : {},
+            orbId: snap?.activeId || null,
+            orbColor: snap?.colorMode || 'theme',
+            swatch: [
+              cs.getPropertyValue('--bg').trim() || '#0B1429',
+              cs.getPropertyValue('--surface').trim() || '#14203B',
+              cs.getPropertyValue('--hue').trim() || '#6FD4FF',
+            ],
+          };
+        }
+
+        function applyStylePayload(payload, label) {
+          const themeId = typeof payload.theme === 'string' && T.ALL_IDS.includes(payload.theme) ? payload.theme : 'dark';
+          try {
+            if (boot) localStorage.setItem(boot.THEME_CHOSEN_KEY, '1');
+            localStorage.setItem('jarvis.theme', JSON.stringify(themeId));
+          } catch { /* ignore */ }
+          T.apply(themeId);
+          T.setAccent(typeof payload.accent === 'string' ? payload.accent : 'theme');
+          if (payload.look && typeof payload.look === 'object') T.setLook(T.sanitizeLook(payload.look));
+          if (lib) {
+            if (typeof payload.orbId === 'string') lib.setActive(payload.orbId);
+            if (typeof payload.orbColor === 'string' && typeof lib.setColorMode === 'function') lib.setColorMode(payload.orbColor);
+          }
+          document.dispatchEvent(new Event('jarvis:themechange'));
+          store.toast(label || 'Стиль применён', 'ok');
+          renderBody();
+        }
+
+        saveForm.addEventListener('submit', (ev) => {
+          ev.preventDefault();
+          const entry = captureCurrentStyle(nameInp.value);
+          const list = loadCustomStyles();
+          list.unshift(entry);
+          saveCustomStyles(list);
+          store.toast(`Стиль «${entry.name}» сохранён`, 'ok');
+          renderBody();
+        });
+
+        exportBtn.addEventListener('click', () => {
+          const payload = captureCurrentStyle(nameInp.value || THEME_LABELS[themeSelect.value] || 'Мой стиль Nox');
+          const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `nox-style-${payload.theme}.json`;
+          document.body.append(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          store.toast('Файл стиля сохранён', 'ok');
+        });
+
+        importBtn.addEventListener('click', () => importInp.click());
+        importInp.addEventListener('change', async () => {
+          const f = importInp.files && importInp.files[0];
+          importInp.value = '';
+          if (!f) return;
+          try {
+            const text = await f.text();
+            const parsed = JSON.parse(text);
+            if (!parsed || typeof parsed !== 'object') throw new Error('Неверный формат файла стиля');
+            const entry = {
+              format: 'nox-style-v1',
+              id: `cs_${Date.now().toString(36)}`,
+              name: String(parsed.name || f.name.replace(/\.json$/i, '')).trim().slice(0, 40) || 'Импортированный стиль',
+              theme: typeof parsed.theme === 'string' && T.ALL_IDS.includes(parsed.theme) ? parsed.theme : 'dark',
+              accent: typeof parsed.accent === 'string' ? parsed.accent : 'theme',
+              look: T.sanitizeLook(parsed.look || {}),
+              orbId: typeof parsed.orbId === 'string' ? parsed.orbId : null,
+              orbColor: typeof parsed.orbColor === 'string' ? parsed.orbColor : 'theme',
+              swatch: Array.isArray(parsed.swatch) && parsed.swatch.length === 3 ? parsed.swatch.map((s) => T.normHex(s) || '#6FD4FF') : ['#111214', '#1E2330', '#6FD4FF'],
+            };
+            const list = loadCustomStyles();
+            list.unshift(entry);
+            saveCustomStyles(list);
+            applyStylePayload(entry, `Импортирован стиль «${entry.name}»`);
+          } catch (err) {
+            store.toast(err.message || 'Не удалось прочитать файл стиля', 'error');
+          }
+        });
+
+        saveForm.append(nameInp, saveStyleBtn, exportBtn, importBtn, importInp);
+        customPanel.append(saveForm);
+
+        const savedStyles = loadCustomStyles();
+        if (savedStyles.length) {
+          const listWrap = document.createElement('div');
+          listWrap.className = 'ae-custom-styles-list';
+          for (const stItem of savedStyles) {
+            const card = document.createElement('div');
+            card.className = 'ae-custom-style-row';
+            const applyArea = document.createElement('button');
+            applyArea.type = 'button';
+            applyArea.className = 'ae-custom-style-apply';
+            const sw = document.createElement('span');
+            sw.className = 'ae-style-preset-swatches';
+            sw.setAttribute('aria-hidden', 'true');
+            for (const col of (Array.isArray(stItem.swatch) ? stItem.swatch : ['#111214', '#1A1C20', '#6FD4FF'])) {
+              const dot = document.createElement('i');
+              dot.style.background = col;
+              sw.append(dot);
+            }
+            const info = document.createElement('span');
+            info.className = 'ae-custom-style-info';
+            const nm = document.createElement('strong');
+            nm.textContent = stItem.name;
+            const sub = document.createElement('span');
+            sub.className = 'ae-item-meta';
+            sub.textContent = THEME_LABELS[stItem.theme] || stItem.theme;
+            info.append(nm, sub);
+            applyArea.append(sw, info);
+            applyArea.addEventListener('click', () => applyStylePayload(stItem, `Применён стиль «${stItem.name}»`));
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'ae-btn ae-btn-ghost ae-btn-xs';
+            delBtn.textContent = 'Удалить';
+            delBtn.addEventListener('click', () => {
+              saveCustomStyles(loadCustomStyles().filter((x) => x.id !== stItem.id));
+              renderBody();
+            });
+            card.append(applyArea, delBtn);
+            listWrap.append(card);
+          }
+          customPanel.append(listWrap);
+        }
+        wrap.append(customPanel);
       }
 
       function makeLookSelect(key, options, value) {
@@ -1562,6 +1902,423 @@
         wrap.append(p);
       }
 
+      if (matchesSearch('Обращение сэр мисс имя характер стиль общения дворецкий дружелюбный краткий личность персона')) {
+        const p = makePanel('Обращение и характер Nox', 'Как помощник обращается к вам и в какой манере строит ответы.');
+        const grid = document.createElement('div');
+        grid.className = 'ae-workshop-grid';
+
+        const addrLbl = document.createElement('label');
+        addrLbl.className = 'ae-field';
+        const addrSel = document.createElement('select');
+        addrSel.className = 'ae-select';
+        for (const [k, t] of [
+          ['none', 'Не указывать'],
+          ['sir', 'Сэр'],
+          ['miss', 'Мисс'],
+          ['custom', 'По имени…'],
+        ]) {
+          const o = new Option(t, k);
+          if ((s.addressAs || 'none') === k) o.selected = true;
+          addrSel.add(o);
+        }
+        addrSel.addEventListener('change', () => store.setSetting('addressAs', addrSel.value));
+        addrLbl.append('Как к вам обращаться', addrSel);
+
+        const persLbl = document.createElement('label');
+        persLbl.className = 'ae-field';
+        const persSel = document.createElement('select');
+        persSel.className = 'ae-select';
+        for (const [k, t] of [
+          ['default', 'Спокойный (по умолчанию)'],
+          ['butler', 'Собранный дворецкий'],
+          ['friendly', 'Живой и дружелюбный'],
+          ['concise', 'Максимально коротко'],
+        ]) {
+          const o = new Option(t, k);
+          if ((s.assistantPersona || 'default') === k) o.selected = true;
+          persSel.add(o);
+        }
+        persSel.addEventListener('change', () => store.setSetting('assistantPersona', persSel.value));
+        persLbl.append('Характер ответов', persSel);
+        grid.append(addrLbl, persLbl);
+        p.append(grid);
+
+        if ((s.addressAs || 'none') === 'custom') {
+          const nmField = document.createElement('label');
+          nmField.className = 'ae-field ae-mt-sm';
+          const nmInp = document.createElement('input');
+          nmInp.type = 'text';
+          nmInp.className = 'ae-input';
+          nmInp.maxLength = 40;
+          nmInp.placeholder = 'Ваше имя';
+          nmInp.value = s.addressName || '';
+          nmInp.addEventListener('change', () => store.setSetting('addressName', nmInp.value.trim()));
+          nmField.append('Имя для обращения', nmInp);
+          p.append(nmField);
+        }
+        wrap.append(p);
+      }
+
+      if (matchesSearch('Город погода музыка сервис горячая клавиша быстрый чат не спать экран перерыв отдых')) {
+        const p = makePanel('Город, музыка и удобство');
+        const grid = document.createElement('div');
+        grid.className = 'ae-workshop-grid';
+
+        const cityLbl = document.createElement('label');
+        cityLbl.className = 'ae-field';
+        const cityRow = document.createElement('div');
+        cityRow.className = 'ae-w-inline-row';
+        const cityInp = document.createElement('input');
+        cityInp.type = 'text';
+        cityInp.className = 'ae-input';
+        cityInp.maxLength = 60;
+        cityInp.placeholder = 'Например, Москва';
+        cityInp.value = s.city || '';
+        const citySave = document.createElement('button');
+        citySave.type = 'button';
+        citySave.className = 'ae-btn ae-btn-secondary ae-btn-sm';
+        citySave.textContent = 'Сохранить';
+        citySave.addEventListener('click', async () => {
+          const v = cityInp.value.trim();
+          if (bridge.has('widgetsSetCity')) await bridge.call('widgetsSetCity', v).catch(() => {});
+          else await store.setSetting('city', v);
+          await store.refreshSettings();
+          store.toast(v ? `Город обновлён: ${v}` : 'Город очищен', 'ok');
+        });
+        cityRow.append(cityInp, citySave);
+        cityLbl.append('Город для виджета погоды', cityRow);
+
+        const musLbl = document.createElement('label');
+        musLbl.className = 'ae-field';
+        const musSel = document.createElement('select');
+        musSel.className = 'ae-select';
+        for (const [k, t] of [
+          ['auto', 'Авто (последний использованный)'],
+          ['yandex', 'Яндекс Музыка'],
+          ['youtube', 'YouTube Music'],
+          ['spotify', 'Spotify'],
+          ['vk', 'VK Музыка'],
+        ]) {
+          const o = new Option(t, k);
+          if ((s.musicService || 'auto') === k) o.selected = true;
+          musSel.add(o);
+        }
+        musSel.addEventListener('change', async () => {
+          if (bridge.has('setMusicService')) await bridge.call('setMusicService', musSel.value).catch(() => {});
+          else await store.setSetting('musicService', musSel.value);
+          await store.refreshSettings();
+          store.toast('Музыкальный сервис обновлён', 'ok');
+        });
+        musLbl.append('Музыкальный сервис', musSel);
+
+        const wakeLbl = document.createElement('label');
+        wakeLbl.className = 'ae-field';
+        const wakeSel = document.createElement('select');
+        wakeSel.className = 'ae-select';
+        for (const [k, t] of [
+          ['off', 'Выключен'],
+          ['while-working', 'Только во время задач Nox'],
+          ['always', 'Всегда не давать засыпать'],
+        ]) {
+          const o = new Option(t, k);
+          if ((s.keepAwake || 'off') === k) o.selected = true;
+          wakeSel.add(o);
+        }
+        wakeSel.addEventListener('change', () => store.setSetting('keepAwake', wakeSel.value));
+        wakeLbl.append('Режим «Не спать»', wakeSel);
+
+        const restLbl = document.createElement('label');
+        restLbl.className = 'ae-field';
+        const restSel = document.createElement('select');
+        restSel.className = 'ae-select';
+        for (const [m, t] of [[20, '20 минут (20-20-20)'], [45, '45 минут'], [60, '60 минут'], [90, '90 минут']]) {
+          const o = new Option(t, String(m));
+          if ((Number(s.restInterval) || 60) === m) o.selected = true;
+          restSel.add(o);
+        }
+        restSel.addEventListener('change', () => store.setSetting('restInterval', Number(restSel.value)));
+        restLbl.append('Интервал перерывов', restSel);
+
+        grid.append(cityLbl, musLbl, wakeLbl, restLbl);
+        p.append(grid);
+        p.append(makeToggleRow('Напоминать о перерывах', 'Спокойные напоминания для глаз и отдыха.', s.restEnabled === true, (v) => store.setSetting('restEnabled', v)));
+
+        const hkBox = document.createElement('div');
+        hkBox.className = 'ae-field ae-mt-sm';
+        const hkTitle = document.createElement('span');
+        hkTitle.className = 'ae-group-label';
+        hkTitle.textContent = `Горячая клавиша быстрого чата: ${quickHotkeyText || 'Ctrl+Alt+Space'}`;
+        const hkRow = document.createElement('div');
+        hkRow.className = 'ae-chips-row';
+        for (const combo of ['CommandOrControl+Alt+Space', 'Alt+Space', 'CommandOrControl+Shift+Space']) {
+          const label = combo.replace('CommandOrControl', 'Ctrl');
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'ae-subtab';
+          b.textContent = label;
+          b.addEventListener('click', async () => {
+            if (!bridge.has('setQuickHotkey')) return;
+            const r = await bridge.call('setQuickHotkey', combo).catch(() => null);
+            await loadQuickHotkey();
+            store.toast(r?.ok === false ? (r.error || 'Комбинация занята') : `Клавиша: ${label}`, r?.ok === false ? 'error' : 'ok');
+            renderBody();
+          });
+          hkRow.append(b);
+        }
+        hkBox.append(hkTitle, hkRow);
+        p.append(hkBox);
+        wrap.append(p);
+      }
+
+      return wrap;
+    }
+
+    let memItems = [];
+    let remItems = [];
+    let calInfo = null;
+    let memFilter = '';
+    let memClearArmed = false;
+
+    async function loadMemoryData() {
+      const ws = store.state.currentWorkspaceId || 'default';
+      const [m, r, c] = await Promise.all([
+        bridge.has('memoryList') ? bridge.call('memoryList', { workspaceId: ws }).catch(() => []) : [],
+        bridge.has('remindersList') ? bridge.call('remindersList').catch(() => []) : [],
+        bridge.has('calendarState') ? bridge.call('calendarState').catch(() => null) : null,
+      ]);
+      memItems = Array.isArray(m) ? m : (Array.isArray(m?.items) ? m.items : []);
+      remItems = Array.isArray(r) ? r : (Array.isArray(r?.items) ? r.items : []);
+      calInfo = c;
+    }
+
+    function renderMemoryAndPlans() {
+      const wrap = document.createElement('div');
+      wrap.className = 'ae-stack';
+
+      if (matchesSearch('Память сводка записи факты напоминания расписание календарь ics')) {
+        // 1. Память Nox — живая «Сводка памяти» (как у ChatGPT) + аккуратный список записей под капотом
+        const memPanel = makePanel('Память Nox', 'Nox собирает живую персональную сводку из фактов, которые вы ему рассказали — без шаблонов.');
+
+        const memHero = document.createElement('div');
+        memHero.className = 'ae-mem-entry-card';
+        const memHeroInfo = document.createElement('div');
+        memHeroInfo.className = 'ae-mem-entry-info';
+        const memHeroTitle = document.createElement('strong');
+        memHeroTitle.textContent = memItems.length
+          ? `В памяти сохранено записей: ${memItems.length}`
+          : 'Память пока пуста';
+        const memHeroSub = document.createElement('p');
+        memHeroSub.className = 'ae-item-meta';
+        memHeroSub.textContent = memItems.length
+          ? memItems.slice(0, 2).map((x) => String(x.text || '').trim()).filter(Boolean).join(' · ').slice(0, 140)
+          : 'Откройте «Сводку памяти» и расскажите Nox, как к вам обращаться и что важно помнить.';
+        memHeroInfo.append(memHeroTitle, memHeroSub);
+
+        const openSummaryBtn = document.createElement('button');
+        openSummaryBtn.type = 'button';
+        openSummaryBtn.id = 'aeOpenMemorySummaryBtn';
+        openSummaryBtn.className = 'ae-btn ae-btn-primary ae-btn-sm';
+        openSummaryBtn.append(icon('sparkles'), document.createTextNode('Сводка памяти'));
+        openSummaryBtn.addEventListener('click', () => {
+          if (window.NoxAetherMemorySummary) {
+            window.NoxAetherMemorySummary.openMemorySummaryModal({
+              store,
+              bridge,
+              onSendToChat: (promptText) => {
+                if (typeof onSendPrompt === 'function') onSendPrompt(promptText);
+                else { store.setRoute('chat'); store.sendChatMessage(promptText, []); }
+              },
+              onChanged: async () => {
+                await loadMemoryData();
+                renderBody();
+              },
+            });
+          }
+        });
+        memHero.append(memHeroInfo, openSummaryBtn);
+
+        // Сворачиваемое ручное управление сырыми записями (на полную ширину, ничего не обрезается)
+        const rawDetails = document.createElement('details');
+        rawDetails.className = 'ae-mem-raw-disclosure';
+        const rawSum = document.createElement('summary');
+        rawSum.className = 'ae-mem-raw-summary';
+        rawSum.textContent = `Управлять отдельными записями (${memItems.length})`;
+
+        const memTools = document.createElement('div');
+        memTools.className = 'ae-ext-toolbar ae-mt-sm';
+        const filterInp = document.createElement('input');
+        filterInp.type = 'search';
+        filterInp.className = 'ae-input';
+        filterInp.placeholder = 'Поиск по памяти…';
+        filterInp.value = memFilter;
+        filterInp.addEventListener('input', () => {
+          memFilter = filterInp.value;
+          renderMemList();
+        });
+        const clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.className = memClearArmed ? 'ae-btn ae-btn-danger ae-btn-sm' : 'ae-btn ae-btn-ghost ae-btn-sm';
+        clearBtn.textContent = memClearArmed ? 'Точно очистить всё?' : 'Очистить память';
+        clearBtn.disabled = !memItems.length;
+        clearBtn.addEventListener('click', async () => {
+          if (!memClearArmed) {
+            memClearArmed = true;
+            renderBody();
+            return;
+          }
+          memClearArmed = false;
+          if (bridge.has('memoryClear')) await bridge.call('memoryClear', true).catch(() => {});
+          store.toast('Память очищена');
+          await loadMemoryData();
+          renderBody();
+        });
+        memTools.append(filterInp, clearBtn);
+
+        const memListHost = document.createElement('div');
+        memListHost.className = 'ae-ext-list ae-mem-full-list';
+        function renderMemList() {
+          memListHost.replaceChildren();
+          const q = memFilter.trim().toLowerCase();
+          const rows = q ? memItems.filter((it) => `${it.text || ''} ${it.kind || ''}`.toLowerCase().includes(q)) : memItems;
+          if (!rows.length) {
+            const p = document.createElement('p');
+            p.className = 'ae-muted';
+            p.textContent = q ? 'Ничего не найдено.' : 'Записей памяти пока нет.';
+            memListHost.append(p);
+            return;
+          }
+          for (const it of rows.slice(0, 40)) {
+            const row = document.createElement('div');
+            row.className = 'ae-mem-raw-item';
+            const ta = document.createElement('textarea');
+            ta.className = 'ae-mem-raw-textarea';
+            ta.rows = Math.max(1, Math.min(4, Math.ceil((it.text || '').length / 64)));
+            ta.value = it.text || '';
+            ta.setAttribute('aria-label', 'Текст записи памяти');
+            ta.addEventListener('change', async () => {
+              if (!bridge.has('memoryUpdate')) return;
+              const val = ta.value.trim();
+              if (!val) return;
+              await bridge.call('memoryUpdate', it.id, { text: val }).catch(() => {});
+              it.text = val;
+              store.toast('Запись обновлена', 'ok');
+            });
+            const rm = document.createElement('button');
+            rm.type = 'button';
+            rm.className = 'ae-btn ae-btn-ghost ae-btn-xs';
+            rm.setAttribute('aria-label', 'Удалить запись памяти');
+            rm.append(icon('trash'));
+            rm.addEventListener('click', async () => {
+              if (bridge.has('memoryRemove')) await bridge.call('memoryRemove', it.id).catch(() => {});
+              await loadMemoryData();
+              renderBody();
+            });
+            row.append(ta, rm);
+            memListHost.append(row);
+          }
+        }
+        renderMemList();
+        rawDetails.append(rawSum, memTools, memListHost);
+        memPanel.append(memHero, rawDetails);
+        wrap.append(memPanel);
+
+        // 2. Напоминания
+        const remPanel = makePanel('Напоминания', 'Активные напоминания, которые сработают в указанное время.');
+        const activeRems = remItems.filter((r) => r && !r.done);
+        if (!activeRems.length) {
+          const p = document.createElement('p');
+          p.className = 'ae-muted';
+          p.textContent = 'Активных напоминаний нет. Создайте их голосом или в чате: «напомни через 20 минут…».';
+          remPanel.append(p);
+        } else {
+          const rList = document.createElement('div');
+          rList.className = 'ae-ext-list';
+          for (const r of activeRems.slice(0, 25)) {
+            const row = document.createElement('div');
+            row.className = 'ae-ext-item';
+            const main = document.createElement('div');
+            main.className = 'ae-ext-item-text';
+            const strong = document.createElement('strong');
+            strong.textContent = r.text || '';
+            const when = document.createElement('span');
+            when.className = 'ae-item-meta';
+            const dt = r.dueAt ? new Date(r.dueAt) : null;
+            when.textContent = dt && !Number.isNaN(dt.getTime()) ? ` · ${dt.toLocaleString('ru-RU')}` : '';
+            main.append(strong, when);
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'ae-btn ae-btn-ghost ae-btn-xs';
+            cancelBtn.textContent = 'Отменить';
+            cancelBtn.addEventListener('click', async () => {
+              if (bridge.has('remindersCancel')) await bridge.call('remindersCancel', r.id).catch(() => {});
+              await loadMemoryData();
+              renderBody();
+            });
+            row.append(main, cancelBtn);
+            rList.append(row);
+          }
+          remPanel.append(rList);
+        }
+        wrap.append(remPanel);
+
+        // 3. Календарь
+        const calPanel = makePanel('Календарь (.ics)', 'Подключите локальный файл .ics или ссылку календаря — встречи появятся в виджетах «Главная» и в утренней сводке.');
+        const calStatus = document.createElement('p');
+        calStatus.className = 'ae-item-meta';
+        calStatus.textContent = calInfo?.connected
+          ? `Подключено: ${calInfo.sourceLabel || calInfo.source || 'календарь'}`
+          : 'Календарь пока не подключён.';
+        const urlRow = document.createElement('div');
+        urlRow.className = 'ae-w-inline-row';
+        const urlInp = document.createElement('input');
+        urlInp.type = 'url';
+        urlInp.className = 'ae-input';
+        urlInp.placeholder = 'https://…/calendar.ics';
+        urlInp.value = calInfo?.url || '';
+        const urlSave = document.createElement('button');
+        urlSave.type = 'button';
+        urlSave.className = 'ae-btn ae-btn-secondary ae-btn-sm';
+        urlSave.textContent = 'Подключить URL';
+        urlSave.addEventListener('click', async () => {
+          const u = urlInp.value.trim();
+          if (!u || !bridge.has('calendarSetSource')) return;
+          const res = await bridge.call('calendarSetSource', { type: 'url', url: u }).catch(() => null);
+          store.toast(res?.ok === false ? (res.error || 'Не удалось подключить') : 'Календарь подключён', res?.ok === false ? 'error' : 'ok');
+          await loadMemoryData();
+          renderBody();
+        });
+        urlRow.append(urlInp, urlSave);
+
+        const calBtns = document.createElement('div');
+        calBtns.className = 'ae-head-actions ae-mt-sm';
+        const pickIcs = document.createElement('button');
+        pickIcs.type = 'button';
+        pickIcs.className = 'ae-btn ae-btn-secondary ae-btn-sm';
+        pickIcs.textContent = 'Выбрать файл .ics…';
+        pickIcs.addEventListener('click', async () => {
+          if (!bridge.has('calendarPickFile')) return;
+          const res = await bridge.call('calendarPickFile').catch(() => null);
+          if (res?.ok) {
+            store.toast('Файл календаря подключён', 'ok');
+            await loadMemoryData();
+            renderBody();
+          }
+        });
+        const discIcs = document.createElement('button');
+        discIcs.type = 'button';
+        discIcs.className = 'ae-btn ae-btn-ghost ae-btn-sm';
+        discIcs.textContent = 'Отключить';
+        discIcs.disabled = !calInfo?.connected;
+        discIcs.addEventListener('click', async () => {
+          if (!bridge.has('calendarSetSource')) return;
+          await bridge.call('calendarSetSource', { type: 'none' }).catch(() => {});
+          await loadMemoryData();
+          renderBody();
+        });
+        calBtns.append(pickIcs, discIcs);
+        calPanel.append(calStatus, urlRow, calBtns);
+        wrap.append(calPanel);
+      }
       return wrap;
     }
 
@@ -1765,7 +2522,7 @@
         heading.className = 'ae-section-heading';
         heading.textContent = 'Результаты поиска';
         body.append(heading);
-        const matches = [renderWorkshop(section), renderGeneral(), renderVoiceInput(), renderVoiceOutput()].filter((group) => group.childElementCount > 0);
+        const matches = [renderWorkshop(section), renderGeneral(), renderMemoryAndPlans(), renderVoiceInput(), renderVoiceOutput()].filter((group) => group.childElementCount > 0);
         if (matches.length) body.append(...matches);
         else {
           const empty = document.createElement('p');
@@ -1776,6 +2533,7 @@
         }
       } else if (['workshop', 'window', 'appearance'].includes(section)) body.append(renderWorkshop(section));
       else if (section === 'general') body.append(renderGeneral());
+      else if (section === 'memory') body.append(renderMemoryAndPlans());
       else if (section === 'voice') body.append(renderVoiceInput());
       else if (section === 'speech') body.append(renderVoiceOutput());
     }
@@ -1820,6 +2578,14 @@
         Array.isArray(s.wakeWords) ? s.wakeWords.join('|') : String(s.wakeWords || ''),
         s.fieldDictation ? '1' : '0',
         s.replyStyle || '',
+        s.addressAs || '',
+        s.addressName || '',
+        s.assistantPersona || '',
+        s.city || '',
+        s.musicService || '',
+        s.keepAwake || '',
+        s.restEnabled ? '1' : '0',
+        s.restInterval ?? '',
         s.voiceVolume ?? '',
         s.desktopOverlay ? '1' : '0',
         st.dictation ? st.dictation.mode : '',
@@ -1836,9 +2602,15 @@
         return;
       }
       if (wasHidden && !quickHotkeyText) loadQuickHotkey().then(() => { if (!root.hidden) render(store.state); });
+      if ((wasHidden || section === 'memory') && !memItems.length && !calInfo) {
+        loadMemoryData().then(() => { if (!root.hidden && section === 'memory') renderBody(); });
+      }
       const sig = buildRenderSig(st);
       if (wasHidden || sig !== lastSig) {
         lastSig = sig;
+        if (section === 'memory') {
+          loadMemoryData().then(() => { if (!root.hidden && section === 'memory') renderBody(); });
+        }
         renderBody();
       }
     }

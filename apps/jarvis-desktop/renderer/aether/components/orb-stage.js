@@ -44,9 +44,7 @@
 
     const canvasWrap = document.createElement('div');
     canvasWrap.className = 'ae-orb-canvas-wrap';
-    canvasWrap.setAttribute('role', 'button');
-    canvasWrap.tabIndex = 0;
-    canvasWrap.setAttribute('aria-label', 'Сфера Nox: нажмите для взаимодействия');
+    canvasWrap.setAttribute('aria-label', 'Сфера Nox');
 
     const canvas = document.createElement('canvas');
     canvas.className = 'ae-orb-canvas';
@@ -73,7 +71,7 @@
 
     const hintEl = document.createElement('div');
     hintEl.className = 'ae-orb-hint';
-    hintEl.textContent = 'Нажмите для отклика';
+    hintEl.textContent = 'Ctrl + Alt — говорить с Nox';
 
     const voiceMeter = document.createElement('div');
     voiceMeter.className = 'ae-orb-voice-meter';
@@ -122,42 +120,20 @@
       statusBadge.dataset.state = eff;
       statusText.textContent = formatElapsedLabel(eff);
 
-      if (st.trackerBusy) {
-        hintEl.textContent = 'Нажмите на сферу, чтобы остановить';
-        canvasWrap.setAttribute('aria-label', 'Остановить выполнение запроса');
+      if (st.approvals?.queue?.length) {
+        hintEl.textContent = 'Ждёт вашего решения';
+      } else if (st.trackerBusy) {
+        hintEl.textContent = 'Esc — остановить';
       } else if (st.dictation && st.dictation.recording) {
-        hintEl.textContent = 'Слушаю · нажмите, чтобы завершить';
-        canvasWrap.setAttribute('aria-label', 'Выключить голосовой ввод');
-      } else if (st.settings && st.settings.dictation) {
-        hintEl.textContent = 'Нажмите на сферу, чтобы говорить';
-        canvasWrap.setAttribute('aria-label', 'Включить голосовой ввод');
-      } else if (st.route === 'personal') {
-        hintEl.textContent = 'Микрофон выключен в настройках';
-        canvasWrap.setAttribute('aria-label', hintEl.textContent);
+        hintEl.textContent = 'Слушает · Ctrl + Alt — стоп';
+      } else if (st.settings && st.settings.dictation === false) {
+        hintEl.textContent = 'Микрофон выкл · Ctrl + Alt';
       } else {
-        hintEl.textContent = 'Нажмите для отклика';
-        canvasWrap.setAttribute('aria-label', 'Сфера Nox: нажмите для отклика');
+        hintEl.textContent = 'Ctrl + Alt — говорить с Nox';
       }
+      canvasWrap.setAttribute('aria-label', `Сфера Nox — ${hintEl.textContent}`);
       canvasWrap.title = hintEl.textContent;
     }
-
-    async function handleOrbActivate() {
-      const st = store.state;
-      if (mounted && typeof mounted.pulse === 'function') mounted.pulse(0.85);
-      if (st.trackerBusy) {
-        await store.stopRun();
-        return;
-      }
-      if (st.route === 'personal' || st.settings?.dictation) await store.toggleDictation();
-    }
-
-    canvasWrap.addEventListener('click', handleOrbActivate);
-    canvasWrap.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        handleOrbActivate();
-      }
-    });
 
     function mountCurrentOrb() {
       if (!lib) return;

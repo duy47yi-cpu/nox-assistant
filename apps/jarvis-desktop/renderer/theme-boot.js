@@ -5,12 +5,13 @@
   'use strict';
 
   const IDS = ['dark', 'light', 'cobalt', 'neon', 'moonlight', 'system'];
-  // Палитры Nox Aether: выбор всех 26 тем идёт сеткой в Настройках → Оформление.
+  // Палитры Nox Aether: выбор всех тем идёт сеткой в Настройках → Оформление.
   const AETHER_IDS = [
     'obsidian', 'terracotta', 'forest', 'slate', 'velvet', 'amber', 'nord', 'neon-noir',
     'ocean', 'espresso', 'plum', 'moss',
+    'liquid', 'midnight', 'dusk', 'oled', 'gradient',
     'paper', 'ceramic', 'sage', 'graphite-day', 'snow',
-    'linen', 'lavender', 'sky', 'rose-day',
+    'linen', 'lavender', 'sky', 'rose-day', 'frost',
   ];
   // Всё, что предлагают оба окна выбора: основные темы и «Как в системе», затем палитры Aether.
   const ALL_IDS = [...IDS, ...AETHER_IDS];
@@ -22,7 +23,7 @@
   const apply = (id) => { document.documentElement.dataset.theme = resolve(id); applyAccent(); applyFx(); };
 
   // Цвета акцента: на тёмных темах светлее, на светлых темнее, чтобы текст и значки акцентом читались (от 4,5:1).
-  const LIGHT_THEMES = ['light', 'snow', 'paper', 'ceramic', 'sage', 'graphite-day', 'linen', 'lavender', 'sky', 'rose-day'];
+  const LIGHT_THEMES = ['light', 'snow', 'paper', 'ceramic', 'sage', 'graphite-day', 'linen', 'lavender', 'sky', 'rose-day', 'frost'];
   const ACCENTS = [
     { id: 'theme', name: 'Как в теме' },
     { id: 'copper', name: 'Терракота', dark: '#F08A5D', light: '#A63A18' },
@@ -191,6 +192,15 @@
     pattern: ['Узоры'], moon: ['Лунный свет'], dawn: ['Зарево'], drift: ['Перелив'], grid: ['Сетка'],
   };
   const THEME_FX = { moonlight: 'moon', neon: 'grid' };
+  // Живые арт-фоны (офлайн, на CSS и встроенном SVG): отдельный слой .theme-art под интерфейсом.
+  const ART_BGS = {
+    none: ['Нет'],
+    starry: ['Звёздный вихрь'],
+    aurora: ['Северное сияние'],
+    wave: ['Ночная волна'],
+    sunset: ['Тёплые сумерки'],
+    topo: ['Рельеф'],
+  };
   // Прозрачность и радиус самого окна. Ключи — проценты и пиксели строкой: так их хранит jarvis.look
   // (как остальные id настроек). 0 % прозрачности и 0 px радиуса — как было до настройки.
   const WIN_ALPHAS = {
@@ -200,7 +210,7 @@
   };
   const WIN_RADII = { 0: ['Прямые', 0], 8: ['8', 8], 14: ['14', 14], 22: ['22', 22], 28: ['28', 28] };
   const FS = { '2xs': 11, xs: 12, sm: 13, md: 14, read: 15, lg: 16, xl: 20, '2xl': 24 };
-  const LOOK_DEFAULT = { ui: 'theme', head: 'theme', mono: 'theme', reply: 'theme', size: 'm', round: 'm', panel: 'm', orb: 'm', blur: 'm', bg: 'theme', bgDim: '40', bgBlur: '6', fx: 'theme', glow: true, winAlpha: '0', winRadius: '0' };
+  const LOOK_DEFAULT = { ui: 'theme', head: 'theme', mono: 'theme', reply: 'theme', size: 'm', round: 'm', panel: 'm', orb: 'm', blur: 'm', bg: 'theme', bgDim: '40', bgBlur: '6', fx: 'theme', artBg: 'none', glow: true, winAlpha: '0', winRadius: '0' };
   let look = { ...LOOK_DEFAULT };
 
   // Битое сохранённое значение не должно ломать окно: каждая настройка проверяется по своему списку,
@@ -222,6 +232,7 @@
       bgDim: pickId(BG_DIMS, v.bgDim, LOOK_DEFAULT.bgDim),
       bgBlur: pickId(BG_BLURS, v.bgBlur, LOOK_DEFAULT.bgBlur),
       fx: pickId(FXS, v.fx, LOOK_DEFAULT.fx),
+      artBg: pickId(ART_BGS, v.artBg, LOOK_DEFAULT.artBg),
       glow: v.glow !== false,
       winAlpha: pickId(WIN_ALPHAS, v.winAlpha, LOOK_DEFAULT.winAlpha),
       winRadius: pickId(WIN_RADII, v.winRadius, LOOK_DEFAULT.winRadius),
@@ -267,6 +278,8 @@
     else r.dataset.bg = look.bg;
     r.style.setProperty('--own-bg-dim', `${(BG_DIMS[look.bgDim] || BG_DIMS['40'])[1]}%`);
     r.style.setProperty('--own-bg-blur', `${(BG_BLURS[look.bgBlur] || BG_BLURS['6'])[1]}px`);
+    if (look.artBg && look.artBg !== 'none') r.dataset.art = look.artBg;
+    else delete r.dataset.art;
     applyFx();
     if (look.glow === false) r.dataset.glow = 'off'; else delete r.dataset.glow;
     // Прозрачность окна: --win-alpha — доля прозрачности 0..0.6 (0 — как сейчас, фон непрозрачный).
@@ -334,7 +347,7 @@
 
   window.JarvisTheme = {
     IDS, AETHER_IDS, ALL_IDS, LIGHT_THEMES, resolve, apply, ACCENTS, setAccent, getAccent: () => accent, getAccentInfo: () => ({ ...accentInfo }), normHex, MIN_CONTRAST,
-    FONTS, FONT_PAIRS, SIZES, ROUNDS, PANELS, ORBS, BLURS, BGS, BG_DIMS, BG_BLURS, FXS, THEME_FX, WIN_ALPHAS, WIN_RADII, LOOK_DEFAULT, sanitizeLook,
+    FONTS, FONT_PAIRS, SIZES, ROUNDS, PANELS, ORBS, BLURS, BGS, BG_DIMS, BG_BLURS, FXS, THEME_FX, ART_BGS, WIN_ALPHAS, WIN_RADII, LOOK_DEFAULT, sanitizeLook,
     contrast, readable, getLook: () => ({ ...look }), setLook, resetLook, resetToTheme, resetAppearance,
   };
 })();

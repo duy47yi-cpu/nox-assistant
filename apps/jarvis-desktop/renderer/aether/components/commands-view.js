@@ -314,6 +314,71 @@
       renderView();
     });
 
+    let recordingActions = false;
+    const recordBtn = makeToolbarIcoBtn('lxCmdBtnRecord', 'target', 'Записать действия мышью и клавишами', async () => {
+      if (!bridge.has('recordStart') || !bridge.has('recordStop')) {
+        store.toast('Запись действий недоступна в этом режиме', 'error');
+        return;
+      }
+      if (!recordingActions) {
+        const res = await bridge.call('recordStart').catch(() => null);
+        if (res && res.ok !== false) {
+          recordingActions = true;
+          recordBtn.classList.add('is-active');
+          recordBtn.title = 'Остановить запись действий';
+          store.toast('Идёт запись действий… Нажмите ещё раз, чтобы остановить', 'ok');
+        } else {
+          store.toast((res && res.error) || 'Не удалось начать запись', 'error');
+        }
+      } else {
+        const res = await bridge.call('recordStop').catch(() => null);
+        recordingActions = false;
+        recordBtn.classList.remove('is-active');
+        recordBtn.title = 'Записать действия мышью и клавишами';
+        const steps = Array.isArray(res?.steps) ? res.steps : (Array.isArray(res?.draft?.steps) ? res.draft.steps : []);
+        if (!steps.length) {
+          store.toast('Запись остановлена: шаги не зафиксированы');
+          return;
+        }
+        openNewWriteCommand({
+          name: 'Записанная команда',
+          phrases: [''],
+          steps,
+        });
+        store.toast(`Записано шагов: ${steps.length}. Проверьте и сохраните.`, 'ok');
+      }
+    });
+
+    const exportBtn = makeToolbarIcoBtn('lxCmdBtnExport', 'save', 'Экспорт команд в JSON', async () => {
+      if (!bridge.has('exportCommands')) return;
+      const res = await bridge.call('exportCommands').catch(() => null);
+      if (!res || res.canceled) return;
+      store.toast(res.ok ? `Экспортировано команд: ${res.count ?? commandsList.length}` : (res.error || 'Не удалось экспортировать'), res.ok ? 'ok' : 'error');
+    });
+
+    const importBtn = makeToolbarIcoBtn('lxCmdBtnImport', 'external', 'Импорт команд из JSON', async () => {
+      if (!bridge.has('pickCommandsImport') || !bridge.has('applyCommandsImport')) return;
+      const picked = await bridge.call('pickCommandsImport').catch(() => null);
+      if (!picked || picked.canceled) return;
+      if (!picked.ok) {
+        store.toast(picked.error || 'Не удалось прочитать файл команд', 'error');
+        return;
+      }
+      const total = picked.summary?.total ?? (Array.isArray(picked.preview?.items) ? picked.preview.items.length : 0);
+      const token = picked.token;
+      if (!token) {
+        store.toast('Файл не содержит команд для импорта', 'error');
+        return;
+      }
+      const applied = await bridge.call('applyCommandsImport', token, true).catch(() => null);
+      if (applied?.ok) {
+        store.toast(`Импортировано команд: ${applied.imported ?? total}`, 'ok');
+        await loadAll();
+      } else {
+        store.toast(applied?.error || 'Импорт не выполнен', 'error');
+      }
+    });
+
     const sepDot = document.createElement('span');
     sepDot.className = 'lx-cmd-sep';
     sepDot.setAttribute('aria-hidden', 'true');
@@ -328,7 +393,7 @@
       else saveActiveDraft();
     });
 
-    toolsRight.append(searchWrap, packsBtn, newFolderBtn, addStepBtn, launchesBtn, sepDot, saveBtn);
+    toolsRight.append(searchWrap, packsBtn, newFolderBtn, addStepBtn, recordBtn, launchesBtn, exportBtn, importBtn, sepDot, saveBtn);
     toolbar.append(seg, toolsRight);
 
     // ── Быстрый ИИ-конструктор команд наверху «Команд» ────────────
@@ -515,6 +580,7 @@
         name: String(raw.name || ''),
         program: raw.program ? String(raw.program) : '',
         phrases: Array.isArray(raw.phrases) && raw.phrases.length ? raw.phrases.map(String) : [''],
+        optionalPhrases: Array.isArray(raw.optionalPhrases) ? raw.optionalPhrases.map(String).filter(Boolean) : [],
         steps,
         enabled: raw.enabled !== false,
         confirm: Boolean(raw.confirm),
@@ -576,11 +642,12 @@
         name: extra.name || '',
         program: extra.program || '',
         phrases: extra.phrases || [''],
+        optionalPhrases: Array.isArray(extra.optionalPhrases) ? extra.optionalPhrases : [],
         hotkey: extra.hotkey || '',
         confirm: Boolean(extra.confirm),
         folder: extra.folder || '',
         enabled: true,
-        steps: [makeDefaultStep('app_start', { name: '' })],
+        steps: Array.isArray(extra.steps) && extra.steps.length ? extra.steps : [makeDefaultStep('app_start', { name: '' })],
       });
       writeSelectedPath = [0];
     }
@@ -652,6 +719,9 @@
       const phrases = (Array.isArray(src.phrases) ? src.phrases : [])
         .map((p) => String(p || '').trim())
         .filter(Boolean);
+      const optionalPhrases = (Array.isArray(src.optionalPhrases) ? src.optionalPhrases : [])
+        .map((p) => String(p || '').trim())
+        .filter(Boolean);
       const triggers = cmdSteps.normalizeTriggersModel(src.triggers, src.hotkey);
       const hotkeyVal = src.hotkey && src.hotkey.trim() ? src.hotkey.trim() : null;
       triggers.hotkey.key = hotkeyVal;
@@ -661,6 +731,7 @@
         name: String(src.name || '').trim(),
         program: String(src.program || '').trim() || undefined,
         phrases,
+        optionalPhrases,
         steps: serializeSteps(src.steps),
         enabled: src.enabled !== false,
         confirm: Boolean(src.confirm),
@@ -1856,10 +1927,10 @@
       if (!draft) {
         const title = document.createElement('h3');
         title.className = 'lx-cmd-insp-title';
-        title.textContent = 'Выберите команду или шаг';
+        title.textContent = 'Выберите команду';
         const hint = document.createElement('p');
         hint.className = 'lx-ai-step-detail';
-        hint.textContent = 'Нажмите на любую команду в дереве или создайте новую во вкладке «Новая команда».';
+        hint.textContent = 'Нажмите на любую команду слева, чтобы посмотреть или изменить её, либо опишите новую команду выше — Nox соберёт её сам.';
         aside.append(title, hint);
         return aside;
       }
@@ -1868,7 +1939,7 @@
       head.className = 'lx-cmd-insp-head';
       const title = document.createElement('h3');
       title.className = 'lx-cmd-insp-title';
-      title.textContent = draft.id ? 'Свойства команды' : 'Черновик команды';
+      title.textContent = draft.id ? (draft.name || 'Команда') : 'Новая команда (черновик)';
 
       const headBtns = document.createElement('div');
       headBtns.className = 'lx-cmd-step-nav';
@@ -1900,47 +1971,92 @@
         aside.append(errBox);
       }
 
-      // Название и фраза запуска — сразу наверху, шаги идут следом без лишней прокрутки
-      const gridTop = document.createElement('div');
-      gridTop.className = 'lx-cmd-grid-2';
+      // ── 1. Главное: Название и голосовая фраза на полную ширину (ничего не обрезается) ──
+      const basics = document.createElement('div');
+      basics.className = 'ae-cmd-simple-section';
 
       const nameField = document.createElement('label');
       nameField.className = 'lx-cmd-field';
       const nameLbl = document.createElement('span');
       nameLbl.className = 'lx-cmd-field-label';
-      nameLbl.textContent = 'Название';
+      nameLbl.textContent = 'Название команды';
       const nameIn = document.createElement('input');
       nameIn.className = 'lx-cmd-input';
       nameIn.value = draft.name;
-      nameIn.placeholder = 'Например: Новый абзац';
+      nameIn.placeholder = 'Например: Закрыть вкладку';
       nameIn.addEventListener('input', () => {
         draft.name = nameIn.value;
+        title.textContent = draft.name || (draft.id ? 'Команда' : 'Новая команда (черновик)');
         markDirty();
       });
       nameField.append(nameLbl, nameIn);
 
-      const mainPhraseField = document.createElement('label');
-      mainPhraseField.className = 'lx-cmd-field';
+      const phraseField = document.createElement('div');
+      phraseField.className = 'lx-cmd-field';
+      const phHead = document.createElement('div');
+      phHead.className = 'lx-cmd-insp-head';
       const mainPhraseLbl = document.createElement('span');
       mainPhraseLbl.className = 'lx-cmd-field-label';
-      mainPhraseLbl.textContent = 'Фраза запуска';
+      mainPhraseLbl.textContent = 'Что сказать Nox, чтобы запустить';
+      const addPhBtn = document.createElement('button');
+      addPhBtn.type = 'button';
+      addPhBtn.className = 'lx-cmd-mini-btn';
+      addPhBtn.textContent = '+ Ещё вариант фразы';
+      addPhBtn.addEventListener('click', () => {
+        draft.phrases.push('');
+        markDirty();
+        renderBody();
+      });
+      phHead.append(mainPhraseLbl, addPhBtn);
+
       const mainPhraseIn = document.createElement('input');
       mainPhraseIn.className = 'lx-cmd-input';
       mainPhraseIn.value = draft.phrases[0] || '';
-      mainPhraseIn.placeholder = 'Что сказать Ноксу';
+      mainPhraseIn.placeholder = 'Например: закрой вкладку';
       mainPhraseIn.addEventListener('input', () => {
         draft.phrases[0] = mainPhraseIn.value;
         markDirty();
       });
-      mainPhraseField.append(mainPhraseLbl, mainPhraseIn);
+      phraseField.append(phHead, mainPhraseIn);
 
-      gridTop.append(nameField, mainPhraseField);
-      aside.append(gridTop);
+      if (draft.phrases.length > 1) {
+        const phList = document.createElement('div');
+        phList.className = 'lx-cmd-phrases-list';
+        draft.phrases.slice(1).forEach((p, relIdx) => {
+          const idx = relIdx + 1;
+          const row = document.createElement('div');
+          row.className = 'lx-cmd-phrase-row';
+          const pIn = document.createElement('input');
+          pIn.className = 'lx-cmd-input';
+          pIn.value = p;
+          pIn.placeholder = 'Другой вариант, как вы можете сказать';
+          pIn.addEventListener('input', () => {
+            draft.phrases[idx] = pIn.value;
+            markDirty();
+          });
+          const remBtn = document.createElement('button');
+          remBtn.type = 'button';
+          remBtn.className = 'lx-cmd-mini-btn';
+          remBtn.title = 'Убрать фразу';
+          remBtn.append(icon('x'));
+          remBtn.addEventListener('click', () => {
+            draft.phrases.splice(idx, 1);
+            markDirty();
+            renderBody();
+          });
+          row.append(pIn, remBtn);
+          phList.append(row);
+        });
+        phraseField.append(phList);
+      }
 
-      // Понятный список шагов прямо в редакторе команды (все шаги видны и редактируются сразу)
+      basics.append(nameField, phraseField);
+      aside.append(basics);
+
+      // ── 2. Что сделать: понятные шаги ──────────────────────────
       aside.append(renderEditableStepsPanel(draft, { isMainDraft: true }));
 
-      // Тонкая настройка вложенного шага, если владелец выбрал подшаг глубже 1-го уровня в дереве
+      // Тонкая настройка вложенного шага, если выбран подшаг глубже 1-го уровня в дереве
       if (selectedKind === 'step' && Array.isArray(selectedStepPath) && selectedStepPath.length > 1) {
         const stepSec = buildStepEditorSection(draft, selectedStepPath, (nextTree, nextPath) => {
           draft.steps = nextTree;
@@ -1951,7 +2067,51 @@
         if (stepSec) aside.append(stepSec);
       }
 
-      // Папка и горячая клавиша
+      // ── 3. Активность и основные кнопки ────────────────────────
+      const actionBar = document.createElement('div');
+      actionBar.className = 'ae-cmd-simple-foot';
+
+      const activeLbl = document.createElement('label');
+      activeLbl.className = 'lx-cmd-check-item';
+      const activeChk = document.createElement('input');
+      activeChk.type = 'checkbox';
+      activeChk.checked = draft.enabled !== false;
+      activeChk.addEventListener('change', () => {
+        draft.enabled = activeChk.checked;
+        markDirty();
+      });
+      activeLbl.append(activeChk, spanText('Команда активна'));
+
+      const footBtns = document.createElement('div');
+      footBtns.className = 'lx-cmd-step-nav';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'lx-cmd-mini-btn';
+      cancelBtn.textContent = !draft.id ? 'Закрыть' : 'Отмена';
+      cancelBtn.disabled = !dirty && Boolean(draft.id);
+      cancelBtn.addEventListener('click', cancelDraftChanges);
+
+      const applySaveBtn = document.createElement('button');
+      applySaveBtn.type = 'button';
+      applySaveBtn.className = 'lx-cmd-mini-btn is-primary';
+      applySaveBtn.textContent = !draft.id ? 'Сохранить команду' : 'Сохранить';
+      applySaveBtn.addEventListener('click', saveActiveDraft);
+      footBtns.append(cancelBtn, applySaveBtn);
+
+      actionBar.append(activeLbl, footBtns);
+      aside.append(actionBar);
+
+      // ── 4. Дополнительные настройки (свёрнуты по умолчанию, чтобы не перегружать экран) ──
+      const adv = document.createElement('details');
+      adv.className = 'ae-cmd-advanced';
+      const advSum = document.createElement('summary');
+      advSum.className = 'ae-cmd-advanced-summary';
+      const advMeta = [draft.folder, draft.hotkey, draft.program].filter(Boolean).join(' · ');
+      advSum.textContent = advMeta ? `Дополнительно (${advMeta})` : 'Дополнительные настройки';
+
+      const advBody = document.createElement('div');
+      advBody.className = 'ae-cmd-advanced-body';
+
       const gridMid = document.createElement('div');
       gridMid.className = 'lx-cmd-grid-2';
 
@@ -1984,104 +2144,92 @@
         markDirty();
       });
       hkField.append(hkLbl, hkIn);
-
       gridMid.append(folderField, hkField);
-      aside.append(gridMid);
-
-      // Программа и дополнительные фразы запуска
-      const gridExtra = document.createElement('div');
-      gridExtra.className = 'lx-cmd-grid-2';
 
       const progField = document.createElement('label');
       progField.className = 'lx-cmd-field';
       const progLbl = document.createElement('span');
       progLbl.className = 'lx-cmd-field-label';
-      progLbl.textContent = 'Программа (необяз.)';
+      progLbl.textContent = 'Только в программе (необязательно)';
       const progIn = document.createElement('input');
       progIn.className = 'lx-cmd-input';
       progIn.value = draft.program || '';
-      progIn.placeholder = 'Chrome, OBS…';
+      progIn.placeholder = 'Chrome, OBS, Photoshop…';
       progIn.addEventListener('input', () => {
         draft.program = progIn.value;
         markDirty();
       });
       progField.append(progLbl, progIn);
 
-      const phrasesBox = document.createElement('div');
-      phrasesBox.className = 'lx-cmd-field';
-      const phHead = document.createElement('div');
-      phHead.className = 'lx-cmd-insp-head';
-      const phLbl = document.createElement('span');
-      phLbl.className = 'lx-cmd-field-label';
-      phLbl.textContent = `Синонимы фраз (${Math.max(0, draft.phrases.length - 1)})`;
-      const addPhBtn = document.createElement('button');
-      addPhBtn.type = 'button';
-      addPhBtn.className = 'lx-cmd-mini-btn';
-      addPhBtn.textContent = '+ Фраза';
-      addPhBtn.addEventListener('click', () => {
-        draft.phrases.push('');
+      // Необязательные слова перед фразой
+      const optBox = document.createElement('div');
+      optBox.className = 'lx-cmd-field';
+      const optHead = document.createElement('div');
+      optHead.className = 'lx-cmd-insp-head';
+      const optLbl = document.createElement('span');
+      optLbl.className = 'lx-cmd-field-label';
+      optLbl.textContent = 'Необязательные слова перед фразой';
+      const optPreset = document.createElement('button');
+      optPreset.type = 'button';
+      optPreset.className = 'lx-cmd-mini-btn';
+      optPreset.textContent = '+ Базовые глаголы';
+      const optIn = document.createElement('input');
+      optIn.className = 'lx-cmd-input';
+      optIn.placeholder = 'открой, запусти, включи, пожалуйста';
+      optIn.value = (Array.isArray(draft.optionalPhrases) ? draft.optionalPhrases : []).join(', ');
+      optIn.addEventListener('input', () => {
+        draft.optionalPhrases = optIn.value.split(',').map((s) => s.trim()).filter(Boolean);
         markDirty();
-        renderBody();
       });
-      phHead.append(phLbl, addPhBtn);
-      phrasesBox.append(phHead);
+      optPreset.addEventListener('click', () => {
+        const cur = new Set(Array.isArray(draft.optionalPhrases) ? draft.optionalPhrases : []);
+        for (const w of ['открой', 'запусти', 'включи', 'перейди в', 'пожалуйста']) cur.add(w);
+        draft.optionalPhrases = [...cur];
+        optIn.value = draft.optionalPhrases.join(', ');
+        markDirty();
+      });
+      optHead.append(optLbl, optPreset);
+      optBox.append(optHead, optIn);
 
-      if (draft.phrases.length > 1) {
-        const phList = document.createElement('div');
-        phList.className = 'lx-cmd-phrases-list';
-        draft.phrases.slice(1).forEach((p, relIdx) => {
-          const idx = relIdx + 1;
-          const row = document.createElement('div');
-          row.className = 'lx-cmd-phrase-row';
-          const pIn = document.createElement('input');
-          pIn.className = 'lx-cmd-input';
-          pIn.value = p;
-          pIn.placeholder = 'Дополнительная формулировка';
-          pIn.addEventListener('input', () => {
-            draft.phrases[idx] = pIn.value;
-            markDirty();
-          });
-          const remBtn = document.createElement('button');
-          remBtn.type = 'button';
-          remBtn.className = 'lx-cmd-mini-btn';
-          remBtn.title = 'Убрать фразу';
-          remBtn.append(icon('x'));
-          remBtn.addEventListener('click', () => {
-            draft.phrases.splice(idx, 1);
-            markDirty();
-            renderBody();
-          });
-          row.append(pIn, remBtn);
-          phList.append(row);
-        });
-        phrasesBox.append(phList);
-      }
+      // Проверка распознавания фразы
+      const testBox = document.createElement('div');
+      testBox.className = 'lx-cmd-field';
+      const testLbl = document.createElement('span');
+      testLbl.className = 'lx-cmd-field-label';
+      testLbl.textContent = 'Проверить голосовую фразу';
+      const testIn = document.createElement('input');
+      testIn.className = 'lx-cmd-input';
+      testIn.placeholder = 'Напишите, как бы вы сказали вслух…';
+      const testOut = document.createElement('span');
+      testOut.className = 'ae-item-meta';
+      const normText = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+      testIn.addEventListener('input', () => {
+        const spoken = normText(testIn.value);
+        if (!spoken) { testOut.textContent = ''; return; }
+        const basePhrases = (draft.phrases || []).map(normText).filter(Boolean);
+        const optVerbs = ['открой', 'запусти', 'включи', 'перейди в', 'пожалуйста', ...(draft.optionalPhrases || [])].map(normText).filter(Boolean);
+        let cleaned = spoken;
+        for (const v of optVerbs) {
+          if (cleaned.startsWith(`${v} `)) cleaned = cleaned.slice(v.length + 1).trim();
+        }
+        const matched = basePhrases.some((p) => p === spoken || p === cleaned);
+        testOut.textContent = matched ? 'Совпадает — команда сработает' : 'Не совпадает с фразами этой команды';
+      });
+      testBox.append(testLbl, testIn, testOut);
 
-      gridExtra.append(progField, phrasesBox);
-      aside.append(gridExtra);
+      const confirmLbl = document.createElement('label');
+      confirmLbl.className = 'lx-cmd-check-item';
+      const confirmChk = document.createElement('input');
+      confirmChk.type = 'checkbox';
+      confirmChk.checked = Boolean(draft.confirm);
+      confirmChk.addEventListener('change', () => {
+        draft.confirm = confirmChk.checked;
+        markDirty();
+      });
+      confirmLbl.append(confirmChk, spanText('Спрашивать подтверждение перед запуском'));
 
-      // Флаги: включена / подтверждать
-      const flagsRow = document.createElement('div');
-      flagsRow.className = 'lx-cmd-check-row';
-      for (const [key, label] of [['enabled', 'Команда активна'], ['confirm', 'Спрашивать подтверждение']]) {
-        const lbl = document.createElement('label');
-        lbl.className = 'lx-cmd-check-item';
-        const chk = document.createElement('input');
-        chk.type = 'checkbox';
-        chk.checked = Boolean(draft[key]);
-        chk.addEventListener('change', () => {
-          draft[key] = chk.checked;
-          markDirty();
-        });
-        lbl.append(chk, spanText(label));
-        flagsRow.append(lbl);
-      }
-      aside.append(flagsRow);
-
-      // Низ инспектора: Проверить по порядку / Отмена / Сохранить
-      const foot = document.createElement('div');
-      foot.className = 'lx-cmd-insp-footer';
-
+      const advFoot = document.createElement('div');
+      advFoot.className = 'lx-cmd-insp-footer';
       const previewBtn = document.createElement('button');
       previewBtn.type = 'button';
       previewBtn.className = 'lx-cmd-mini-btn';
@@ -2090,22 +2238,19 @@
         const lines = cmdSteps.describeSteps(draft.steps, toolTitle, argsBrief);
         store.toast(lines.length ? lines.join(' → ') : 'Шагов пока нет');
       });
+      advFoot.append(previewBtn);
+      if (draft.id) {
+        const delCmdBtn = document.createElement('button');
+        delCmdBtn.type = 'button';
+        delCmdBtn.className = 'lx-cmd-mini-btn is-danger';
+        delCmdBtn.textContent = 'Удалить команду';
+        delCmdBtn.addEventListener('click', () => deleteSelectedNode());
+        advFoot.append(delCmdBtn);
+      }
 
-      const cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.className = 'lx-cmd-mini-btn';
-      cancelBtn.textContent = !draft.id ? 'Закрыть черновик' : 'Отмена';
-      cancelBtn.disabled = !dirty && Boolean(draft.id);
-      cancelBtn.addEventListener('click', cancelDraftChanges);
-
-      const applySaveBtn = document.createElement('button');
-      applySaveBtn.type = 'button';
-      applySaveBtn.className = 'lx-cmd-mini-btn is-primary';
-      applySaveBtn.textContent = !draft.id ? 'Сохранить команду' : 'Сохранить';
-      applySaveBtn.addEventListener('click', saveActiveDraft);
-
-      foot.append(previewBtn, cancelBtn, applySaveBtn);
-      aside.append(foot);
+      advBody.append(gridMid, progField, optBox, testBox, confirmLbl, advFoot);
+      adv.append(advSum, advBody);
+      aside.append(adv);
 
       return aside;
     }
@@ -2549,7 +2694,46 @@
       return shell;
     }
 
-    // ── Готовые паки в один клик ─────────────────────────────────
+    // ── Готовые паки: просмотр состава, выборочная установка/удаление и добавление с Nox ──
+    function openPackModal(pack) {
+      if (!window.NoxAetherPackModal) return;
+      window.NoxAetherPackModal.openPackInspectorModal({
+        pack,
+        store,
+        bridge,
+        onApplied: async () => {
+          await Promise.all([loadPacks(), loadMyCommands()]);
+          renderBody();
+        },
+        onDraftCreated: (cmd) => openDraft(cmd),
+      });
+    }
+
+    function openDraft(cmd) {
+      if (!cmd || typeof cmd !== 'object') return;
+      const builtDraft = normCmd({
+        ...cmd,
+        id: null,
+        enabled: true,
+        origin: 'ai',
+        folder: cmd.folder || '',
+        steps: Array.isArray(cmd.steps) ? cmd.steps : [],
+      });
+      selectedCommandId = null;
+      selectedKind = 'command';
+      selectedStepPath = builtDraft.steps.length ? [0] : null;
+      draft = builtDraft;
+      savedSnapshot = null;
+      dirty = true;
+      draftError = '';
+      inspectorOpen = true;
+      viewMode = 'tree';
+      voiceBannerIsError = false;
+      voiceBannerText = `Нокс собрал команду «${builtDraft.name}». Проверьте шаги и нажмите «Сохранить».`;
+      syncVoiceBanner();
+      renderView();
+    }
+
     function renderPacksPanel() {
       const grid = document.createElement('div');
       grid.className = 'lx-cmd-packs-grid';
@@ -2567,14 +2751,25 @@
         const done = total > 0 && installed >= total;
 
         const card = document.createElement('article');
-        card.className = 'lx-cmd-pack-card';
+        card.className = 'lx-cmd-pack-card is-clickable';
         card.dataset.packId = p.id;
+        card.tabIndex = 0;
+        card.setAttribute('role', 'button');
+        card.setAttribute('aria-label', `Пак команд ${p.title || p.id}: открыть список команд`);
 
         const title = document.createElement('strong');
         title.textContent = p.title || p.id;
         const desc = document.createElement('span');
         desc.className = 'lx-ai-step-detail';
         desc.textContent = p.hint || p.description || '';
+
+        // Короткий предпросмотр первых 2-3 команд прямо на карточке
+        const previewCmds = Array.isArray(p.commands) ? p.commands.slice(0, 3).map((c) => c.name).filter(Boolean) : [];
+        const preview = document.createElement('span');
+        preview.className = 'ae-pack-card-preview';
+        preview.textContent = previewCmds.length
+          ? `${previewCmds.join(' · ')}${total > previewCmds.length ? ` и ещё ${total - previewCmds.length}` : ''}`
+          : '';
 
         const foot = document.createElement('div');
         foot.className = 'lx-cmd-pack-foot';
@@ -2585,26 +2780,22 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = done ? 'lx-cmd-mini-btn' : 'lx-cmd-mini-btn is-primary';
-        btn.disabled = done;
-        btn.textContent = done ? 'Установлено' : 'Установить';
-        btn.addEventListener('click', async () => {
-          if (!bridge.has('installPack')) return;
-          btn.disabled = true;
-          try {
-            const r = await bridge.call('installPack', p.id);
-            if (!r || r.ok === false) throw new Error((r && r.error) || 'Не удалось установить пак');
-            await Promise.all([loadPacks(), loadMyCommands()]);
-            emitCommandsUpdated();
-            store.toast(r.added ? `«${p.title}»: добавлено команд ${r.added}` : `Пак «${p.title}» уже установлен`, 'ok');
-            renderBody();
-          } catch (err) {
-            btn.disabled = false;
-            store.toast(bridge.errText(err), 'error');
+        btn.textContent = done ? 'Настроить' : 'Открыть и выбрать';
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          openPackModal(p);
+        });
+
+        card.addEventListener('click', () => openPackModal(p));
+        card.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            openPackModal(p);
           }
         });
 
         foot.append(cnt, btn);
-        card.append(title, desc, foot);
+        card.append(title, desc, ...(preview.textContent ? [preview] : []), foot);
         grid.append(card);
       }
 
@@ -2817,6 +3008,7 @@
       onDictationEvent,
       refresh: loadAll,
       openCommand,
+      openDraft,
       // Для автопроверок и снимков интерфейса (Фаза 2)
       getUiDebugApi: () => ({
         setMode: async (mode, subTab) => {

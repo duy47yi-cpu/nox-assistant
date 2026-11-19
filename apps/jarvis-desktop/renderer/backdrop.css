@@ -74,3 +74,77 @@ body:is([data-view="nox"], [data-view="commands"], [data-view="journal"], [data-
 .look-own-note { flex-basis: 100%; text-align: right; color: var(--text-3); font-size: var(--fs-xs); }
 .look-own-note[data-err] { color: var(--err); }
 .look-own-note:empty { display: none; }
+
+/* ── Живые арт-фоны (офлайн, на CSS и встроенном SVG): под интерфейсом, поверх фона темы ── */
+.theme-art { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; display: none; }
+.theme-art::before, .theme-art::after { content: ""; position: absolute; inset: -14%; }
+html[data-art]:not([data-art="none"]) .theme-art { display: block; }
+/* Лёгкая подложка цветом темы сохраняет читаемость текста поверх живого рисунка. */
+.theme-art::after { background: color-mix(in srgb, var(--bg) 56%, transparent); inset: 0; }
+
+html[data-art="starry"] .theme-art::before {
+  background:
+    radial-gradient(48% 42% at 24% 32%, #2B57B899 0%, transparent 66%),
+    radial-gradient(52% 46% at 76% 24%, #E3B65278 0%, transparent 58%),
+    radial-gradient(60% 50% at 54% 78%, #16336ECC 0%, transparent 70%),
+    conic-gradient(from 120deg at 38% 44%, #10204A 0deg, #27539E 70deg, #C8A44E66 130deg, #193674 210deg, #0D1938 300deg, #10204A 360deg);
+  filter: blur(22px) saturate(135%);
+  animation: artSwirl 34s ease-in-out infinite alternate;
+}
+html[data-art="aurora"] .theme-art::before {
+  background:
+    radial-gradient(65% 36% at 22% 18%, #2EE0A888 0%, transparent 64%),
+    radial-gradient(58% 42% at 78% 30%, #6D6CFF88 0%, transparent 64%),
+    radial-gradient(55% 40% at 52% 76%, #14788A77 0%, transparent 68%),
+    linear-gradient(155deg, #07131E 0%, #0C2538 45%, #16183A 100%);
+  filter: blur(26px) saturate(140%);
+  animation: artDrift 28s ease-in-out infinite alternate;
+}
+html[data-art="wave"] .theme-art::before {
+  background:
+    radial-gradient(45% 45% at 78% 18%, #F0D2A266 0%, transparent 54%),
+    radial-gradient(65% 44% at 26% 78%, #1A4E8A99 0%, transparent 66%),
+    repeating-radial-gradient(ellipse 140% 42% at 50% 108%, #2A68A844 0 18px, transparent 18px 42px),
+    linear-gradient(180deg, #091324 0%, #102744 52%, #193D66 100%);
+  filter: blur(12px) saturate(120%);
+  animation: artSway 26s ease-in-out infinite alternate;
+}
+html[data-art="sunset"] .theme-art::before {
+  background:
+    radial-gradient(56% 40% at 68% 72%, #F08B5388 0%, transparent 62%),
+    radial-gradient(54% 44% at 26% 24%, #8E477A88 0%, transparent 64%),
+    radial-gradient(46% 36% at 52% 48%, #D9657466 0%, transparent 62%),
+    linear-gradient(160deg, #161024 0%, #2D1836 48%, #472532 100%);
+  filter: blur(24px) saturate(130%);
+  animation: artDrift 32s ease-in-out infinite alternate;
+}
+html[data-art="topo"] .theme-art::before {
+  background:
+    radial-gradient(52% 42% at 24% 26%, color-mix(in srgb, var(--hue) 28%, transparent) 0%, transparent 68%),
+    radial-gradient(48% 42% at 80% 74%, color-mix(in srgb, var(--hue-deals, var(--hue)) 24%, transparent) 0%, transparent 68%),
+    var(--fx-topo) 0 0 / 960px 520px;
+  opacity: 0.72;
+  animation: artTopo 54s linear infinite;
+}
+@keyframes artSwirl {
+  from { transform: translate(-3%, -2%) scale(1.04) rotate(0deg); }
+  to { transform: translate(3%, 2%) scale(1.1) rotate(5deg); }
+}
+@keyframes artDrift {
+  from { transform: translate(-4%, -3%) scale(1.04); }
+  to { transform: translate(4%, 3%) scale(1.09); }
+}
+@keyframes artSway {
+  from { transform: translateX(-3%) translateY(2%) scale(1.04); }
+  to { transform: translateX(3%) translateY(-2%) scale(1.08); }
+}
+@keyframes artTopo {
+  from { background-position: 0 0, 0 0, 0 0; }
+  to { background-position: 0 0, 0 0, -960px 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-art, .theme-art::before, .theme-art::after { animation: none !important; }
+}
+html[data-animations="off"] .theme-art,
+html[data-animations="off"] .theme-art::before,
+html[data-animations="off"] .theme-art::after { animation: none !important; }

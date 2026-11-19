@@ -16,9 +16,29 @@
     const historyDrawer = window.NoxAetherHistory.createHistoryDrawer({ store });
     const orbStage = window.NoxAetherOrbStage.createOrbStage({ store });
     const commandsView = window.NoxAetherCommandsView.createCommandsView({ store, bridge });
-    const mcpView = window.NoxAetherMcpView.createMcpView({ store, bridge });
-    const settingsView = window.NoxAetherSettingsView.createSettingsView({ store, bridge });
+    let chatView = null;
+    const settingsView = window.NoxAetherSettingsView.createSettingsView({
+      store,
+      bridge,
+      onSendPrompt: (txt) => {
+        store.setRoute('chat');
+        store.sendChatMessage(txt, []);
+      },
+    });
     const aiModal = window.NoxAetherAiModal.createAiModal({ store, bridge });
+    const mcpView = window.NoxAetherMcpView.createMcpView({
+      store,
+      bridge,
+      onSendPrompt: (txt) => {
+        store.setDraftText(txt);
+        store.setRoute('chat');
+        if (chatView) chatView.focusComposer();
+      },
+      onOpenDraftCommand: (draftCmd) => {
+        store.setRoute('commands');
+        if (commandsView && typeof commandsView.openDraft === 'function') commandsView.openDraft(draftCmd);
+      },
+    });
 
     let stageCollapsed = false;
     function isStageVisible(st) {
@@ -54,15 +74,43 @@
         else store.setRoute('settings');
       },
     });
-    const chatView = window.NoxAetherChatView.createChatView({
+    chatView = window.NoxAetherChatView.createChatView({
       store, bridge, orbStage,
     });
+    let commandPalette = null;
     const personalView = window.NoxAetherPersonalView.createPersonalView({
-      store, bridge, openConversation: () => {
+      store,
+      bridge,
+      openConversation: () => {
         store.setRoute('chat');
         chatView.focusComposer();
       },
+      onOpenPalette: () => { if (commandPalette) commandPalette.open(); },
+      onOpenSettings: (sec) => {
+        if (sec && typeof settingsView.openSection === 'function') settingsView.openSection(sec);
+        else store.setRoute('settings');
+      },
+      onOpenExtensions: () => {
+        store.setRoute('mcp');
+        mcpView.setTab('extensions');
+      },
     });
+    if (window.NoxAetherCommandPalette) {
+      commandPalette = window.NoxAetherCommandPalette.createCommandPalette({
+        store,
+        bridge,
+        onOpenSettings: (sec) => {
+          if (sec && typeof settingsView.openSection === 'function') settingsView.openSection(sec);
+          else store.setRoute('settings');
+        },
+        onOpenExtensions: () => {
+          store.setRoute('mcp');
+          mcpView.setTab('extensions');
+        },
+        onOpenDesk: (id) => { if (typeof personalView.selectDesk === 'function') personalView.selectDesk(id); },
+        getDesks: () => (typeof personalView.getDesks === 'function' ? personalView.getDesks() : []),
+      });
+    }
     const dayWidgets = window.NoxAetherDayWidgets.createDayWidgets({
       bridge, choose: chatView.insertStarter, reportError: (text) => store.toast(text, 'error'),
     });
@@ -154,7 +202,7 @@
       railGroup('Аккаунт', accountPanel.el)
     );
 
-    appRoot.replaceChildren(topbar.el, rail, mainContent, toastHost, aiModal.el);
+    appRoot.replaceChildren(topbar.el, rail, mainContent, toastHost, aiModal.el, ...(commandPalette ? [commandPalette.el] : []));
 
     // Открытие и закрытие окна Nox AI обновляет состояние быстрых настроек.
     new MutationObserver(() => syncAll(store.state))
@@ -230,8 +278,19 @@
       }
     );
 
-    // Глобальные клавиши окна
+    // Глобальные клавиши окна + чистый аккорд Ctrl + Alt для голосового обращения к Nox
+    let ctrlAltArmed = false;
+    window.addEventListener('blur', () => { ctrlAltArmed = false; });
+
     document.addEventListener('keydown', (e) => {
+      const isModKey = e.key === 'Control' || e.key === 'Alt';
+      if (isModKey && e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey) {
+        ctrlAltArmed = true;
+      } else if (!isModKey && ctrlAltArmed) {
+        // Если нажали третью клавишу (например Ctrl+Alt+D или Ctrl+Alt+M) — это другое сочетание.
+        ctrlAltArmed = false;
+      }
+
       if (e.key === 'Escape') {
         if (chatStageShell.querySelector('.ae-sources-popover:popover-open')) return;
         if (store.state.trackerBusy) {
@@ -241,6 +300,12 @@
           const focusInHistory = historyDrawer.el.contains(document.activeElement);
           store.toggleHistory(false);
           if (focusInHistory) historyDrawer.trigger.focus();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyK' || e.key.toLowerCase() === 'k')) {
+        e.preventDefault();
+        if (commandPalette) {
+          if (commandPalette.isOpen()) commandPalette.close();
+          else commandPalette.open();
         }
       } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
@@ -253,6 +318,16 @@
           e.preventDefault();
           store.cycleDictationMode();
         }
+      }
+    });
+
+    document.addEventListener('keyup', (e) => {
+      if (!ctrlAltArmed) return;
+      if (e.key === 'Control' || e.key === 'Alt') {
+        ctrlAltArmed = false;
+        e.preventDefault();
+        if (typeof orbStage.pulse === 'function') orbStage.pulse(0.8);
+        store.toggleDictation();
       }
     });
 

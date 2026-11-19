@@ -179,6 +179,8 @@ contextBridge.exposeInMainWorld('jarvis', {
   memoryUpdate: (id, patch) => ipcRenderer.invoke('memory:update', id, patch),
   memoryRemove: (id) => ipcRenderer.invoke('memory:remove', id),
   memoryClear: (confirm) => ipcRenderer.invoke('memory:clear', { confirm: confirm === true }),
+  memorySummary: (options) => ipcRenderer.invoke('memory:summary', options),
+  memoryAsk: (text) => ipcRenderer.invoke('memory:ask', String(text || '')),
   remindersList: (options) => ipcRenderer.invoke('reminders:list', options),
   remindersUpdate: (id, patch) => ipcRenderer.invoke('reminders:update', id, patch),
   remindersCancel: (id) => ipcRenderer.invoke('reminders:cancel', id),

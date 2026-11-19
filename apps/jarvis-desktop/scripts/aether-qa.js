@@ -2245,7 +2245,7 @@ async function runRailThemesQa(win) {
     return { id: item.id, label: labelOf(item.id), textPanel: round(textPanel), textTop: round(textTop), pill: round(pill), focus: round(ring), min: round(Math.min(textPanel, textTop, pill, ring)) };
   });
   const weak = metrics.filter((item) => item.min < 4.5);
-  check('Все темы из IDS собраны: ' + themeIds.length, themeIds.length === 26, themeIds);
+  check('Все темы из IDS собраны: ' + themeIds.length, themeIds.length === 32, themeIds);
   check('Все темы: контраст рейки не ниже 4,5:1', weak.length === 0, { weak, metrics });
   const representatives = ['dark', 'terracotta', 'ocean', 'espresso', 'paper', 'linen', 'lavender', 'neon-noir'];
   for (const id of representatives) {

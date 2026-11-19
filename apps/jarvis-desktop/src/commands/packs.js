@@ -736,10 +736,13 @@ function buildPackCommandJson(packId) {
 // Сводка для окна: сколько команд пака уже стоят в списке команд (по имени), и что внутри.
 // storeItems — результат store.list(); чистая функция, без записи.
 function describePacks(storeItems = []) {
-  const have = new Set((storeItems || []).map((item) => item.name));
+  const byName = new Map();
+  for (const item of storeItems || []) {
+    if (item && item.name && !byName.has(item.name)) byName.set(item.name, item);
+  }
   return PACKS.map((pack) => {
     const commands = availableCommands(pack);
-    const installed = commands.filter((command) => have.has(command.name)).length;
+    const installed = commands.filter((command) => byName.has(command.name)).length;
     return {
       id: pack.id,
       title: pack.title,
@@ -747,7 +750,17 @@ function describePacks(storeItems = []) {
       hint: pack.hint,
       total: commands.length,
       installed,
-      commands: commands.map((command) => ({ name: command.name, phrase: command.phrases[0] })),
+      commands: commands.map((command) => {
+        const saved = byName.get(command.name) || null;
+        return {
+          name: command.name,
+          phrase: command.phrases[0],
+          phrases: command.phrases.slice(),
+          steps: command.steps.map((step) => ({ tool: step.tool, args: { ...step.args } })),
+          installed: Boolean(saved),
+          commandId: saved ? saved.id : null,
+        };
+      }),
     };
   });
 }
@@ -783,6 +796,57 @@ function seedPackCommands(store, packIds = PACKS.map((pack) => pack.id)) {
   return added;
 }
 
+// Выборочная установка и снятие команд одного пака из окна предпросмотра.
+// includeNames: какие команды пака должны быть установлены; removeNames: какие снять.
+function applyPackSelection(store, packId, { includeNames = null, removeNames = null } = {}) {
+  if (!store || typeof store.list !== 'function' || typeof store.save !== 'function') {
+    throw new Error('applyPackSelection: нужно хранилище команд');
+  }
+  const pack = resolvePack(packId);
+  const avail = availableCommands(pack);
+  const availByName = new Map(avail.map((c) => [c.name, c]));
+  const items = store.list();
+  const existingByName = new Map();
+  for (const item of items) {
+    if (item && item.name && !existingByName.has(item.name)) existingByName.set(item.name, item);
+  }
+
+  const removed = [];
+  if (Array.isArray(removeNames) && typeof store.remove === 'function') {
+    for (const rawName of removeNames) {
+      const name = String(rawName || '');
+      if (!availByName.has(name)) continue;
+      const saved = existingByName.get(name);
+      if (!saved || !saved.id) continue;
+      if (store.remove(saved.id)) {
+        existingByName.delete(name);
+        removed.push(name);
+      }
+    }
+  }
+
+  const freshItems = store.list();
+  const names = new Set(freshItems.map((item) => item.name));
+  const phrases = new Set();
+  for (const item of freshItems) {
+    for (const phrase of item.phrases || []) phrases.add(normalize(phrase));
+  }
+
+  const wantSet = Array.isArray(includeNames) ? new Set(includeNames.map(String)) : null;
+  const added = [];
+  for (const command of avail) {
+    if (wantSet && !wantSet.has(command.name)) continue;
+    if (names.has(command.name)) continue;
+    if (command.phrases.some((phrase) => phrases.has(normalize(phrase)))) continue;
+    const saved = store.save(commandDraft(pack, command));
+    names.add(saved.name);
+    for (const phrase of saved.phrases || []) phrases.add(normalize(phrase));
+    added.push(saved.name);
+  }
+
+  return { added, removed };
+}
+
 module.exports = {
   PACKS,
   PACK_COLLECTION,
@@ -793,6 +857,7 @@ module.exports = {
   buildPackCommandJson,
   describePacks,
   seedPackCommands,
+  applyPackSelection,
   isCommandSupported,
   missingKeys,
 };

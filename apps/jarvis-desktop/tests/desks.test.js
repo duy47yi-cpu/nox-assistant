@@ -186,9 +186,9 @@ test('небезопасные id и workspaceId отклоняются до ч�
 
 // --- шаблоны --------------------------------------------------------------
 
-test('девять шаблонов: шесть прежних и ночь, разработка, стрим', (t) => {
-  assert.deepEqual(TEMPLATE_IDS, ['empty', 'work', 'study', 'games', 'media', 'avatar', 'night', 'dev', 'stream']);
-  assert.deepEqual(templateList().map((x) => x.title), ['Пустой', 'Работа', 'Учёба', 'Игры', 'Медиа', 'Только аватар', 'Ночь', 'Разработка', 'Стрим']);
+test('двенадцать шаблонов: девять прежних и главная, утро, время и заметки', (t) => {
+  assert.deepEqual(TEMPLATE_IDS, ['empty', 'work', 'study', 'games', 'media', 'avatar', 'night', 'dev', 'stream', 'home', 'morning', 'time']);
+  assert.deepEqual(templateList().map((x) => x.title), ['Пустой', 'Работа', 'Учёба', 'Игры', 'Медиа', 'Только аватар', 'Ночь', 'Разработка', 'Стрим', 'Главная', 'Утро', 'Время и заметки']);
   const { store } = setup(t);
   for (const id of TEMPLATE_IDS) {
     const spec = template(id);
@@ -212,7 +212,10 @@ test('девять шаблонов: шесть прежних и ночь, ра
   assert.deepEqual(template('night').widgets.map((w) => w.type).sort(), ['orb', 'reminders', 'system']);
   assert.deepEqual(template('dev').widgets.map((w) => w.type).sort(), ['commands', 'news', 'notes', 'system', 'tasks']);
   assert.deepEqual(template('stream').widgets.map((w) => w.type).sort(), ['apps', 'music', 'pet', 'system']);
-  for (const id of ['night', 'dev', 'stream']) {
+  assert.deepEqual(template('home').widgets.map((w) => w.type).sort(), ['controls', 'currency', 'focus', 'history', 'music', 'scratchpad', 'system', 'tasks', 'weather']);
+  assert.deepEqual(template('morning').widgets.map((w) => w.type).sort(), ['clock', 'currency', 'news', 'today', 'weather']);
+  assert.deepEqual(template('time').widgets.map((w) => w.type).sort(), ['clock', 'focus', 'notes', 'reminders', 'scratchpad']);
+  for (const id of ['night', 'dev', 'stream', 'home', 'morning', 'time']) {
     const made = templateWidgets(id, { newId: () => uuid(70) });
     assert.equal(made.length, template(id).widgets.length);
     for (const widget of made) {
@@ -223,13 +226,14 @@ test('девять шаблонов: шесть прежних и ночь, ра
   }
 });
 
-test('каталог: 19 типов, у каждого настоящий источник или честная пометка', () => {
+test('каталог: 26 типов, у каждого настоящий источник или честная пометка', () => {
   const ids = WIDGET_TYPES.map((w) => w.id).sort();
   assert.deepEqual(ids, [
-    'apps', 'calendar', 'commands', 'currency', 'downloads', 'goals', 'mcp', 'meetings', 'missions',
-    'music', 'news', 'notes', 'orb', 'pet', 'reminders', 'system', 'tasks', 'today', 'weather',
+    'apps', 'calendar', 'clipboard', 'clock', 'commands', 'controls', 'currency', 'disk', 'downloads',
+    'focus', 'goals', 'history', 'mcp', 'meetings', 'missions', 'music', 'news', 'notes', 'orb', 'pet',
+    'reminders', 'scratchpad', 'system', 'tasks', 'today', 'weather',
   ]);
-  assert.equal(WIDGET_TYPES.length, 19);
+  assert.equal(WIDGET_TYPES.length, 26);
   const calType = WIDGET_TYPES.find((w) => w.id === 'calendar');
   assert.equal(calType.title, 'Календарь');
   assert.equal(calType.defaultW, 6);
@@ -1001,4 +1005,45 @@ test('calendar и meetings: все 5 состояний через С3, лока
   assert.equal(tzDesk[uuid(11)].value.timeZone, 'Europe/Moscow');
   assert.equal(tzDesk[uuid(12)].value.timeZone, 'Europe/Moscow');
   assert.equal(tzDesk[uuid(12)].value.items[0].timeLabel, '10:00–11:30');
+});
+
+test('новые виджеты Главной: clock, history, controls, focus, disk, clipboard, scratchpad и шаблоны home/morning/time', () => {
+  const now = Date.parse('2026-11-12T08:00:00Z');
+  const c = data.clock({ reminders: [{ id: 'r1', text: 'Звонок', dueAt: '2026-11-12T10:00:00Z', done: false }] }, { now });
+  assert.equal(c.state, 'ok');
+  assert.equal(c.value.nextReminder.text, 'Звонок');
+
+  const h = data.history([{ summary: 'Открыл Chrome', status: 'done', at: '2026-11-12T07:55:00Z' }], { limit: 4 });
+  assert.equal(h.state, 'ok');
+  assert.equal(h.value.items.length, 1);
+  assert.equal(data.history([]).state, 'empty');
+
+  const ctrl = data.controls({ prefixMode: true, quiet: false, motion: true, voiceVolume: 0.65 });
+  assert.equal(ctrl.state, 'ok');
+  assert.equal(ctrl.value.prefixMode, true);
+  assert.equal(ctrl.value.voiceVolume, 0.65);
+
+  const foc = data.focus({ workMin: 40, breakMin: 10 });
+  assert.equal(foc.state, 'ok');
+  assert.deepEqual(foc.value, { workMin: 40, breakMin: 10 });
+
+  const dsk = data.disk({ ok: true, data: { drive: 'C:', totalBytes: 1000, freeBytes: 400 } });
+  assert.equal(dsk.state, 'ok');
+  assert.equal(dsk.value.usedPercent, 60);
+
+  const clip = data.clipboard({
+    clipboardEnabled: true,
+    clipboard: [{ id: 'c1', text: 'Скопированный фрагмент' }],
+    snippets: [{ id: 's1', trigger: '/почта', text: 'team@example.com' }],
+  });
+  assert.equal(clip.state, 'ok');
+  assert.equal(clip.value.items.length, 1);
+  assert.equal(clip.value.snippets.length, 1);
+
+  assert.equal(data.scratchpad().state, 'ok');
+
+  for (const tplId of ['home', 'morning', 'time']) {
+    const list = templateWidgets(tplId, { newId: (() => { let n = 1; return () => uuid(n++); })() });
+    assert.ok(list.length >= 5, `шаблон ${tplId} содержит набор виджетов`);
+  }
 });

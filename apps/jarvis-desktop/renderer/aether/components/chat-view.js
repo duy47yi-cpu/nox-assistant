@@ -577,9 +577,25 @@
     }
 
     function buildPartialCard(items) {
-      const card = document.createElement('div');
+      const doneCount = items.filter((p) => p.status === 'done').length;
+      const unverifiedCount = items.filter((p) => p.status === 'unverified').length;
+      const failedCount = items.filter((p) => p.status === 'failed').length;
+      const summaryParts = [];
+      if (doneCount) summaryParts.push(`Выполнено ${doneCount}`);
+      if (unverifiedCount) summaryParts.push(`Не подтверждено ${unverifiedCount}`);
+      if (failedCount) summaryParts.push(`Не удалось ${failedCount}`);
+
+      const card = document.createElement('details');
       card.className = 'ae-partial-card';
+      const summary = document.createElement('summary');
+      summary.className = 'ae-partial-summary';
+      const label = document.createElement('span');
+      label.textContent = summaryParts.join(' · ') || `Шаги: ${items.length}`;
+      const chev = icon('chevronDown', 'ae-partial-chev');
+      summary.append(label, chev);
+
       const list = document.createElement('ul');
+      list.className = 'ae-partial-list';
       for (const item of items) {
         const row = document.createElement('li');
         const status = document.createElement('span');
@@ -597,8 +613,43 @@
         row.append(status, text);
         list.append(row);
       }
-      card.append(list);
+      card.append(summary, list);
       return card;
+    }
+
+    function buildProcessNotes(notes, isActive) {
+      const list = (Array.isArray(notes) ? notes : []).map((n) => scrub(n).trim()).filter(Boolean);
+      if (!list.length) return null;
+      if (isActive) {
+        const live = document.createElement('div');
+        live.className = 'ae-process-live';
+        for (const text of list) {
+          const line = document.createElement('p');
+          line.className = 'ae-process-live-line';
+          line.textContent = text;
+          live.append(line);
+        }
+        return live;
+      }
+      const details = document.createElement('details');
+      details.className = 'ae-process-fold';
+      const sum = document.createElement('summary');
+      sum.className = 'ae-process-summary';
+      const n = list.length;
+      const word = n === 1 ? 'этап' : (n < 5 ? 'этапа' : 'этапов');
+      const lbl = document.createElement('span');
+      lbl.textContent = `Ход поиска · ${n} ${word}`;
+      sum.append(lbl, icon('chevronDown', 'ae-process-chev'));
+      const ul = document.createElement('div');
+      ul.className = 'ae-process-list';
+      for (const text of list) {
+        const p = document.createElement('p');
+        p.className = 'ae-process-item';
+        p.textContent = text;
+        ul.append(p);
+      }
+      details.append(sum, ul);
+      return details;
     }
 
     function buildClarification(options, enabled) {
@@ -880,6 +931,11 @@
         if (restoreStop) details.querySelector('.ae-live-stop')?.focus({ preventScroll: true });
       }
 
+      const processNode = buildProcessNotes(item.progressNotes, isActive);
+      if (processNode) {
+        msg.insertBefore(processNode, reply?.parentElement === msg ? reply : null);
+      }
+
       const partial = Array.isArray(item.partial) ? item.partial.filter((part) => part?.label && Object.hasOwn(PARTIAL_LABELS, part.status)) : [];
       if (partial.length) msg.append(buildPartialCard(partial));
 
@@ -1048,7 +1104,7 @@
         active.id, liveWork, active.detailsOpen, active.sources.length,
         active.actions.map((action) => [action.id, action.status, action.summary, action.evidence]),
       ]) : '';
-      const activeSig = active ? `${liveWorkSig}:${active.text}` : '';
+      const activeSig = active ? `${liveWorkSig}:${(active.progressNotes || []).length}:${active.text}` : '';
       const rebuilt = st.feedItems !== lastFeedItems || interactiveKey !== lastInteractiveKey;
 
       if (rebuilt) {

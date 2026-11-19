@@ -41,7 +41,7 @@ const { isScanRequest, isForgetRequest } = require('./src/inventory/consent');
 const { inventoryTools } = require('./src/tools/inventory');
 const { desktopTools, setSpeaker, readAloudBusy, stopReading } = require('./src/tools/desktop');
 const { seedSampleCommands } = require('./src/commands/samples');
-const { seedPackCommands, describePacks } = require('./src/commands/packs');
+const { seedPackCommands, applyPackSelection, describePacks } = require('./src/commands/packs');
 const { commandModelTools } = require('./src/tools/commands');
 const { TelegramBridge } = require('./src/telegram/bridge');
 const { remoteAllowed, remoteRefusal } = require('./src/telegram/policy');
@@ -74,6 +74,7 @@ const { studyExamTool, examReminderText } = require('./src/tools/study-exam');
 const { createTelegramStudy } = require('./src/telegram/study');
 const { createStudyInboxClient } = require('./src/telegram/study-inbox');
 const { MemoryStore, memoryContext, profileNote, backgroundBrief } = require('./src/memory/store');
+const { hashMemoryItems, buildLocalMemorySummary, buildAiMemoryPrompt, parseAiMemoryJson, parseMemoryAskIntent } = require('./src/memory/summary');
 const { learnFromTurn } = require('./src/memory/learn');
 const { ReminderStore } = require('./src/schedule/store');
 const { Scheduler, deliverReminder, showNotification } = require('./src/schedule/scheduler');
@@ -295,6 +296,7 @@ const SYSTEM_PROMPT = [
   '- презентация (.pptx) — document_write с format «pptx», title, subtitle и slides [{title, bullets, layout}]. Для содержания используй agenda, для двух или трёх параллельных идей — cards («Заголовок: текст»), для остальных — list. Если путь не указан, выбери понятное имя файла в рабочей папке. Если пользователь говорит «об этом», возьми тему и материал из последнего подходящего ответа. Если просит открыть, вызови presentation_open с путём из результата записи и сообщи, подтвердилось ли открытие;',
   '- погода — weather_now {city?}: без аргумента город берётся из настроек; погоду узнавай через weather_now, не через поиск;',
   '- яркость — screen_brightness {percent} или {change: 20 / -20}; очистка оперативной памяти — ram_trim; закрыть окно сверху — window_close_active; все окна — windows_close_all; прочитать вслух — read_clipboard_aloud: буфер по умолчанию, source "selection" — выделенное, source "file" и path — документ (txt, md, html, docx); пауза/продолжить/стоп — action "pause"/"resume"/"stop", «пауза» и «продолжай» работают и без модели; перевод того, что на экране — screen_look, переводи сам, не ищи в интернете;',
+  '- помощник текста и расширения прямо из голоса и чата: если владелец просит исправить ошибки, переписать, сократить, улучшить, оформить деловым тоном, объяснить проще или перевести скопированный / выделенный текст — сразу прочитай текст через clipboard_get (если просят заменить в буфере или «скопируй результат» — запиши готовый вариант через clipboard_set), сделай обработку сам и сразу верни чистый результат в чат. Не отправляй владельца искать кнопки в разделе «Расширения» — помогай с текстом, буфером и очисткой загрузок прямо здесь;',
   '- календарь и встречи — calendar_upcoming и calendar_briefing (утренняя сводка на сегодня): если источник не подключён, честно скажи об этом и не придумывай встречи;',
   '- программы — app_open; окна — windows_list, windows_focus; разложить окна на экране (рядом, сеткой, каскадом) — windows_arrange; прикрепить одно окно к половине экрана, развернуть или свернуть — windows_snap, только с названием окна (title); если есть ui_*, нажатия и ввод делай ими; ждать окно, файл или процесс — wait_for, а не wait; ждать элемент в окне — ui_wait; флажок или переключатель — ui_set_toggle;',
   '- память — recall; memory_about {name} — записи про человека или дело, со связями и сроками, кроме чувствительных. remember по просьбе или для важного: факт о человеке или проекте, договорённость со сроком — с полями about и until. Если владелец указал связь проекта, решения и материала, сохраняй её в links как названия соответствующих тем; не придумывай связи. Факт из файла запоминай с source (путь в рабочей папке) и quote (дословная цитата), если она есть: память сохранит проверяемую ссылку и покажет, не изменился ли файл. Профиль владельца (как к нему обращаться, чем занимается) — remember с kind «profile»: он читается всегда и не устаревает. В text профиля и договорённости пиши слова владельца так, как он их сказал («зови меня Абду»): тогда запись без вопроса. Пароли, ключи и коды не записывай.',
@@ -1763,6 +1765,21 @@ let agentModeTurn = false;
 const AGENT_MODE_NOTE =
   'Владелец включил режим «Агент» для этого хода: действуй самостоятельно, при необходимости используй инструменты в несколько шагов и проверяй результат. Не делай снимок экрана и не кликай по окнам, если задача решается обычными инструментами или размышлением; собственным окном Nox (Джарвиса) управлять нельзя.';
 
+function personaPromptNote(s) {
+  if (!s || typeof s !== 'object') return '';
+  const parts = [];
+  const addr = s.addressAs;
+  const customName = typeof s.addressName === 'string' ? s.addressName.trim().slice(0, 40) : '';
+  if (addr === 'sir') parts.push('Обращайся к владельцу уважительно на «сэр», когда обращение уместно (без навязчивых повторов в каждой фразе).');
+  else if (addr === 'miss') parts.push('Обращайся к владельцу уважительно на «мисс», когда обращение уместно (без навязчивых повторов в каждой фразе).');
+  else if (addr === 'custom' && customName) parts.push(`Обращайся к владельцу по имени «${customName}», когда обращение уместно.`);
+  const persona = s.assistantPersona;
+  if (persona === 'butler') parts.push('Тон общения: собранный и вежливый личный ассистент-дворецкий в стиле Джарвиса — спокойно, точно, с лёгкой сдержанной учтивостью.');
+  else if (persona === 'friendly') parts.push('Тон общения: тёплый, дружелюбный и поддерживающий, простыми человеческими словами.');
+  else if (persona === 'concise') parts.push('Тон общения: максимально кратко и по делу — факты, шаги и итог без лишних вступлений.');
+  return parts.join('\n');
+}
+
 // Чат — через стража бюджета: дневной лимит, цена модели, max_tokens 4096 в каждом запросе.
 // Отказ стража (err.code 'budget') агент показывает в окне ошибкой хода.
 const agent = new Agent({
@@ -1774,7 +1791,10 @@ const agent = new Agent({
   emit: emitToWindow,
   mode,
   workspace: WORKSPACE,
-  systemPrompt: () => [SYSTEM_PROMPT, STUDY_PROMPT, replyStyleNote(readSettings().replyStyle || 'rich'), appsPromptNote(), profileNote(memory), goalsBrief(goals)].filter(Boolean).join('\n'),
+  systemPrompt: () => {
+    const s = readSettings();
+    return [SYSTEM_PROMPT, STUDY_PROMPT, replyStyleNote(s.replyStyle || 'rich'), personaPromptNote(s), appsPromptNote(), profileNote(memory), goalsBrief(goals)].filter(Boolean).join('\n');
+  },
   clock: () => `Сейчас: ${new Date().toLocaleString('ru-RU', { dateStyle: 'full', timeStyle: 'short' })} (локальное время владельца).`,
   history: chats.active().history,
   turnsLog: TURNS_LOG,
@@ -3008,14 +3028,33 @@ ipcMain.handle('commands:list', (event) => {
   return currentCommandRuntime().store.list();
 });
 
-// Паки: без id — список для окна; с id — ставит команды одного пака по клику (дубли и занятые фразы пропускаются).
-ipcMain.handle('packs:install', (event, id) => {
+// Паки: без аргумента — список для окна; со строкой id — ставит весь пак;
+// с объектом { id, includeNames, removeNames } — выборочно ставит/удаляет команды пака.
+ipcMain.handle('packs:install', (event, arg) => {
   if (!fromWindow(event)) return { ok: false, error: 'forbidden' };
-  if (id == null) {
-    return { ok: true, packs: describePacks(currentCommandRuntime().store.list()) };
+  const store = currentCommandRuntime().store;
+  if (arg == null) {
+    return { ok: true, packs: describePacks(store.list()) };
   }
   try {
-    const added = seedPackCommands(currentCommandRuntime().store, [String(id)]);
+    if (typeof arg === 'object' && !Array.isArray(arg)) {
+      const id = String(arg.id || '');
+      const res = applyPackSelection(store, id, {
+        includeNames: Array.isArray(arg.includeNames) ? arg.includeNames : null,
+        removeNames: Array.isArray(arg.removeNames) ? arg.removeNames : null,
+      });
+      if (res.added.length > 0 || res.removed.length > 0) {
+        registerCommandHotkeys();
+        sendToWindow({ type: 'commands:changed' });
+      }
+      return {
+        ok: true,
+        added: res.added.length,
+        removed: res.removed.length,
+        packs: describePacks(store.list()),
+      };
+    }
+    const added = seedPackCommands(store, [String(arg)]);
     if (added.length > 0) {
       registerCommandHotkeys();
       sendToWindow({ type: 'commands:changed' });
@@ -3784,6 +3823,10 @@ ipcMain.handle('settings:get', (event) => {
     keepAwake: ['off', 'while-working', 'always'].includes(s.keepAwake) ? s.keepAwake : 'while-working',
     uiShell: s.uiShell === 'legacy' ? 'legacy' : 'aether',
     musicService: SERVICES[s.musicService] ? s.musicService : null,
+    city: typeof s.city === 'string' ? s.city.trim().slice(0, 100) : '',
+    addressAs: ['none', 'sir', 'miss', 'custom'].includes(s.addressAs) ? s.addressAs : 'none',
+    addressName: typeof s.addressName === 'string' ? s.addressName.trim().slice(0, 40) : '',
+    assistantPersona: ['default', 'butler', 'friendly', 'concise'].includes(s.assistantPersona) ? s.assistantPersona : 'default',
     workspace: workspaceHub && workspaceHub.chat() ? workspaceHub.chat().root() : WORKSPACE,
     connectedFolders: workspaceHub?.chat()?.folders() || workspaceIndex.folders,
     voiceVolume: voiceVolume(s),
@@ -3811,6 +3854,24 @@ ipcMain.handle('settings:set', (event, key, value) => {
     const words = parseWakeWords(value);
     saveSettings({ wakeWords: words });
     return { ok: true, value: words };
+  }
+  if (key === 'addressAs') {
+    const v = ['none', 'sir', 'miss', 'custom'].includes(value) ? value : null;
+    if (!v) return { ok: false };
+    saveSettings({ addressAs: v });
+    return { ok: true, value: v };
+  }
+  if (key === 'addressName') {
+    if (typeof value !== 'string') return { ok: false };
+    const clean = value.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 40);
+    saveSettings({ addressName: clean });
+    return { ok: true, value: clean };
+  }
+  if (key === 'assistantPersona') {
+    const v = ['default', 'butler', 'friendly', 'concise'].includes(value) ? value : null;
+    if (!v) return { ok: false };
+    saveSettings({ assistantPersona: v });
+    return { ok: true, value: v };
   }
   if (key === 'restInterval') {
     if (!validRestInterval(value)) return { ok: false, error: 'Выберите от 5 до 120 минут' };
@@ -3970,6 +4031,7 @@ ipcMain.handle('memory:update', (event, id, patch) => {
   try {
     const item = currentMemoryStore().update(String(id || ''), patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {});
     if (!item) return { ok: false, error: 'такой записи нет' };
+    memorySummaryCache.delete(currentWorkspaceId());
     return { ok: true, item };
   } catch (err) {
     return { ok: false, error: err.message };
@@ -3979,7 +4041,9 @@ ipcMain.handle('memory:update', (event, id, patch) => {
 ipcMain.handle('memory:remove', (event, id) => {
   if (!fromWindow(event)) return { ok: false, removed: false };
   try {
-    return { ok: true, removed: currentMemoryStore().remove(String(id || '')) };
+    const removed = currentMemoryStore().remove(String(id || ''));
+    if (removed) memorySummaryCache.delete(currentWorkspaceId());
+    return { ok: true, removed };
   } catch (err) {
     return { ok: false, removed: false, error: err.message };
   }
@@ -3989,7 +4053,127 @@ ipcMain.handle('memory:clear', (event, options) => {
   if (!fromWindow(event)) return { ok: false, error: 'forbidden' };
   if (!options || options.confirm !== true) return { ok: false, error: 'очистка не подтверждена' };
   try {
+    memorySummaryCache.delete(currentWorkspaceId());
     return { ok: true, removed: currentMemoryStore().clear() };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+// Индивидуальная «Сводка памяти» (как у ChatGPT, но строго по сохранённым записям владельца).
+const memorySummaryCache = new Map();
+
+ipcMain.handle('memory:summary', async (event, options) => {
+  if (!fromWindow(event)) return { ok: false, error: 'forbidden' };
+  const opts = options && typeof options === 'object' ? options : {};
+  const wsId = currentWorkspaceId();
+  try {
+    const items = currentMemoryStore().list(200, { includeSensitive: false, includeExpired: false });
+    const hash = hashMemoryItems(items);
+    const cached = memorySummaryCache.get(wsId);
+    if (!opts.force && cached && cached.hash === hash) {
+      return { ok: true, ...cached.data };
+    }
+    if (!items.length) {
+      const emptyRes = buildLocalMemorySummary([]);
+      memorySummaryCache.set(wsId, { hash, data: emptyRes });
+      return { ok: true, ...emptyRes };
+    }
+
+    const hasModel = Boolean(apiKey || (account && typeof account.signedIn === 'function' && account.signedIn()));
+    if (opts.useAi !== false && hasModel && runtime && runtime.guardedBrain) {
+      try {
+        const aiRes = await runtime.guardedBrain.chat({
+          messages: buildAiMemoryPrompt(items),
+          purpose: 'memory_summary',
+          maxTokens: 1200,
+        });
+        const parsed = parseAiMemoryJson(aiRes && aiRes.content);
+        if (parsed && parsed.sections.length) {
+          const data = {
+            empty: false,
+            count: items.length,
+            updatedAt: new Date().toISOString(),
+            source: 'ai',
+            sections: parsed.sections,
+            suggestions: parsed.suggestions.length ? parsed.suggestions : buildLocalMemorySummary(items).suggestions,
+          };
+          memorySummaryCache.set(wsId, { hash, data });
+          return { ok: true, ...data };
+        }
+      } catch {
+        // При сетевом сбое или лимите мягко собираем локальную персональную сводку из тех же фактов.
+      }
+    }
+
+    const localData = buildLocalMemorySummary(items);
+    memorySummaryCache.set(wsId, { hash, data: localData });
+    return { ok: true, ...localData };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('memory:ask', async (event, rawText) => {
+  if (!fromWindow(event)) return { ok: false, error: 'forbidden' };
+  const store = currentMemoryStore();
+  const wsId = currentWorkspaceId();
+  const intent = parseMemoryAskIntent(rawText);
+  if (intent.type === 'empty') return { ok: false, error: 'Введите запрос или факт для памяти' };
+  try {
+    if (intent.type === 'remember') {
+      const saved = store.add({ text: intent.fact, kind: intent.kind || 'note' });
+      memorySummaryCache.delete(wsId);
+      return { ok: true, action: 'saved', changed: true, item: saved, reply: `Запомнил: «${saved.text}». Сводка обновлена.` };
+    }
+    if (intent.type === 'forget') {
+      const hits = store.search(intent.query, 5, { includeSensitive: false, includeExpired: true });
+      if (!hits.length) {
+        return { ok: true, action: 'none', changed: false, reply: `В памяти не нашлось записей про «${intent.query}».` };
+      }
+      let removed = 0;
+      for (const h of hits.slice(0, 3)) {
+        if (store.remove(h.id)) removed += 1;
+      }
+      memorySummaryCache.delete(wsId);
+      return {
+        ok: true,
+        action: 'removed',
+        changed: removed > 0,
+        removed,
+        reply: removed === 1 ? `Убрал из памяти: «${hits[0].text}».` : `Убрал подходящие записи (${removed} шт.).`,
+      };
+    }
+
+    // Открытый вопрос о себе или просьба что-то предложить на основе памяти
+    const items = store.list(120, { includeSensitive: false, includeExpired: false });
+    const hasModel = Boolean(apiKey || (account && typeof account.signedIn === 'function' && account.signedIn()));
+    if (hasModel && runtime && runtime.guardedBrain) {
+      const factLines = items.length
+        ? items.map((it, i) => `${i + 1}. ${it.text}`).join('\n')
+        : 'Память пока пуста.';
+      try {
+        const res = await runtime.guardedBrain.chat({
+          messages: [
+            {
+              role: 'system',
+              content: 'Ты помощник Nox. Ответь владельцу по делу, на русском и на «ты», опираясь строго на его записи памяти ниже (не придумывай факты). Если владелец просит запомнить или исправить факт, коротко подтверди суть. Ответ держи компактным (2–5 предложений).',
+            },
+            {
+              role: 'user',
+              content: `Мои записи памяти:\n${factLines}\n\nЗапрос владельца: ${intent.text}`,
+            },
+          ],
+          purpose: 'memory_ask',
+          maxTokens: 600,
+        });
+        const reply = res && typeof res.content === 'string' ? res.content.trim() : '';
+        if (reply) return { ok: true, action: 'answer', changed: false, reply };
+      } catch {
+        // Если модель недоступна — откроем вопрос в основном чате.
+      }
+    }
+    return { ok: true, action: 'chat', changed: false, openInChat: true, prompt: intent.text };
   } catch (err) {
     return { ok: false, error: err.message };
   }
@@ -4173,8 +4357,24 @@ async function buildDeskSources(workspaceId) {
   try { missionList = missions.list().filter((m) => (m.workspaceId || 'default') === workspaceId); } catch (err) { console.warn(`стол: миссии не прочитаны: ${err.message}`); }
   let commandList = [];
   try {
-    commandList = currentCommandRuntime().store.list().map((c) => ({ name: c.name, enabled: c.enabled !== false, lastRunAt: c.lastRunAt || null }));
+    commandList = currentCommandRuntime().store.list().map((c) => ({ id: c.id, name: c.name, folder: c.folder || null, enabled: c.enabled !== false, lastRunAt: c.lastRunAt || null }));
   } catch (err) { console.warn(`стол: команды не прочитаны: ${err.message}`); }
+  let journalList = [];
+  try {
+    const raw = tailJsonl(path.join(DATA_DIR, 'journal.jsonl'), 16);
+    journalList = Array.isArray(raw) ? raw.slice().reverse() : [];
+  } catch (err) { console.warn(`стол: журнал не прочитан: ${err.message}`); }
+  let diskSnap = null;
+  try {
+    const diskTool = tools.get('disk_free_space');
+    if (diskTool && typeof diskTool.run === 'function') {
+      diskSnap = await diskTool.run({}, { workspace: WORKSPACE });
+    }
+  } catch { diskSnap = null; }
+  let clipList = [];
+  try { clipList = clipboardHistory.list({ limit: 8 }); } catch { clipList = []; }
+  let snipList = [];
+  try { snipList = snippets.list(); } catch { snipList = []; }
   let goalList = [];
   try { goalList = goals.list({ status: 'active', limit: 20 }); } catch (err) { console.warn(`стол: цели не прочитаны: ${err.message}`); }
   let noteList = [];
@@ -4217,6 +4417,19 @@ async function buildDeskSources(workspaceId) {
     mcp: mcpState,
     news: newsSource,
     calendar: calendarSource,
+    journal: journalList,
+    disk: diskSnap,
+    clipboard: clipList,
+    clipboardEnabled: settings.clipboardHistory === true,
+    snippets: snipList,
+    settings: {
+      prefixMode: settings.prefixMode === true,
+      quiet: settings.quiet === true,
+      motion: settings.motion !== false,
+      alwaysOnTop: settings.alwaysOnTop === true,
+      fieldDictation: settings.fieldDictation !== false,
+      voiceVolume: voiceVolume(settings),
+    },
   };
 }
 

@@ -8,7 +8,7 @@
 
   const MODELS = [['fast', 'Быстрая'], ['smart', 'Умная']];
   const LEVELS = [['low', 'Кратко'], ['medium', 'Обычно'], ['high', 'Глубоко']];
-  const SHORT = { low: 'думает кратко', medium: 'думает обычно', high: 'думает глубоко' };
+  const SHORT = { low: 'кратко', medium: 'обычно', high: 'глубоко' };
   const COST = {
     low: 'Обычный расход лимита',
     medium: 'Лимит тратится в 1,5 раза быстрее',
@@ -19,7 +19,15 @@
     smart: 'Сильнее в сложных поручениях и длинных текстах.',
   };
   const DICT_LABELS = { listening: 'Слушаю', quiet: 'Только имя', off: 'Микрофон выкл' };
+  const DICT_SHORT = { listening: 'Слушаю', quiet: 'По имени', off: 'Выкл' };
   const fileSizeNumber = new Intl.NumberFormat('ru', { maximumFractionDigits: 1 });
+
+  function fileExtBadge(name) {
+    const raw = String(name || '');
+    const dot = raw.lastIndexOf('.');
+    if (dot <= 0 || dot >= raw.length - 1) return 'ФАЙЛ';
+    return raw.slice(dot + 1, dot + 6).toUpperCase();
+  }
 
   function formatFileSize(bytes) {
     if (!Number.isFinite(bytes) || bytes < 0) return '';
@@ -43,6 +51,66 @@
     const filesRow = document.createElement('div');
     filesRow.className = 'ae-files-row';
     filesRow.hidden = true;
+
+    // Живая полоса записи голоса (появляется только при активном микрофоне)
+    const voiceBar = document.createElement('div');
+    voiceBar.className = 'ae-voice-bar';
+    voiceBar.hidden = true;
+    voiceBar.setAttribute('aria-live', 'polite');
+    const waveBars = document.createElement('span');
+    waveBars.className = 'ae-voice-wave';
+    waveBars.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 7; i += 1) waveBars.append(document.createElement('i'));
+    const voiceLabel = document.createElement('span');
+    voiceLabel.className = 'ae-voice-bar-label';
+    voiceBar.append(waveBars, voiceLabel);
+
+    // Оверлей перетаскивания файлов прямо в композер
+    const dropOverlay = document.createElement('div');
+    dropOverlay.className = 'ae-composer-drop';
+    dropOverlay.hidden = true;
+    dropOverlay.setAttribute('aria-hidden', 'true');
+    dropOverlay.append(icon('paperclip'), 'Отпустите файлы, чтобы прикрепить');
+
+    let dragDepth = 0;
+    const hasDraggedFiles = (ev) => {
+      const types = ev.dataTransfer && ev.dataTransfer.types;
+      return Boolean(types && (Array.from(types).includes('Files')));
+    };
+    wrap.addEventListener('dragenter', (ev) => {
+      if (!hasDraggedFiles(ev)) return;
+      ev.preventDefault();
+      dragDepth += 1;
+      wrap.classList.add('is-dragover');
+      dropOverlay.hidden = false;
+    });
+    wrap.addEventListener('dragover', (ev) => {
+      if (!hasDraggedFiles(ev)) return;
+      ev.preventDefault();
+      if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+    });
+    wrap.addEventListener('dragleave', (ev) => {
+      if (!hasDraggedFiles(ev)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) {
+        wrap.classList.remove('is-dragover');
+        dropOverlay.hidden = true;
+      }
+    });
+    wrap.addEventListener('drop', (ev) => {
+      if (!hasDraggedFiles(ev)) return;
+      ev.preventDefault();
+      dragDepth = 0;
+      wrap.classList.remove('is-dragover');
+      dropOverlay.hidden = true;
+      const dropped = Array.from((ev.dataTransfer && ev.dataTransfer.files) || [])
+        .filter((f) => f && typeof f.path === 'string' && f.path)
+        .map((f) => ({ path: f.path, name: f.name || f.path.split(/[\\/]/).pop(), size: Number(f.size) || 0 }));
+      if (dropped.length) {
+        store.addDraftFiles(dropped);
+        ta.focus({ preventScroll: true });
+      }
+    });
 
     // Многострочный ввод
     const ta = document.createElement('textarea');
@@ -133,6 +201,12 @@
     dictModeBtn.className = 'ae-dict-chip';
     dictModeBtn.hidden = true;
     dictModeBtn.setAttribute('aria-label', 'Переключить режим микрофона');
+    const dictDot = document.createElement('span');
+    dictDot.className = 'ae-dict-dot';
+    dictDot.setAttribute('aria-hidden', 'true');
+    const dictText = document.createElement('span');
+    dictText.className = 'ae-dict-text';
+    dictModeBtn.append(dictDot, dictText);
     dictModeBtn.addEventListener('click', () => store.cycleDictationMode());
 
     const agentBtn = document.createElement('button');
@@ -281,7 +355,7 @@
     });
 
     pickWrap.append(pickTrigger, pickPanel);
-    leftTools.append(attachBtn, regionBtn, dictModeBtn, agentBtn, pickWrap);
+    leftTools.append(attachBtn, regionBtn, agentBtn, pickWrap);
 
     const rightTools = document.createElement('div');
     rightTools.className = 'ae-composer-send-wrap';
@@ -299,9 +373,9 @@
       }
     });
 
-    rightTools.append(micBtn, sendBtn);
+    rightTools.append(dictModeBtn, micBtn, sendBtn);
     footer.append(leftTools, rightTools);
-    wrap.append(filesRow, ta, footer);
+    wrap.append(dropOverlay, filesRow, voiceBar, ta, footer);
 
     async function triggerSend(rawToSend = ta.value, files = store.state.currentDraftFiles) {
       const st = store.state;
@@ -350,10 +424,22 @@
       for (const f of files) {
         const chip = document.createElement('span');
         chip.className = 'ae-file-chip';
+        const badge = document.createElement('span');
+        badge.className = 'ae-file-ext';
+        badge.textContent = fileExtBadge(f.name);
+        const meta = document.createElement('span');
+        meta.className = 'ae-file-meta';
         const nm = document.createElement('span');
         nm.className = 'ae-file-name';
+        nm.textContent = f.name || 'Файл';
+        meta.append(nm);
         const size = formatFileSize(f.size);
-        nm.textContent = size ? `${f.name} · ${size}` : f.name;
+        if (size) {
+          const sz = document.createElement('span');
+          sz.className = 'ae-file-size';
+          sz.textContent = size;
+          meta.append(sz);
+        }
         const rm = document.createElement('button');
         rm.type = 'button';
         rm.className = 'ae-file-rm';
@@ -363,7 +449,7 @@
           store.removeDraftFile(f.path);
           ta.focus({ preventScroll: true });
         });
-        chip.append(nm, rm);
+        chip.append(badge, meta, rm);
         filesRow.append(chip);
       }
     }
@@ -410,12 +496,17 @@
       dictModeBtn.hidden = !dictEnabled;
       if (dictEnabled) {
         const dMode = !recording ? 'off' : namedMode ? 'quiet' : 'listening';
-        dictModeBtn.textContent = dictError ? 'Микрофон не готов' : DICT_LABELS[dMode];
-        dictModeBtn.dataset.dmode = dMode;
-        dictModeBtn.title = dictError || 'Переключить режим микрофона (Ctrl+Alt+M)';
+        dictText.textContent = dictError ? 'Ошибка' : DICT_SHORT[dMode];
+        dictModeBtn.dataset.dmode = dictError ? 'error' : dMode;
+        dictModeBtn.title = dictError || `${DICT_LABELS[dMode]} · переключить (Ctrl+Alt+M)`;
         dictModeBtn.setAttribute('aria-label', dictError
           ? `Режим микрофона: ${dictError}. Переключить`
           : `Режим микрофона: ${DICT_LABELS[dMode]}. Переключить (Ctrl+Alt+M)`);
+      }
+
+      voiceBar.hidden = !recording;
+      if (recording) {
+        voiceLabel.textContent = namedMode ? 'Жду обращение «Джарвис»…' : 'Слушаю…';
       }
 
       const agentActive = Boolean(st.agentMode);

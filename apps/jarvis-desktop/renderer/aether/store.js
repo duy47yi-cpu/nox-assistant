@@ -548,6 +548,7 @@
           kind: 'assistant',
           userPhrase: lastFeedUserPhrase(),
           text: '',
+          progressNotes: [],
           actions: [],
           actionsMap: new Map(),
           sources: [],
@@ -557,6 +558,7 @@
       } else if (!state.activeTurn.userPhrase) {
         state.activeTurn.userPhrase = lastFeedUserPhrase();
       }
+      if (!Array.isArray(state.activeTurn.progressNotes)) state.activeTurn.progressNotes = [];
       return state.activeTurn;
     }
 
@@ -596,12 +598,22 @@
           ? { ...a, status: 'cancelled' }
           : { ...a }
       ));
+      const progressNotes = Array.isArray(t.progressNotes)
+        ? t.progressNotes.map((n) => sanitizeServiceText(n, finalizedActions)).filter(Boolean)
+        : [];
+      let finalText = sanitizeServiceText(t.text, finalizedActions);
+      let finalNotes = progressNotes;
+      if (!finalText && finalNotes.length) {
+        finalText = finalNotes.at(-1);
+        finalNotes = finalNotes.slice(0, -1);
+      }
       state.feedItems = [...state.feedItems, {
         id: t.id,
         kind: 'assistant',
         at: doneAt,
         userPhrase: String(t.userPhrase || lastFeedUserPhrase() || '').trim(),
-        text: sanitizeServiceText(t.text, finalizedActions),
+        text: finalText,
+        progressNotes: finalNotes,
         actions: finalizedActions,
         sources: t.sources.slice(),
         searchSources: options.searchSources || [],
@@ -659,6 +671,13 @@
     function handleToolEvent(ev) {
       const turn = ensureActiveTurn();
       if (ev.type === 'tool_start' || ev.type === 'approval_request') {
+        // Промежуточная фраза модели перед запуском инструмента («Ищу…», «Проверяю…») уходит в ход процесса,
+        // чтобы во время работы быть на виду, а после итогового ответа автоматически свернуться.
+        const spokenBeforeTool = String(turn.text || '').trim();
+        if (spokenBeforeTool) {
+          turn.progressNotes.push(spokenBeforeTool);
+          turn.text = '';
+        }
         const id = ev.type === 'approval_request' ? (ev.callId || ev.id) : ev.id;
         const name = ev.name || ev.tool || '';
         const target = ev.args?.name || (typeof ev.target === 'string' ? ev.target : ev.target?.name);
@@ -1200,17 +1219,56 @@
         state.activeTurn = null;
         state.lastUserPhrase = '';
         let prevUserPhrase = '';
-        const mapped = arr.map((m) => {
+        let pendingNotes = [];
+        const mapped = [];
+        const flushOrphanNotes = () => {
+          if (!pendingNotes.length) return;
+          const tail = pendingNotes.at(-1);
+          const rest = pendingNotes.slice(0, -1);
+          pendingNotes = [];
+          mapped.push({
+            id: nextId('a'),
+            kind: 'assistant',
+            userPhrase: prevUserPhrase,
+            text: tail,
+            progressNotes: rest,
+            actions: [],
+            sources: [],
+            searchSources: [],
+            artifacts: [],
+            clarification: [],
+            partial: [],
+            detailsOpen: false,
+            savedCommandId: null,
+            savedCommandName: '',
+            savedCommandError: '',
+            savingCommand: false,
+          });
+        };
+        for (let i = 0; i < arr.length; i += 1) {
+          const m = arr[i];
           if (m.role === 'user') {
+            flushOrphanNotes();
             const parsed = parseUserHistory(m.text);
             prevUserPhrase = String(parsed.text || '').trim();
-            return { id: nextId('u'), kind: 'user', text: parsed.text, files: parsed.names.map((n) => ({ name: n })) };
+            mapped.push({ id: nextId('u'), kind: 'user', text: parsed.text, files: parsed.names.map((n) => ({ name: n })) });
+            continue;
           }
-          return {
+          const txt = String(m.text || '').trim();
+          const nextRow = arr[i + 1];
+          const hasFollowingAssistant = Boolean(nextRow && nextRow.role === 'assistant');
+          if ((m.intermediate === true || hasFollowingAssistant) && txt && !(m.artifacts?.length || m.clarification?.length || m.partial?.length || m.searchSources?.length)) {
+            pendingNotes.push(txt);
+            continue;
+          }
+          const notes = pendingNotes.slice();
+          pendingNotes = [];
+          mapped.push({
             id: nextId('a'),
             kind: 'assistant',
             userPhrase: prevUserPhrase,
             text: String(m.text || ''),
+            progressNotes: notes,
             actions: [],
             sources: [],
             searchSources: Array.isArray(m.searchSources) ? m.searchSources : [],
@@ -1222,8 +1280,9 @@
             savedCommandName: '',
             savedCommandError: '',
             savingCommand: false,
-          };
-        });
+          });
+        }
+        flushOrphanNotes();
         state.feedItems = time.withTurnTimes(mapped, messageTimes.get(chatId));
       } catch (err) {
         if (mySeq === histSeq) toast(`История не загрузилась: ${bridge.errText(err)}`, 'error');

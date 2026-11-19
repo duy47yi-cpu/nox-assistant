@@ -119,7 +119,7 @@
     return 'rgba(' + r + ', ' + g + ', ' + b + ', ' + alpha + ')';
   }
 
-  function createMcpView({ store, bridge }) {
+  function createMcpView({ store, bridge, onSendPrompt, onOpenDraftCommand }) {
     const { icon } = window.NoxAetherIcons;
 
     const root = document.createElement('section');
@@ -128,7 +128,7 @@
     root.hidden = true;
     root.setAttribute('aria-label', 'Дополнения');
 
-    let activeTab = 'plugins'; // 'plugins' | 'commands' | 'voices'
+    let activeTab = 'plugins'; // 'plugins' | 'commands' | 'extensions' | 'voices'
     let onlyInstalled = false;
     let pluginQuery = '';
     let commandQuery = '';
@@ -158,6 +158,7 @@
     for (const [id, text] of [
       ['plugins', 'Плагины'],
       ['commands', 'Команды'],
+      ['extensions', 'Расширения'],
       ['voices', 'Озвучка'],
     ]) {
       const btn = document.createElement('button');
@@ -202,7 +203,7 @@
     root.append(topBar, contentHost);
 
     function setTab(nextTab) {
-      if (!['plugins', 'commands', 'voices'].includes(nextTab)) return;
+      if (!['plugins', 'commands', 'extensions', 'voices'].includes(nextTab)) return;
       activeTab = nextTab;
       renderBody();
     }
@@ -213,8 +214,9 @@
         btn.classList.toggle('is-active', active);
         btn.setAttribute('aria-selected', String(active));
       }
-      instToggleLabel.hidden = activeTab === 'voices';
-      installedCount.hidden = activeTab === 'voices';
+      const hideCount = activeTab === 'voices' || activeTab === 'extensions';
+      instToggleLabel.hidden = hideCount;
+      installedCount.hidden = hideCount;
       installedCount.textContent = 'Установлено: ' + installedN + '/' + totalN;
     }
 
@@ -339,6 +341,26 @@
       box.className = 'lx-empty-box';
       box.textContent = text;
       return box;
+    }
+
+    function inspectPackItem(item) {
+      const found = serverPacks.find((pack) => pack && pack.id === item.packId);
+      if (found && window.NoxAetherPackModal) {
+        window.NoxAetherPackModal.openPackInspectorModal({
+          pack: found,
+          store,
+          bridge,
+          onApplied: async () => {
+            await refreshPacks();
+            renderBody();
+          },
+          onDraftCreated: (draftCmd) => {
+            if (typeof onOpenDraftCommand === 'function') onOpenDraftCommand(draftCmd);
+          },
+        });
+        return;
+      }
+      installPackItem(item);
     }
 
     function installPackItem(item) {
@@ -1202,21 +1224,19 @@
         desc.textContent = item.desc;
         info.append(titleRow, desc);
         card.append(box, info);
-        if (!item.installed) {
-          const act = document.createElement('div');
-          act.className = 'lx-addon-act';
-          const install = document.createElement('button');
-          install.type = 'button';
-          install.className = 'lx-pill-btn lx-pill-primary';
-          install.textContent = 'Установить';
-          install.addEventListener('click', (event) => {
-            event.stopPropagation();
-            installPackItem(item);
-          });
-          act.append(install);
-          card.append(act);
-        }
-        const activate = () => { if (!item.installed) installPackItem(item); };
+        const act = document.createElement('div');
+        act.className = 'lx-addon-act';
+        const install = document.createElement('button');
+        install.type = 'button';
+        install.className = item.installed ? 'lx-pill-btn lx-pill-secondary' : 'lx-pill-btn lx-pill-primary';
+        install.textContent = item.installed ? 'Состав' : 'Открыть';
+        install.addEventListener('click', (event) => {
+          event.stopPropagation();
+          inspectPackItem(item);
+        });
+        act.append(install);
+        card.append(act);
+        const activate = () => inspectPackItem(item);
         card.addEventListener('click', activate);
         card.addEventListener('keydown', (event) => {
           if (event.key === 'Enter' || event.key === ' ') {
@@ -1324,8 +1344,26 @@
       contentHost.replaceChildren(wrap);
     }
 
+    let extPanel = null;
+    function renderExtensions() {
+      syncTabsHeader(0, 0);
+      if (!extPanel && typeof window !== 'undefined' && window.NoxAetherExtensionsPanel) {
+        extPanel = window.NoxAetherExtensionsPanel.createExtensionsPanel({ store, bridge, onSendPrompt });
+      }
+      if (!extPanel) {
+        const p = document.createElement('p');
+        p.className = 'lx-hint';
+        p.textContent = 'Панель расширений недоступна.';
+        contentHost.replaceChildren(p);
+        return;
+      }
+      contentHost.replaceChildren(extPanel.el);
+      extPanel.load();
+    }
+
     function renderBody() {
       if (activeTab === 'voices') renderVoices();
+      else if (activeTab === 'extensions') renderExtensions();
       else if (activeTab === 'commands') renderCommands();
       else renderPlugins();
     }

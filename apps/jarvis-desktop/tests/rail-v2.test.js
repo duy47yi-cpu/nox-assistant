@@ -179,14 +179,14 @@ test('широкий экран: колонка под панель, узкий 
   assert.match(compact, /--rlx-icon:\s*22px/);
 });
 
-test('токены рейки определены для всех 26 тем из IDS и AETHER_IDS', () => {
+test('токены рейки определены для всех 32 тем из IDS и AETHER_IDS', () => {
   const boot = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'theme-boot.js'), 'utf8');
   const readIds = (name) => {
     const block = new RegExp('const ' + name + ' = \\[([\\s\\S]*?)\\];').exec(boot);
     return block ? [...block[1].matchAll(/'([^']+)'/g)].map((match) => match[1]) : [];
   };
   const ids = [...readIds('IDS'), ...readIds('AETHER_IDS')].filter((id) => id !== 'system');
-  assert.equal(ids.length, 26, 'в IDS и AETHER_IDS должно быть 26 настоящих тем');
+  assert.equal(ids.length, 32, 'в IDS и AETHER_IDS должно быть 32 настоящих тем');
   const themes = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'themes.css'), 'utf8');
   const missing = ids.filter((id) => !themes.includes('[data-theme="' + id + '"]'));
   assert.deepEqual(missing, [], 'у каждой темы должны быть токены в themes.css');
@@ -206,7 +206,7 @@ test('режим --rail-themes проверяет все темы, контра�
   assert.match(qa, /async function runRailThemesQa/);
   assert.match(qa, /readIds\('IDS'\)/);
   assert.match(qa, /readIds\('AETHER_IDS'\)/);
-  assert.match(qa, /themeIds\.length === 26/);
+  assert.match(qa, /themeIds\.length === 32/);
   assert.match(qa, /item\.min < 4\.5/);
   assert.match(qa, /'rail-theme-' \+ id \+ '-1200x720\.png'/);
   assert.match(qa, /'rail-theme-' \+ id \+ '-864x520\.png'/);

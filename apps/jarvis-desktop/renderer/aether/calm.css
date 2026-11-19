@@ -37,7 +37,7 @@ html[data-aether][data-theme="dark"] {
   --ae-focus-ring: color-mix(in srgb, var(--lx-accent-glow, #5070DD) 55%, #FFFFFF);
 }
 
-html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"]) {
+html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"], [data-theme="frost"]) {
   --ae-focus-ring: var(--focus, var(--hue, var(--accent)));
   --ae-line-thin: color-mix(in srgb, var(--border) 55%, transparent);
   --ae-line-soft: color-mix(in srgb, var(--border) 40%, transparent);
@@ -48,7 +48,7 @@ html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="pap
 }
 
 /* Единое видимое кольцо фокуса 2 px на всех клавиатурно-доступных элементах (без двойной рамки на контейнерах с tabindex="-1") */
-html[data-aether][data-theme] .ae-body :is(button, input:not(.ae-textarea), select, textarea:not(.ae-textarea), a, summary, [tabindex]:not([tabindex="-1"])):not(.ae-approval-card):focus-visible {
+html[data-aether][data-theme] .ae-body :is(button, input:not(.ae-textarea):not(.ae-pal-input), select, textarea:not(.ae-textarea), a, summary, [tabindex]:not([tabindex="-1"])):not(.ae-approval-card):focus-visible {
   outline: 2px solid var(--ae-focus-ring);
   outline-offset: 2px;
 }
@@ -199,7 +199,7 @@ html[data-aether][data-theme] .lx-modal-foot {
   border-color: var(--ae-line-thin);
 }
 
-html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"]) .ae-rail-v2 {
+html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"], [data-theme="frost"]) .ae-rail-v2 {
   --rlx-shadow: 0 4px 16px color-mix(in srgb, var(--text) 5%, transparent);
   --rlx-line: color-mix(in srgb, var(--border) 62%, transparent);
   --rlx-pill-bg: color-mix(in srgb, var(--surface) 95%, var(--bg));
@@ -207,7 +207,7 @@ html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="pap
     0 8px 20px color-mix(in srgb, var(--text) 10%, transparent);
 }
 
-html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"]) .ae-utility-rail {
+html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"], [data-theme="frost"]) .ae-utility-rail {
   background: color-mix(in srgb, var(--surface) 74%, var(--bg));
 }
 
@@ -310,7 +310,7 @@ html[data-aether][data-theme] .ae-sidebar-wrap.is-open .ae-sidebar {
   background: color-mix(in srgb, var(--surface) 30%, transparent);
 }
 
-html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"]) .ae-chat-view {
+html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"], [data-theme="frost"]) .ae-chat-view {
   background: color-mix(in srgb, var(--surface) 62%, transparent);
   border-color: var(--ae-line-thin);
 }
@@ -405,8 +405,7 @@ html[data-aether] .ae-chat-view .ae-user-bubble {
   color: var(--text-3);
 }
 
-.ae-chat-view .ae-error-card,
-.ae-partial-card {
+.ae-chat-view .ae-error-card {
   padding: 12px 14px;
   border-radius: var(--ae-r-card);
   border: 1px solid color-mix(in srgb, var(--outcome-color) 28%, var(--ae-line-thin));
@@ -417,7 +416,7 @@ html[data-aether] .ae-chat-view .ae-user-bubble {
   gap: 8px;
 }
 .ae-partial-state {
-  font-size: var(--ae-fs-meta);
+  font-size: var(--ae-fs-cap);
   font-weight: 600;
 }
 .ae-partial-reason,
@@ -530,27 +529,265 @@ html[data-aether] .ae-chat-view .ae-user-bubble {
 /* ── 6. Поле ввода: специфичность (0,1,0) для сохранения data-glass="off" ── */
 .ae-composer-dock { padding: 10px 0 20px; }
 .ae-composer {
-  border-radius: 24px;
-  padding: 12px 14px 10px;
-  background: color-mix(in srgb, var(--surface) 44%, transparent);
-  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
-  box-shadow: 0 10px 28px color-mix(in srgb, var(--text) 7%, rgba(0, 0, 0, 0.14));
+  border-radius: 22px;
+  padding: 13px 15px 11px;
+  background: color-mix(in srgb, var(--surface) 64%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 13%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #FFFFFF 9%, transparent),
+    0 12px 32px color-mix(in srgb, var(--text) 7%, rgba(0, 0, 0, 0.18));
+  backdrop-filter: var(--glass-composer, blur(18px) saturate(140%));
+  -webkit-backdrop-filter: var(--glass-composer, blur(18px) saturate(140%));
+  transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
 }
 
-html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"]):not([data-glass="off"]) .ae-composer {
-  background: color-mix(in srgb, var(--surface) 64%, transparent);
-  border-color: color-mix(in srgb, var(--border) 72%, transparent);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 6%, transparent);
+html[data-aether]:is([data-theme="light"], [data-theme="snow"], [data-theme="paper"], [data-theme="ceramic"], [data-theme="sage"], [data-theme="graphite-day"], [data-theme="linen"], [data-theme="lavender"], [data-theme="sky"], [data-theme="rose-day"], [data-theme="frost"]):not([data-glass="off"]) .ae-composer {
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  border-color: color-mix(in srgb, var(--border) 78%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 10px 26px color-mix(in srgb, var(--text) 7%, transparent);
 }
 
 .ae-composer:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 44%, var(--border));
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #FFFFFF 12%, transparent),
+    0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent),
+    0 14px 36px color-mix(in srgb, var(--text) 8%, rgba(0, 0, 0, 0.2));
 }
-.ae-textarea { font-size: var(--ae-fs-read); }
-.ae-composer-footer { margin-top: 8px; }
+.ae-composer.is-dragover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.ae-composer-drop {
+  position: absolute;
+  inset: 5px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 17px;
+  border: 1.5px dashed var(--accent);
+  background: color-mix(in srgb, var(--surface) 92%, var(--accent) 8%);
+  color: var(--text);
+  font-size: var(--ae-fs-ui);
+  font-weight: 500;
+  pointer-events: none;
+}
+.ae-composer-drop[hidden] { display: none; }
+
+.ae-files-row { gap: 8px; margin-bottom: 10px; }
+.ae-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px 5px 6px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--surface-2) 86%, transparent);
+  border: 1px solid var(--ae-line-thin);
+  max-width: 240px;
+}
+.ae-file-ext {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+.ae-file-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.ae-file-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ae-file-size {
+  font-size: 10.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.ae-file-rm {
+  border-radius: 6px;
+  width: 20px;
+  height: 20px;
+  justify-content: center;
+  align-items: center;
+}
+.ae-file-rm:hover {
+  background: var(--ae-chip-hover);
+  color: var(--text);
+}
+
+.ae-voice-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  font-size: var(--ae-fs-meta);
+  color: var(--text);
+}
+.ae-voice-bar[hidden] { display: none; }
+.ae-voice-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+}
+.ae-voice-wave i {
+  display: block;
+  width: 2.5px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: aeVoiceBar 0.9s ease-in-out infinite alternate;
+}
+.ae-voice-wave i:nth-child(2) { height: 12px; animation-delay: 0.12s; }
+.ae-voice-wave i:nth-child(3) { height: 15px; animation-delay: 0.24s; }
+.ae-voice-wave i:nth-child(4) { height: 9px; animation-delay: 0.36s; }
+.ae-voice-wave i:nth-child(5) { height: 14px; animation-delay: 0.18s; }
+.ae-voice-wave i:nth-child(6) { height: 10px; animation-delay: 0.3s; }
+.ae-voice-wave i:nth-child(7) { height: 6px; animation-delay: 0.42s; }
+@keyframes aeVoiceBar {
+  from { transform: scaleY(0.45); opacity: 0.65; }
+  to { transform: scaleY(1.15); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ae-voice-wave i { animation: none !important; }
+}
+html[data-animations="off"] .ae-voice-wave i { animation: none !important; }
+
+.ae-textarea {
+  font-size: var(--ae-fs-read);
+  padding: 2px 2px 4px;
+  line-height: 1.52;
+}
+.ae-composer-footer { margin-top: 8px; gap: 6px; }
+.ae-composer-tools { gap: 4px; }
+.ae-composer-send-wrap { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.ae-tool-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  transition: background-color .14s ease, color .14s ease, border-color .14s ease, transform .1s ease;
+}
+.ae-tool-btn:hover {
+  background: var(--ae-chip-hover);
+  border-color: var(--ae-line-soft);
+  color: var(--text);
+}
+.ae-tool-btn:active,
+.ae-agent-toggle:active,
+.ae-pick-trigger:active,
+.ae-dict-chip:active,
+.ae-mic-btn:active:not(:disabled),
+.ae-send-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
 .ae-agent-toggle,
 .ae-pick-trigger {
-  font-size: var(--ae-fs-meta);
+  height: 29px;
+  padding: 0 9px;
+  gap: 4px;
+  border-radius: var(--ae-r-pill);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-chip-bg);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+.ae-pick-trigger .pick-trigger-text { white-space: nowrap; }
+.ae-agent-toggle:hover,
+.ae-pick-trigger:hover {
+  background: var(--ae-chip-hover);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  color: var(--text);
+}
+.ae-agent-toggle.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
+  color: var(--text);
+}
+.ae-agent-toggle.is-active .ae-ico { color: var(--accent); }
+
+.ae-dict-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--ae-r-pill);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-chip-bg);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+.ae-dict-chip:hover {
+  background: var(--ae-chip-hover);
+  color: var(--text);
+}
+.ae-dict-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-3);
+  flex-shrink: 0;
+}
+.ae-dict-chip[data-dmode="listening"] {
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+  color: var(--text);
+}
+.ae-dict-chip[data-dmode="listening"] .ae-dict-dot { background: var(--ok); }
+.ae-dict-chip[data-dmode="quiet"] {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--text);
+}
+.ae-dict-chip[data-dmode="quiet"] .ae-dict-dot { background: var(--accent); }
+.ae-dict-chip[data-dmode="error"] .ae-dict-dot { background: var(--warn); }
+
+.ae-send-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  transition: filter .14s ease, transform .1s ease, opacity .14s ease;
+}
+.ae-send-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.ae-pick-panel {
+  border-radius: 16px;
+  border: 1px solid var(--ae-line-thin);
+  background: color-mix(in srgb, var(--surface) 97%, var(--bg));
+  box-shadow: var(--shadow-dialog, 0 18px 46px rgba(0, 0, 0, 0.36));
+}
+.ae-pick-panel .seg-opt input:checked + span {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
 }
 
 /* ── 7. Сцена сферы и тихие часы (164 px обычная / 64 px компакт) ── */
@@ -2342,4 +2579,2346 @@ html[data-aether][data-theme] .ae-cp-foot {
   justify-content: flex-end;
   gap: 8px;
   padding-top: 4px;
+}
+
+/* ── Живые арт-фоны и сохранённые стили в Настройках ── */
+html[data-aether][data-theme] .ae-art-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+}
+html[data-aether][data-theme] .ae-art-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 5px 5px 7px;
+  border-radius: var(--ae-r-md);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-card-bg-2);
+  color: var(--text-2);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+html[data-aether][data-theme] .ae-art-card:hover {
+  background: var(--ae-chip-hover);
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-art-card.is-active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-art-thumb {
+  display: block;
+  height: 44px;
+  border-radius: 6px;
+  border: 1px solid var(--ae-line-soft);
+  background: var(--bg);
+}
+html[data-aether][data-theme] .ae-art-thumb-none {
+  background: repeating-linear-gradient(-45deg, var(--surface-2) 0 6px, var(--surface) 6px 12px);
+}
+html[data-aether][data-theme] .ae-art-thumb-starry {
+  background: radial-gradient(circle at 28% 36%, #2B57B8, transparent 60%), radial-gradient(circle at 74% 30%, #E3B652, transparent 52%), #0E1B3A;
+}
+html[data-aether][data-theme] .ae-art-thumb-aurora {
+  background: radial-gradient(ellipse at 25% 25%, #2EE0A8, transparent 58%), radial-gradient(ellipse at 75% 40%, #6D6CFF, transparent 60%), #081524;
+}
+html[data-aether][data-theme] .ae-art-thumb-wave {
+  background: radial-gradient(circle at 76% 24%, #F0D2A2AA, transparent 42%), linear-gradient(180deg, #091324 0%, #153660 65%, #26609B 100%);
+}
+html[data-aether][data-theme] .ae-art-thumb-sunset {
+  background: radial-gradient(circle at 72% 70%, #F08B53, transparent 56%), radial-gradient(circle at 28% 28%, #8E477A, transparent 56%), #1D1228;
+}
+html[data-aether][data-theme] .ae-art-thumb-topo {
+  background: radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 62%), var(--surface-2);
+}
+html[data-aether][data-theme] .ae-art-name {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+html[data-aether][data-theme] .ae-custom-style-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+html[data-aether][data-theme] .ae-custom-style-form .ae-input {
+  flex: 1 1 200px;
+  min-width: 160px;
+}
+html[data-aether][data-theme] .ae-custom-styles-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+html[data-aether][data-theme] .ae-custom-style-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--ae-r-md);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-card-bg-2);
+}
+html[data-aether][data-theme] .ae-custom-style-apply {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 0;
+  background: transparent;
+  padding: 2px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-custom-style-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-custom-style-info strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── Главная: столы, виджеты и компактная сцена сферы ── */
+html[data-aether][data-theme] .ae-home-page {
+  padding: 16px 22px 28px;
+}
+html[data-aether][data-theme] .ae-home-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 1260px;
+  margin: 0 auto;
+}
+html[data-aether][data-theme] .ae-home-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ae-line-soft);
+}
+html[data-aether][data-theme] .ae-desk-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-desk-tab-wrap {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--ae-r-pill);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-chip-bg);
+  overflow: hidden;
+}
+html[data-aether][data-theme] .ae-desk-tab-wrap.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
+}
+html[data-aether][data-theme] .ae-desk-tab {
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--ae-fs-meta);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+html[data-aether][data-theme] .ae-desk-tab.is-active {
+  color: var(--text);
+  font-weight: 600;
+}
+html[data-aether][data-theme] .ae-desk-tab-act {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 3px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-desk-tab-act:hover {
+  background: var(--ae-chip-hover);
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-desk-tab-act.is-danger:hover {
+  color: var(--err);
+}
+html[data-aether][data-theme] .ae-desk-tab-act .ae-ico {
+  width: 12px;
+  height: 12px;
+}
+html[data-aether][data-theme] .ae-desk-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px dashed var(--ae-line-thin);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-desk-add-btn:hover {
+  background: var(--ae-chip-hover);
+  border-style: solid;
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-home-bar-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-home-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--ae-r-pill);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-chip-bg);
+  color: var(--text-2);
+  font-size: var(--ae-fs-meta);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease;
+}
+html[data-aether][data-theme] .ae-home-btn .ae-ico {
+  width: 14px;
+  height: 14px;
+}
+html[data-aether][data-theme] .ae-home-btn:hover {
+  background: var(--ae-chip-hover);
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-home-btn.is-accent {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-ink);
+}
+html[data-aether][data-theme] .ae-home-btn.is-accent:hover {
+  filter: brightness(1.06);
+}
+html[data-aether][data-theme] .ae-home-btn.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-home-btn.is-icon {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+html[data-aether][data-theme] .ae-home-btn.is-spinning .ae-ico {
+  animation: aeSpin 0.8s linear infinite;
+}
+@keyframes aeSpin { to { transform: rotate(360deg); } }
+
+/* Сцена сферы + последнего диалога наверху Главной */
+html[data-aether][data-theme] .ae-home-hero {
+  display: grid;
+  grid-template-columns: 164px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  border-radius: var(--ae-r-panel);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-card-bg);
+}
+html[data-aether][data-theme] .ae-home-hero-orb {
+  min-height: 124px;
+  max-height: 136px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+html[data-aether][data-theme] .ae-home-hero-orb .ae-orb-stage {
+  width: 100%;
+  min-width: 0;
+  max-width: 160px;
+  padding: 4px;
+  border: 0;
+  min-height: 0;
+}
+html[data-aether][data-theme] .ae-home-hero-orb .ae-orb-canvas-wrap {
+  width: 96px;
+  height: 96px;
+}
+html[data-aether][data-theme] .ae-home-hero-orb .ae-orb-signature,
+html[data-aether][data-theme] .ae-home-hero-orb .ae-orb-hint {
+  display: none;
+}
+html[data-aether][data-theme] .ae-home-hero.is-compact {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 10px 14px;
+}
+html[data-aether][data-theme] .ae-home-hero.is-compact .ae-home-hero-orb {
+  display: none;
+}
+html[data-aether][data-theme] .ae-home-hero-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-home-hero-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+html[data-aether][data-theme] .ae-home-session-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--ae-fs-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+html[data-aether][data-theme] .ae-home-session-pill .ae-ico {
+  width: 13px;
+  height: 13px;
+}
+html[data-aether][data-theme] .ae-home-prompt {
+  margin: 0;
+  font-size: var(--ae-fs-meta);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-aether][data-theme] .ae-home-reply {
+  margin: 0;
+  font-size: var(--ae-fs-ui);
+  line-height: 1.48;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 12-колоночная адаптивная сетка виджетов */
+html[data-aether][data-theme] .ae-w-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-flow: dense;
+  gap: 12px;
+  align-items: stretch;
+}
+html[data-aether][data-theme] .ae-w-span-4 { grid-column: span 4; }
+html[data-aether][data-theme] .ae-w-span-6 { grid-column: span 6; }
+html[data-aether][data-theme] .ae-w-span-8 { grid-column: span 8; }
+html[data-aether][data-theme] .ae-w-span-12 { grid-column: span 12; }
+
+@media (max-width: 980px) {
+  html[data-aether][data-theme] .ae-w-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  html[data-aether][data-theme] .ae-w-span-4 { grid-column: span 3; }
+  html[data-aether][data-theme] .ae-w-span-6 { grid-column: span 3; }
+  html[data-aether][data-theme] .ae-w-span-8 { grid-column: span 6; }
+  html[data-aether][data-theme] .ae-w-span-12 { grid-column: span 6; }
+}
+@media (max-width: 680px) {
+  html[data-aether][data-theme] .ae-home-hero { grid-template-columns: minmax(0, 1fr); }
+  html[data-aether][data-theme] .ae-w-grid { grid-template-columns: 1fr; }
+  html[data-aether][data-theme] .ae-w-span-4,
+  html[data-aether][data-theme] .ae-w-span-6,
+  html[data-aether][data-theme] .ae-w-span-8,
+  html[data-aether][data-theme] .ae-w-span-12 { grid-column: span 1; }
+}
+
+html[data-aether][data-theme] .ae-w-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--ae-r-panel);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-card-bg);
+  min-width: 0;
+  transition: border-color .16s ease, box-shadow .16s ease, transform .14s ease;
+}
+html[data-aether][data-theme] .ae-w-card.is-editing {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--border));
+  cursor: grab;
+}
+html[data-aether][data-theme] .ae-w-card.is-dragging { opacity: 0.45; }
+html[data-aether][data-theme] .ae-w-card.is-drop-target {
+  border-style: solid;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+html[data-aether][data-theme] .ae-w-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+html[data-aether][data-theme] .ae-w-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--ae-fs-meta);
+  font-weight: 600;
+  color: var(--text-2);
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-w-title .ae-ico {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+html[data-aether][data-theme] .ae-w-stale {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: var(--ae-r-pill);
+  background: color-mix(in srgb, var(--warn) 14%, var(--surface));
+  color: var(--warn);
+}
+html[data-aether][data-theme] .ae-w-edit-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+html[data-aether][data-theme] .ae-w-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-chip-bg);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-w-tool .ae-ico { width: 12px; height: 12px; }
+html[data-aether][data-theme] .ae-w-tool:hover { background: var(--ae-chip-hover); color: var(--text); }
+html[data-aether][data-theme] .ae-w-tool.is-danger:hover { border-color: var(--err); color: var(--err); }
+
+html[data-aether][data-theme] .ae-w-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-w-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: var(--ae-fs-meta);
+}
+html[data-aether][data-theme] .ae-w-empty p,
+html[data-aether][data-theme] .ae-w-hint {
+  margin: 0;
+  font-size: var(--ae-fs-meta);
+  color: var(--text-3);
+}
+html[data-aether][data-theme] .ae-w-sub {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+html[data-aether][data-theme] .ae-w-num,
+html[data-aether][data-theme] .ae-w-big-num,
+html[data-aether][data-theme] .ae-w-clock-time,
+html[data-aether][data-theme] .ae-w-focus-clock,
+html[data-aether][data-theme] .ae-w-curr-val,
+html[data-aether][data-theme] .ae-w-delta {
+  font-variant-numeric: tabular-nums;
+}
+html[data-aether][data-theme] .ae-w-clock-time {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  line-height: 1.1;
+}
+html[data-aether][data-theme] .ae-w-clock-date {
+  font-size: var(--ae-fs-meta);
+  color: var(--text-2);
+  text-transform: capitalize;
+}
+html[data-aether][data-theme] .ae-w-clock-meta,
+html[data-aether][data-theme] .ae-w-clock-rem {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+html[data-aether][data-theme] .ae-w-focus-tabs {
+  display: flex;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-w-mini-pill {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--ae-r-pill);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-chip-bg);
+  color: var(--text-2);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-w-mini-pill.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
+  color: var(--text);
+  font-weight: 600;
+}
+html[data-aether][data-theme] .ae-w-focus-clock {
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  line-height: 1.1;
+}
+html[data-aether][data-theme] .ae-w-focus-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-w-focus-stat {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+html[data-aether][data-theme] .ae-w-weather-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+html[data-aether][data-theme] .ae-w-big-num {
+  font-size: 32px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1;
+}
+html[data-aether][data-theme] .ae-w-weather-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-w-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-w-inline-row .ae-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-w-curr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-w-curr-row {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--ae-fs-ui);
+}
+html[data-aether][data-theme] .ae-w-curr-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--ae-chip-bg);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 700;
+}
+html[data-aether][data-theme] .ae-w-curr-val {
+  font-weight: 600;
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-w-delta {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+html[data-aether][data-theme] .ae-w-delta.is-up { color: var(--ok); }
+html[data-aether][data-theme] .ae-w-delta.is-down { color: var(--err); }
+
+html[data-aether][data-theme] .ae-w-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+html[data-aether][data-theme] .ae-w-meter-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--ae-fs-meta);
+  color: var(--text-2);
+}
+html[data-aether][data-theme] .ae-w-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+html[data-aether][data-theme] .ae-w-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width .35s ease;
+}
+html[data-aether][data-theme] .ae-w-bar-fill.is-high { background: var(--warn); }
+
+html[data-aether][data-theme] .ae-w-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-w-row,
+html[data-aether][data-theme] .ae-w-link-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--ae-fs-meta);
+  color: var(--text);
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-w-link-row {
+  width: 100%;
+  padding: 5px 7px;
+  margin: 0 -7px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-w-link-row:hover {
+  background: var(--ae-chip-hover);
+}
+html[data-aether][data-theme] .ae-w-row-main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-w-row-meta {
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+html[data-aether][data-theme] .ae-w-row-meta.is-warn { color: var(--warn); font-weight: 600; }
+html[data-aether][data-theme] .ae-w-tag {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: var(--ae-r-pill);
+  background: var(--ae-chip-bg);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+html[data-aether][data-theme] .ae-w-tag.is-live {
+  background: color-mix(in srgb, var(--ok) 15%, var(--surface));
+  color: var(--ok);
+}
+html[data-aether][data-theme] .ae-w-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-w-cmd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--ae-r-pill);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-chip-bg);
+  color: var(--text);
+  font-size: var(--ae-fs-meta);
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-w-cmd-chip .ae-ico {
+  width: 11px;
+  height: 11px;
+  color: var(--accent);
+}
+html[data-aether][data-theme] .ae-w-cmd-chip:hover {
+  background: var(--ae-chip-hover);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+html[data-aether][data-theme] .ae-w-scratch {
+  width: 100%;
+  min-height: 74px;
+  resize: vertical;
+  padding: 8px 10px;
+  border-radius: var(--ae-r-md);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-card-bg-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--ae-fs-meta);
+  line-height: 1.48;
+  box-sizing: border-box;
+}
+html[data-aether][data-theme] .ae-w-scratch-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-w-music {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+html[data-aether][data-theme] .ae-w-music-title {
+  font-size: var(--ae-fs-ui);
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-w-pet-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--ae-r-md);
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-w-pet-svg { width: 88px; height: 60px; }
+html[data-aether][data-theme] .ae-home-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 36px 20px;
+  border-radius: var(--ae-r-panel);
+  border: 1px dashed var(--ae-line-thin);
+  text-align: center;
+}
+
+/* Модалки каталога виджетов и создания стола */
+html[data-aether][data-theme] .ae-home-modal { width: min(680px, calc(100vw - 32px)); }
+html[data-aether][data-theme] .ae-home-modal-sm { width: min(380px, calc(100vw - 32px)); }
+html[data-aether][data-theme] .ae-home-modal-sub { margin: 2px 0 0; }
+html[data-aether][data-theme] .ae-w-catalog { display: flex; flex-direction: column; gap: 14px; }
+html[data-aether][data-theme] .ae-w-cat-sec { display: flex; flex-direction: column; gap: 8px; }
+html[data-aether][data-theme] .ae-w-cat-grid,
+html[data-aether][data-theme] .ae-desk-tpl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(192px, 1fr));
+  gap: 8px;
+}
+html[data-aether][data-theme] .ae-w-cat-card,
+html[data-aether][data-theme] .ae-desk-tpl-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: var(--ae-r-md);
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-card-bg-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .14s ease, border-color .14s ease;
+}
+html[data-aether][data-theme] .ae-w-cat-card:hover,
+html[data-aether][data-theme] .ae-desk-tpl-card:hover {
+  background: var(--ae-chip-hover);
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--border));
+}
+html[data-aether][data-theme] .ae-desk-tpl-card.is-active {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border-color: var(--accent);
+}
+html[data-aether][data-theme] .ae-w-cat-card-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  font-size: 13px;
+}
+html[data-aether][data-theme] .ae-w-cat-ico {
+  display: inline-flex;
+  color: var(--accent);
+}
+html[data-aether][data-theme] .ae-w-cat-ico .ae-ico { width: 14px; height: 14px; }
+html[data-aether][data-theme] .ae-w-cat-badge {
+  margin-left: auto;
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: var(--ae-r-pill);
+  background: color-mix(in srgb, var(--ok) 15%, var(--surface));
+  color: var(--ok);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+html[data-aether][data-theme] .ae-w-cat-desc {
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: var(--text-3);
+}
+
+/* ── Дополнения → Расширения ── */
+html[data-aether][data-theme] .ae-ext-wrap {
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 780px) {
+  html[data-aether][data-theme] .ae-ext-wrap { grid-template-columns: 1fr; }
+}
+html[data-aether][data-theme] .ae-ext-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+html[data-aether][data-theme] .ae-ext-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--ae-r-md);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--ae-fs-ui);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-ext-nav-btn .ae-ico { width: 15px; height: 15px; color: var(--text-3); }
+html[data-aether][data-theme] .ae-ext-nav-btn:hover { background: var(--ae-chip-hover); color: var(--text); }
+html[data-aether][data-theme] .ae-ext-nav-btn.is-active {
+  background: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  color: var(--text);
+  font-weight: 600;
+}
+html[data-aether][data-theme] .ae-ext-nav-btn.is-active .ae-ico { color: var(--accent); }
+html[data-aether][data-theme] .ae-ext-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+html[data-aether][data-theme] .ae-ext-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+html[data-aether][data-theme] .ae-ext-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+html[data-aether][data-theme] .ae-ext-toolbar .lx-input,
+html[data-aether][data-theme] .ae-ext-toolbar .ae-input {
+  flex: 1 1 200px;
+}
+html[data-aether][data-theme] .ae-ext-ttl {
+  width: auto;
+  min-width: 150px;
+}
+html[data-aether][data-theme] .ae-ext-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-ext-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--ae-r-md);
+  border: 1px solid var(--ae-line-soft);
+  background: var(--ae-card-bg-2);
+}
+html[data-aether][data-theme] .ae-ext-item-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--ae-fs-meta);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-aether][data-theme] .ae-ext-item-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+html[data-aether][data-theme] .ae-ext-snip-form {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr) auto;
+  gap: 8px;
+}
+@media (max-width: 720px) {
+  html[data-aether][data-theme] .ae-ext-snip-form { grid-template-columns: 1fr; }
+}
+html[data-aether][data-theme] .ae-ext-snip-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+html[data-aether][data-theme] .ae-ext-trigger {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+html[data-aether][data-theme] .ae-ext-check-row { cursor: pointer; }
+html[data-aether][data-theme] .ae-ext-break-demo,
+html[data-aether][data-theme] .ae-ext-status-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--ae-r-md);
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border));
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+
+/* ── Быстрая палитра действий Ctrl+K ── */
+html[data-aether][data-theme] .ae-pal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh 16px 16px;
+  background: var(--scrim, rgba(0, 0, 0, 0.52));
+  backdrop-filter: blur(5px);
+}
+html[data-aether][data-theme] .ae-pal-backdrop[hidden] { display: none; }
+html[data-aether][data-theme] .ae-pal-dialog {
+  width: min(560px, 100%);
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--ae-r-panel);
+  border: 1px solid var(--ae-line-thin);
+  background: color-mix(in srgb, var(--surface) 97%, var(--bg));
+  box-shadow: var(--shadow-dialog, 0 24px 64px rgba(0, 0, 0, 0.48));
+  overflow: hidden;
+}
+html[data-aether][data-theme] .ae-pal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--ae-line-soft);
+}
+html[data-aether][data-theme] .ae-pal-head .ae-ico {
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+html[data-aether][data-theme] .ae-pal-input {
+  flex: 1 1 auto;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--ae-fs-read);
+  outline: none;
+}
+html[data-aether][data-theme] .ae-pal-kbd {
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--ae-line-thin);
+  background: var(--ae-chip-bg);
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+html[data-aether][data-theme] .ae-pal-list {
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+html[data-aether][data-theme] .ae-pal-group {
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+html[data-aether][data-theme] .ae-pal-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--ae-r-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--ae-fs-ui);
+  text-align: left;
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-pal-item-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-pal-item-main .ae-ico {
+  width: 15px;
+  height: 15px;
+  color: var(--text-3);
+}
+html[data-aether][data-theme] .ae-pal-item.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-2));
+}
+html[data-aether][data-theme] .ae-pal-item.is-active .ae-ico { color: var(--accent); }
+html[data-aether][data-theme] .ae-pal-item-hint {
+  font-size: 11.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+html[data-aether][data-theme] .ae-pal-empty {
+  padding: 20px;
+  text-align: center;
+  color: var(--text-3);
+  font-size: var(--ae-fs-meta);
+  margin: 0;
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Раунд 2: живые эффекты Canvas, Главная 3-колонки (IMG_6473), мини-UI превью тем,
+   Сводка памяти, предпросмотр паков, упрощённый редактор, тихие шаги в чате
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── 1. Живые эффекты фона (HTML5 Canvas) ──────────────────────────── */
+.theme-fx-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .35s ease;
+}
+.theme-fx-canvas.is-active {
+  opacity: 1;
+}
+/* Когда живой canvas активен, старые плоские слои тихо отступают на второй план */
+html[data-fx-canvas="on"] .theme-fx::before,
+html[data-fx-canvas="on"] .theme-fx::after {
+  opacity: 0.08;
+}
+
+/* Сфера — спокойное присутствие без клика для диктовки (управление по Ctrl + Alt) */
+html[data-aether][data-theme] .ae-orb-canvas-wrap {
+  cursor: default;
+}
+
+/* ── 2. «Главная»: просторная 3-колоночная сцена (IMG_6473.mp4) ────── */
+html[data-aether][data-theme] .ae-home-body {
+  max-width: min(1780px, 100%);
+  margin: 0 auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(16px, 1.8vh, 24px);
+  padding: 4px clamp(10px, 1.6vw, 28px) 32px;
+}
+
+html[data-aether][data-theme] .ae-home-stage {
+  display: grid;
+  grid-template-columns: minmax(276px, 0.92fr) minmax(280px, 1.16fr) minmax(276px, 0.92fr);
+  gap: clamp(18px, 2vw, 32px);
+  align-items: stretch;
+  min-height: clamp(400px, 54vh, 560px);
+  padding: 6px 0 4px;
+}
+
+html[data-aether][data-theme] .ae-stage-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+html[data-aether][data-theme] .ae-stage-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface) 64%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 11%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 10px 34px color-mix(in srgb, var(--bg) 35%, rgba(0, 0, 0, 0.14));
+}
+
+html[data-aether][data-theme] .ae-stage-card-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+html[data-aether][data-theme] .ae-stage-head-split {
+  justify-content: space-between;
+}
+html[data-aether][data-theme] .ae-stage-head-ico {
+  width: 13px;
+  height: 13px;
+  opacity: 0.8;
+}
+html[data-aether][data-theme] .ae-stage-mini-link {
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: color .14s ease, background-color .14s ease;
+}
+html[data-aether][data-theme] .ae-stage-mini-link:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+/* Карточка «Сессия» и аналоговые часы */
+html[data-aether][data-theme] .ae-stage-session {
+  flex: 1 1 auto;
+  justify-content: space-between;
+}
+html[data-aether][data-theme] .ae-stage-session-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+html[data-aether][data-theme] .ae-stage-time-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+html[data-aether][data-theme] .ae-stage-timer {
+  font-family: var(--mono);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+html[data-aether][data-theme] .ae-stage-micro {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+html[data-aether][data-theme] .ae-stage-clock-svg {
+  width: 68px;
+  height: 68px;
+  flex: 0 0 68px;
+}
+html[data-aether][data-theme] .ae-clock-ring {
+  fill: color-mix(in srgb, var(--bg) 35%, transparent);
+  stroke: color-mix(in srgb, var(--text) 16%, transparent);
+  stroke-width: 1.2;
+}
+html[data-aether][data-theme] .ae-clock-tick {
+  stroke: color-mix(in srgb, var(--text) 24%, transparent);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+html[data-aether][data-theme] .ae-clock-tick.is-major {
+  stroke: color-mix(in srgb, var(--text) 52%, transparent);
+  stroke-width: 1.4;
+}
+html[data-aether][data-theme] .ae-clock-hand {
+  stroke-linecap: round;
+}
+html[data-aether][data-theme] .ae-clock-hand.is-hour {
+  stroke: var(--text);
+  stroke-width: 2.3;
+}
+html[data-aether][data-theme] .ae-clock-hand.is-min {
+  stroke: var(--text-2);
+  stroke-width: 1.7;
+}
+html[data-aether][data-theme] .ae-clock-hand.is-sec {
+  stroke: var(--hue);
+  stroke-width: 1.25;
+}
+html[data-aether][data-theme] .ae-clock-center {
+  fill: var(--hue);
+}
+
+html[data-aether][data-theme] .ae-stage-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+}
+html[data-aether][data-theme] .ae-stage-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-stage-stat strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Карточка «Погода» */
+html[data-aether][data-theme] .ae-stage-weather-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+html[data-aether][data-theme] .ae-stage-weather-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-stage-weather-city {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+html[data-aether][data-theme] .ae-stage-weather-temp {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+html[data-aether][data-theme] .ae-stage-weather-cond {
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-size: 11.5px;
+}
+html[data-aether][data-theme] .ae-stage-weather-ico-wrap {
+  color: var(--warn);
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+html[data-aether][data-theme] .ae-stage-weather-ico {
+  width: 38px;
+  height: 38px;
+}
+html[data-aether][data-theme] .ae-stage-city-form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+html[data-aether][data-theme] .ae-stage-city-form[hidden] { display: none; }
+
+/* Центральная колонка: чистая парящая сфера, подсказка Ctrl+Alt и «Перейти в чат» */
+html[data-aether][data-theme] .ae-stage-center {
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 6px 0;
+}
+html[data-aether][data-theme] .ae-stage-orb-host {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 240px;
+}
+html[data-aether][data-theme] .ae-stage-orb-host .ae-orb-stage {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  width: 100%;
+  max-width: 300px;
+  padding: 0;
+}
+html[data-aether][data-theme] .ae-stage-orb-host .ae-orb-hint {
+  display: none;
+}
+html[data-aether][data-theme] .ae-stage-center-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+html[data-aether][data-theme] .ae-stage-hotkey-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+}
+html[data-aether][data-theme] .ae-stage-hotkey-hint.is-listening {
+  border-color: color-mix(in srgb, var(--hue) 65%, transparent);
+  color: var(--text);
+  background: color-mix(in srgb, var(--hue) 16%, var(--surface));
+}
+html[data-aether][data-theme] .ae-stage-kbd-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+html[data-aether][data-theme] .ae-stage-kbd-group kbd {
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface-2) 86%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+html[data-aether][data-theme] .ae-stage-chat-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--hue) 44%, transparent);
+  background: color-mix(in srgb, var(--hue) 18%, var(--surface));
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  transition: transform .15s ease, background-color .15s ease, border-color .15s ease;
+}
+html[data-aether][data-theme] .ae-stage-chat-btn:hover {
+  background: var(--hue);
+  color: var(--accent-ink);
+  border-color: transparent;
+  transform: translateY(-1px);
+}
+html[data-aether][data-theme] .ae-stage-chat-btn .ae-ico {
+  width: 15px;
+  height: 15px;
+}
+
+/* Правая колонка: «ДИАЛОГ» — всегда ровная по высоте с левой колонкой */
+html[data-aether][data-theme] .ae-stage-dialog-card {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 360px;
+}
+html[data-aether][data-theme] .ae-stage-dialog-feed {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+/* Широкий / полноэкранный режим (1500px+): комфортный масштаб без пустых полей */
+@media (min-width: 1500px) {
+  html[data-aether][data-theme] .ae-stage-card {
+    padding: 20px 22px;
+    border-radius: 20px;
+  }
+  html[data-aether][data-theme] .ae-stage-timer {
+    font-size: 28px;
+  }
+  html[data-aether][data-theme] .ae-stage-clock-svg {
+    width: 78px;
+    height: 78px;
+    flex-basis: 78px;
+  }
+  html[data-aether][data-theme] .ae-stage-weather-temp {
+    font-size: 38px;
+  }
+  html[data-aether][data-theme] .ae-stage-weather-ico {
+    width: 44px;
+    height: 44px;
+  }
+  html[data-aether][data-theme] .ae-stage-orb-host {
+    min-height: 276px;
+  }
+  html[data-aether][data-theme] .ae-stage-orb-host .ae-orb-stage {
+    max-width: 340px;
+  }
+}
+html[data-aether][data-theme] .ae-stage-turn-user {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+  font-weight: 500;
+}
+html[data-aether][data-theme] .ae-stage-turn-nox {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  padding-left: 6px;
+}
+html[data-aether][data-theme] .ae-stage-turn-nox.is-live {
+  color: var(--hue);
+}
+
+/* Плавающий нижний док столов (в стиле нижней капсулы из IMG_6473.mp4) */
+html[data-aether][data-theme] .ae-home-dock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-self: center;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 74%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 8px 26px color-mix(in srgb, var(--bg) 30%, rgba(0, 0, 0, 0.16));
+}
+html[data-aether][data-theme] .ae-home-dock-sep {
+  width: 1px;
+  height: 20px;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+@media (max-width: 960px) {
+  html[data-aether][data-theme] .ae-home-stage {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    min-height: 0;
+  }
+  html[data-aether][data-theme] .ae-stage-center {
+    grid-column: 1 / -1;
+    order: -1;
+    min-height: 220px;
+  }
+  html[data-aether][data-theme] .ae-stage-dialog-card {
+    min-height: 220px;
+    max-height: 300px;
+  }
+  html[data-aether][data-theme] .ae-home-dock {
+    border-radius: 16px;
+    align-self: stretch;
+  }
+}
+
+/* ── 3. Понятные мини-UI превью тем в Настройках → Оформление ──────── */
+html[data-aether][data-theme] .ae-theme-gallery {
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 12px;
+}
+html[data-aether][data-theme] .ae-theme-card {
+  padding: 9px;
+  gap: 9px;
+  border-radius: 14px;
+  align-items: stretch;
+  text-align: left;
+}
+html[data-aether][data-theme] .ae-theme-card .ae-theme-sample {
+  position: relative;
+  display: block;
+  height: 92px;
+  width: 100%;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 10%, transparent);
+}
+html[data-aether][data-theme] .ae-tm-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 7px;
+  background: color-mix(in srgb, var(--surface) 84%, var(--bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+}
+html[data-aether][data-theme] .ae-tm-win-dots {
+  display: block;
+  width: 16px;
+  height: 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text) 32%, transparent);
+}
+html[data-aether][data-theme] .ae-tm-tab-pill {
+  display: block;
+  width: 28px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--hue);
+  opacity: 0.9;
+}
+html[data-aether][data-theme] .ae-theme-sample .ae-tm-rail {
+  position: absolute;
+  top: 18px;
+  bottom: 0;
+  left: 0;
+  width: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding-top: 7px;
+  border-right: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+}
+html[data-aether][data-theme] .ae-tm-rail-dot {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text) 22%, transparent);
+}
+html[data-aether][data-theme] .ae-tm-rail-dot.is-hi {
+  background: var(--hue);
+}
+html[data-aether][data-theme] .ae-theme-sample .ae-tm-panel {
+  position: absolute;
+  top: 24px;
+  left: 27px;
+  right: 9px;
+  bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 11%, transparent);
+}
+html[data-aether][data-theme] .ae-tm-user {
+  display: block;
+  align-self: flex-end;
+  width: 44%;
+  height: 9px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--hue) 34%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--hue) 48%, transparent);
+}
+html[data-aether][data-theme] .ae-theme-sample .ae-tm-line {
+  position: static;
+  display: block;
+  height: 5px;
+  width: 82%;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text) 68%, transparent);
+}
+html[data-aether][data-theme] .ae-theme-sample .ae-tm-line.ae-tm-short {
+  width: 54%;
+  background: color-mix(in srgb, var(--text) 36%, transparent);
+}
+html[data-aether][data-theme] .ae-tm-input {
+  display: block;
+  margin-top: auto;
+  height: 11px;
+  width: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 52%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+}
+html[data-aether][data-theme] .ae-theme-sample .ae-tm-dot {
+  position: absolute;
+  right: 13px;
+  bottom: 13px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 8px var(--hue);
+}
+
+html[data-aether][data-theme] .ae-theme-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 2px;
+}
+html[data-aether][data-theme] .ae-theme-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-theme-card-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-aether][data-theme] .ae-theme-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+html[data-aether][data-theme] .ae-theme-sw {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
+}
+html[data-aether][data-theme] .ae-theme-sw.is-bg { background: var(--bg); }
+html[data-aether][data-theme] .ae-theme-sw.is-surf { background: var(--surface-2); }
+html[data-aether][data-theme] .ae-theme-sw.is-hue { background: var(--hue); }
+html[data-aether][data-theme] .ae-theme-card-mood {
+  font-size: 11px;
+  color: var(--text-3);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── 4. «Сводка памяти» (в стиле ChatGPT) и полные строки памяти ──── */
+html[data-aether][data-theme] .ae-mem-entry-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  border: 1px solid var(--ae-line-thin);
+}
+html[data-aether][data-theme] .ae-mem-entry-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-mem-entry-info p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-aether][data-theme] .ae-mem-raw-disclosure {
+  margin-top: 10px;
+}
+html[data-aether][data-theme] .ae-mem-raw-summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 6px 2px;
+  user-select: none;
+}
+html[data-aether][data-theme] .ae-mem-raw-summary:hover { color: var(--text); }
+html[data-aether][data-theme] .ae-mem-full-list {
+  margin-top: 8px;
+}
+
+html[data-aether][data-theme] .ae-mem-modal {
+  width: min(680px, 94vw);
+  max-height: min(82vh, 720px);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--surface) 95%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42);
+}
+html[data-aether][data-theme] .ae-mem-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--ae-line-soft);
+}
+html[data-aether][data-theme] .ae-mem-head-left {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+html[data-aether][data-theme] .ae-mem-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-mem-updated {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+html[data-aether][data-theme] .ae-mem-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-mem-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 16px;
+  letter-spacing: 1px;
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-mem-icon-btn:hover {
+  background: var(--ae-chip-hover);
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-mem-icon-btn .ae-ico {
+  width: 16px;
+  height: 16px;
+}
+html[data-aether][data-theme] .ae-mem-menu-wrap {
+  position: relative;
+}
+html[data-aether][data-theme] .ae-mem-menu-pop {
+  position: absolute;
+  top: 38px;
+  right: 0;
+  min-width: 210px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--ae-line-thin);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 20;
+}
+html[data-aether][data-theme] .ae-mem-menu-pop[hidden] { display: none; }
+html[data-aether][data-theme] .ae-mem-menu-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-mem-menu-item:hover {
+  background: var(--ae-chip-hover);
+}
+html[data-aether][data-theme] .ae-mem-menu-item.is-danger {
+  color: var(--err);
+}
+
+html[data-aether][data-theme] .ae-mem-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 20px 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+html[data-aether][data-theme] .ae-mem-loading,
+html[data-aether][data-theme] .ae-mem-empty {
+  padding: 28px 8px;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.6;
+}
+html[data-aether][data-theme] .ae-mem-empty h3 {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 16px;
+}
+html[data-aether][data-theme] .ae-mem-prose {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+html[data-aether][data-theme] .ae-mem-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+html[data-aether][data-theme] .ae-mem-sec-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-mem-sec-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-2);
+}
+
+html[data-aether][data-theme] .ae-mem-more {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 6px;
+}
+html[data-aether][data-theme] .ae-mem-suggest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+html[data-aether][data-theme] .ae-mem-suggest-btn {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+html[data-aether][data-theme] .ae-mem-suggest-btn:hover {
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-mem-suggest-arrow {
+  color: var(--text-3);
+  flex: 0 0 auto;
+}
+html[data-aether][data-theme] .ae-mem-suggest-text {
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 4px;
+}
+
+html[data-aether][data-theme] .ae-mem-raw-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+html[data-aether][data-theme] .ae-mem-raw-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+html[data-aether][data-theme] .ae-mem-raw-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-2) 66%, transparent);
+  border: 1px solid var(--ae-line-thin);
+}
+html[data-aether][data-theme] .ae-mem-raw-textarea {
+  flex: 1 1 auto;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+  padding: 2px 4px;
+}
+
+html[data-aether][data-theme] .ae-mem-foot {
+  padding: 12px 20px 18px;
+  border-top: 1px solid var(--ae-line-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: color-mix(in srgb, var(--surface) 92%, var(--bg));
+}
+html[data-aether][data-theme] .ae-mem-ask-reply {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--hue) 12%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--hue) 28%, transparent);
+}
+html[data-aether][data-theme] .ae-mem-ask-reply[hidden] { display: none; }
+html[data-aether][data-theme] .ae-mem-ask-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 7px 6px 16px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-2) 86%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+}
+html[data-aether][data-theme] .ae-mem-ask-pill:focus-within {
+  border-color: var(--hue);
+}
+html[data-aether][data-theme] .ae-mem-ask-input {
+  flex: 1 1 auto;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  outline: none;
+}
+html[data-aether][data-theme] .ae-mem-ask-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+html[data-aether][data-theme] .ae-mem-ask-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--hue);
+  color: var(--accent-ink);
+  cursor: pointer;
+  flex: 0 0 32px;
+}
+html[data-aether][data-theme] .ae-mem-ask-send:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+html[data-aether][data-theme] .ae-mem-ask-send .ae-ico {
+  width: 15px;
+  height: 15px;
+}
+
+/* ── 5. Окно просмотра пака команд и упрощённый редактор команд ───── */
+html[data-aether][data-theme] .lx-cmd-pack-card.is-clickable {
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease, transform .15s ease;
+}
+html[data-aether][data-theme] .lx-cmd-pack-card.is-clickable:hover {
+  border-color: color-mix(in srgb, var(--hue) 46%, var(--border));
+  transform: translateY(-1px);
+}
+html[data-aether][data-theme] .ae-pack-card-preview {
+  font-size: 11.5px;
+  color: var(--text-3);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+html[data-aether][data-theme] .ae-pack-modal {
+  width: min(640px, 94vw);
+  max-height: min(84vh, 720px);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 18px;
+}
+html[data-aether][data-theme] .ae-pack-head {
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--ae-line-soft);
+}
+html[data-aether][data-theme] .ae-pack-sub {
+  margin: 4px 0 0;
+}
+html[data-aether][data-theme] .ae-pack-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 20px;
+  background: color-mix(in srgb, var(--surface-2) 45%, transparent);
+  border-bottom: 1px solid var(--ae-line-soft);
+}
+html[data-aether][data-theme] .ae-pack-cmd-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 10px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-pack-cmd-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ae-line-soft);
+  background: color-mix(in srgb, var(--surface-2) 42%, transparent);
+  cursor: pointer;
+}
+html[data-aether][data-theme] .ae-pack-cmd-row:hover {
+  border-color: color-mix(in srgb, var(--hue) 35%, var(--border));
+}
+html[data-aether][data-theme] .ae-pack-cmd-row.is-installed {
+  background: color-mix(in srgb, var(--hue) 8%, var(--surface-2));
+}
+html[data-aether][data-theme] .ae-pack-cmd-cb {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--hue);
+  flex: 0 0 auto;
+}
+html[data-aether][data-theme] .ae-pack-cmd-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+html[data-aether][data-theme] .ae-pack-cmd-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+html[data-aether][data-theme] .ae-pack-cmd-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+html[data-aether][data-theme] .ae-pack-cmd-phrases {
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-aether][data-theme] .ae-pack-cmd-kbd {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--surface) 88%, var(--bg));
+  border: 1px solid var(--ae-line-thin);
+}
+html[data-aether][data-theme] .ae-pack-ai-box {
+  padding: 12px 20px;
+  border-top: 1px solid var(--ae-line-soft);
+  background: color-mix(in srgb, var(--hue) 6%, var(--surface));
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+html[data-aether][data-theme] .ae-pack-ai-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+html[data-aether][data-theme] .ae-pack-ai-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+html[data-aether][data-theme] .ae-pack-ai-row .lx-input {
+  flex: 1 1 auto;
+}
+html[data-aether][data-theme] .ae-pack-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--ae-line-soft);
+}
+html[data-aether][data-theme] .ae-pack-foot-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Упрощённый редактор команд */
+html[data-aether][data-theme] .ae-cmd-simple-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+html[data-aether][data-theme] .ae-cmd-simple-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--ae-line-soft);
+}
+html[data-aether][data-theme] .ae-cmd-advanced {
+  margin-top: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--ae-line-soft);
+  background: color-mix(in srgb, var(--surface-2) 34%, transparent);
+  padding: 8px 12px;
+}
+html[data-aether][data-theme] .ae-cmd-advanced-summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  user-select: none;
+}
+html[data-aether][data-theme] .ae-cmd-advanced-summary:hover { color: var(--text); }
+html[data-aether][data-theme] .ae-cmd-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+}
+html[data-aether][data-theme] .lx-cmd-mini-btn.is-danger {
+  color: var(--err);
+  border-color: color-mix(in srgb, var(--err) 32%, transparent);
+}
+
+/* Расширения: голосовой и чат-приоритет */
+html[data-aether][data-theme] .ae-ext-voice-callout {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--hue) 10%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--hue) 28%, transparent);
+}
+html[data-aether][data-theme] .ae-ext-voice-callout p { margin: 0; }
+html[data-aether][data-theme] .ae-ext-manual-details {
+  padding-top: 4px;
+}
+
+/* ── 6. Чат: максимально незаметная сводка шагов + сворачиваемый ход поиска ── */
+html[data-aether][data-theme] .ae-partial-card {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 11.5px;
+  color: var(--text-3);
+  opacity: 0.52;
+  transition: opacity .16s ease;
+}
+html[data-aether][data-theme] .ae-partial-card:hover,
+html[data-aether][data-theme] .ae-partial-card[open] {
+  opacity: 0.92;
+}
+html[data-aether][data-theme] .ae-partial-summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 30%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.4;
+  user-select: none;
+}
+html[data-aether][data-theme] .ae-partial-summary::-webkit-details-marker { display: none; }
+html[data-aether][data-theme] .ae-partial-chev {
+  width: 11px;
+  height: 11px;
+  opacity: 0.7;
+  transition: transform .15s ease;
+}
+html[data-aether][data-theme] .ae-partial-card[open] .ae-partial-chev {
+  transform: rotate(180deg);
+}
+html[data-aether][data-theme] .ae-partial-list {
+  margin: 6px 0 0;
+  padding: 8px 12px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 44%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
+}
+html[data-aether][data-theme] .ae-partial-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+/* Промежуточный процесс поиска: виден в процессе, тихо сворачивается после ответа */
+html[data-aether][data-theme] .ae-process-live {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 2px 4px;
+}
+html[data-aether][data-theme] .ae-process-live-line {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+  font-style: italic;
+}
+
+html[data-aether][data-theme] .ae-process-fold {
+  align-self: flex-start;
+  margin-bottom: 4px;
+  opacity: 0.62;
+  transition: opacity .15s ease;
+}
+html[data-aether][data-theme] .ae-process-fold:hover,
+html[data-aether][data-theme] .ae-process-fold[open] {
+  opacity: 0.96;
+}
+html[data-aether][data-theme] .ae-process-summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 38%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  font-size: 11.5px;
+  color: var(--text-3);
+  user-select: none;
+}
+html[data-aether][data-theme] .ae-process-summary::-webkit-details-marker { display: none; }
+html[data-aether][data-theme] .ae-process-chev {
+  width: 12px;
+  height: 12px;
+  transition: transform .15s ease;
+}
+html[data-aether][data-theme] .ae-process-fold[open] .ae-process-chev {
+  transform: rotate(180deg);
+}
+html[data-aether][data-theme] .ae-process-list {
+  margin-top: 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--text) 16%, transparent);
+  background: color-mix(in srgb, var(--surface) 40%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-process-item {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--text-2);
+}
+
+/* Защита от обрезания «Быстрая · кратко» в композере даже при длинном статусе микрофона */
+html[data-aether][data-theme] .ae-composer-footer {
+  gap: 6px;
+}
+html[data-aether][data-theme] .ae-composer-tools {
+  gap: 5px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+html[data-aether][data-theme] .ae-pick-trigger {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+html[data-aether][data-theme] .ae-dict-chip {
+  max-width: 108px;
+  padding: 0 8px;
 }

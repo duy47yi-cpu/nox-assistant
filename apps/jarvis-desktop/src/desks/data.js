@@ -527,11 +527,16 @@ function currency(cached, options = {}) {
     });
   }
   if (!rates.length) return result('currency', 'empty', { date: typeof cached.date === 'string' ? cached.date : null, rates: [] });
+  const wanted = Array.isArray(options.codes) && options.codes.length
+    ? new Set(options.codes.map((c) => String(c || '').trim().toUpperCase()))
+    : null;
+  const filtered = wanted ? rates.filter((r) => wanted.has(r.code.toUpperCase())) : rates;
+  const finalRates = filtered.length ? filtered : rates;
   const fetchedAt = finite(cached.fetchedAt);
   const stale = fetchedAt !== null && now - fetchedAt > maxAgeMs;
   return result('currency', stale ? 'stale' : 'ok', {
     date: typeof cached.date === 'string' ? cached.date : null,
-    rates,
+    rates: finalRates,
     fetchedAt: fetchedAt === null ? null : new Date(fetchedAt).toISOString(),
   });
 }
@@ -885,6 +890,130 @@ function pet(source) {
   return result('pet', 'ok', { mood: safeMood, moods: PET_MOODS.slice(), decorative: true });
 }
 
+// Часы и сессия: системное время и ближайшее напоминание.
+function clock(sources = {}, options = {}) {
+  const nowMs = toEpochMs(options.now);
+  const rem = reminders(sources.reminders, { now: nowMs, limit: 1 });
+  const nextReminder = rem.state === 'ok' && rem.value && Array.isArray(rem.value.items) && rem.value.items[0]
+    ? rem.value.items[0]
+    : null;
+  return result('clock', 'ok', { now: nowMs, nextReminder });
+}
+
+// История команд: недавние записи журнала действий.
+function history(source, options = {}) {
+  const limit = clampLimit(options.limit, 6, 20);
+  if (source === undefined || source === null) return result('history', 'empty', { items: [], total: 0 });
+  const list = sourceList(source);
+  if (!list) return result('history', 'error', null, 'bad_source');
+  const items = [];
+  for (const raw of list) {
+    if (!isPlainObject(raw)) continue;
+    const summary = typeof raw.summary === 'string' && raw.summary.trim()
+      ? raw.summary.trim()
+      : (typeof raw.text === 'string' && raw.text.trim() ? raw.text.trim() : '');
+    if (!summary) continue;
+    items.push({
+      summary: shortText(summary, 180),
+      status: typeof raw.verifiedStatus === 'string' ? raw.verifiedStatus : (typeof raw.status === 'string' ? raw.status : 'done'),
+      at: typeof raw.at === 'string' ? raw.at : (typeof raw.ts === 'string' ? raw.ts : null),
+    });
+  }
+  if (!items.length) return result('history', 'empty', { items: [], total: 0 });
+  return result('history', 'ok', { items: items.slice(0, limit), total: items.length });
+}
+
+// Панель управления: актуальные быстрые переключатели из настроек.
+function controls(source) {
+  if (!isPlainObject(source)) return result('controls', 'ok', {
+    prefixMode: false, quiet: false, motion: true, alwaysOnTop: false, fieldDictation: true, voiceVolume: 0.8,
+  });
+  return result('controls', 'ok', {
+    prefixMode: source.prefixMode === true,
+    quiet: source.quiet === true,
+    motion: source.motion !== false,
+    alwaysOnTop: source.alwaysOnTop === true,
+    fieldDictation: source.fieldDictation !== false,
+    voiceVolume: finite(source.voiceVolume) === null ? 0.8 : Math.max(0, Math.min(1, source.voiceVolume)),
+  });
+}
+
+// Таймер фокуса (Помодоро / перерывы): настройки интервалов работы и отдыха.
+function focus(options = {}) {
+  const workMin = Number.isInteger(options.workMin) && options.workMin >= 5 && options.workMin <= 90 ? options.workMin : 25;
+  const breakMin = Number.isInteger(options.breakMin) && options.breakMin >= 1 && options.breakMin <= 30 ? options.breakMin : 5;
+  return result('focus', 'ok', { workMin, breakMin });
+}
+
+// Диск: реальные данные о свободном и общем объёме хранилища.
+function disk(source) {
+  if (source === undefined || source === null) return result('disk', 'empty', null);
+  if (!isPlainObject(source)) return result('disk', 'error', null, 'bad_source');
+  if (source.ok === false) return result('disk', 'error', null, typeof source.reason === 'string' ? source.reason : 'bad_data');
+  const d = isPlainObject(source.data) ? source.data : source;
+  const totalBytes = finite(d.totalBytes ?? d.total);
+  const freeBytes = finite(d.freeBytes ?? d.free);
+  if (totalBytes === null || totalBytes <= 0 || freeBytes === null || freeBytes < 0) {
+    const drives = Array.isArray(d.drives) ? d.drives.filter((x) => isPlainObject(x) && finite(x.totalBytes ?? x.size) > 0) : [];
+    if (!drives.length) return result('disk', 'empty', null);
+    const primary = drives[0];
+    const tB = finite(primary.totalBytes ?? primary.size);
+    const fB = finite(primary.freeBytes ?? primary.free);
+    const usedBytes = Math.max(0, tB - fB);
+    return result('disk', 'ok', {
+      drive: String(primary.drive || primary.name || 'C:'),
+      totalBytes: tB,
+      freeBytes: fB,
+      usedBytes,
+      usedPercent: Math.round((usedBytes / tB) * 100),
+      drives: drives.slice(0, 4).map((x) => ({
+        drive: String(x.drive || x.name || ''),
+        totalBytes: finite(x.totalBytes ?? x.size),
+        freeBytes: finite(x.freeBytes ?? x.free),
+      })),
+    });
+  }
+  const usedBytes = Math.max(0, totalBytes - freeBytes);
+  return result('disk', 'ok', {
+    drive: typeof d.drive === 'string' ? d.drive : 'C:',
+    totalBytes,
+    freeBytes,
+    usedBytes,
+    usedPercent: Math.round((usedBytes / totalBytes) * 100),
+    drives: [],
+  });
+}
+
+// Буфер и вставки: последние фрагменты буфера и сохранённые заготовки.
+function clipboard(sources = {}, options = {}) {
+  const limit = clampLimit(options.limit, 5, 15);
+  const clipArr = Array.isArray(sources.clipboard) ? sources.clipboard : [];
+  const snipArr = Array.isArray(sources.snippets) ? sources.snippets : [];
+  const items = [];
+  for (const raw of clipArr) {
+    if (!isPlainObject(raw) || typeof raw.text !== 'string' || !raw.text.trim()) continue;
+    items.push({ id: String(raw.id || ''), text: shortText(raw.text.trim(), 160), createdAt: raw.createdAt || null });
+  }
+  const snippets = [];
+  for (const raw of snipArr) {
+    if (!isPlainObject(raw) || typeof raw.trigger !== 'string' || typeof raw.text !== 'string') continue;
+    snippets.push({ id: String(raw.id || ''), trigger: shortText(raw.trigger.trim(), 40), text: shortText(raw.text.trim(), 120) });
+  }
+  if (!items.length && !snippets.length) {
+    return result('clipboard', 'empty', { enabled: sources.clipboardEnabled === true, items: [], snippets: [] });
+  }
+  return result('clipboard', 'ok', {
+    enabled: sources.clipboardEnabled === true,
+    items: items.slice(0, limit),
+    snippets: snippets.slice(0, limit),
+  });
+}
+
+// Быстрая заметка: локальный черновик в окне.
+function scratchpad() {
+  return result('scratchpad', 'ok', { local: true });
+}
+
 // --- сборка ---------------------------------------------------------------
 
 const BUILDERS = Object.freeze({
@@ -915,6 +1044,13 @@ const BUILDERS = Object.freeze({
   mcp: (sources, options) => mcp(sources.mcp, options),
   news: (sources, options) => news(sources.news, options),
   pet: () => pet(null),
+  clock: (sources, options) => clock(sources, options),
+  history: (sources, options) => history(sources.journal, options),
+  controls: (sources) => controls(sources.settings),
+  focus: (_sources, options) => focus(options),
+  disk: (sources) => disk(sources.disk),
+  clipboard: (sources, options) => clipboard(sources, options),
+  scratchpad: () => scratchpad(),
 });
 
 const DATA_TYPES = Object.freeze(Object.keys(BUILDERS));
@@ -941,6 +1077,9 @@ function buildDeskData(desk, sources = {}, options = {}) {
     if (Number.isInteger(config.limit)) local.limit = config.limit;
     if (Number.isInteger(config.days)) local.days = config.days;
     if (typeof config.filter === 'string') local.filter = config.filter;
+    if (Array.isArray(config.codes)) local.codes = config.codes;
+    if (Number.isInteger(config.workMin)) local.workMin = config.workMin;
+    if (Number.isInteger(config.breakMin)) local.breakMin = config.breakMin;
     try {
       out[widget.id] = buildWidget(widget.type, safe, local);
     } catch {
@@ -977,6 +1116,13 @@ module.exports = {
   mcp,
   news,
   pet,
+  clock,
+  history,
+  controls,
+  focus,
+  disk,
+  clipboard,
+  scratchpad,
   buildWidget,
   buildDeskData,
   startOfDay,

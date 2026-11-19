@@ -554,6 +554,30 @@ const stubReminders = params.get('reminders') === '0' ? [] : [
       stubMemory.splice(0, stubMemory.length);
       return { ok: true, removed: n };
     },
+    memorySummary: async () => ({
+      ok: true,
+      empty: stubMemory.length === 0,
+      count: stubMemory.length,
+      updatedAt: new Date().toISOString(),
+      source: 'local',
+      sections: stubMemory.length
+        ? [{ title: 'Что я о тебе помню', body: stubMemory.map((m) => m.text).join('. ') + '.' }]
+        : [],
+      suggestions: stubMemory.length
+        ? ['Предложи, как подстроить твои ответы под мои предпочтения.']
+        : [],
+    }),
+    memoryAsk: async (text) => {
+      const clean = String(text || '').trim();
+      if (!clean) return { ok: false, error: 'Пустой запрос' };
+      if (/^(запомни|меня зовут|я люблю)/i.test(clean)) {
+        const fact = clean.replace(/^запомни(?:\s*,?\s*что)?\s*/i, '').trim() || clean;
+        const item = { id: 'm-' + Date.now(), text: fact, kind: 'profile', createdAt: new Date().toISOString() };
+        stubMemory.push(item);
+        return { ok: true, action: 'saved', changed: true, item, reply: `Запомнил: «${fact}».` };
+      }
+      return { ok: true, action: 'chat', changed: false, openInChat: true, prompt: clean };
+    },
     remindersList: async () => ({ ok: true, items: stubReminders.map((r) => ({ ...r })) }),
     remindersUpdate: async (id, patch) => {
       const item = stubReminders.find((r) => r.id === id);

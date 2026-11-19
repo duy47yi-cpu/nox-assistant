@@ -17,14 +17,14 @@ const lum = (h) => {
 };
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
-test('есть ровно 26 тем из theme-boot.js: 5 основных и 21 палитра Aether', () => {
+test('есть ровно 32 темы из theme-boot.js: 5 основных и 27 палитр Aether', () => {
   const boot = fs.readFileSync(path.join(__dirname, 'theme-boot.js'), 'utf8');
   const ids = [...boot.match(/IDS = \[([^\]]+)\]/)[1].matchAll(/'([a-z-]+)'/g)].map((m) => m[1]).filter((i) => i !== 'system');
   const aether = [...boot.match(/AETHER_IDS = \[([^\]]+)\]/)[1].matchAll(/'([a-z-]+)'/g)].map((m) => m[1]);
   assert.deepStrictEqual(Object.keys(themes).sort(), [...ids, ...aether].sort());
   assert.equal(ids.length, 5);
-  assert.equal(aether.length, 21, 'двадцать одна палитра Aether');
-  assert.equal(new Set([...ids, ...aether]).size, 26, 'ровно 26 тем без дублей');
+  assert.equal(aether.length, 27, 'двадцать семь палитр Aether');
+  assert.equal(new Set([...ids, ...aether]).size, 32, 'ровно 32 темы без дублей');
 });
 
 // Основные темы: каждая есть в IDS, в themes.css и кнопкой с подписью.
@@ -309,6 +309,11 @@ const NEW_THEMES = {
   espresso: 'Эспрессо',
   plum: 'Слива',
   moss: 'Мох',
+  liquid: 'Жидкое стекло',
+  midnight: 'Полночь',
+  dusk: 'Сумерки',
+  oled: 'Глубокая чёрная',
+  gradient: 'Индиго',
   paper: 'Бумага',
   ceramic: 'Керамика',
   sage: 'Шалфей',
@@ -318,6 +323,7 @@ const NEW_THEMES = {
   lavender: 'Лаванда',
   sky: 'Небо',
   'rose-day': 'Пыльная роза',
+  frost: 'Матовое стекло',
 };
 const themeLabels = (() => {
   const block = settingsSource.match(/const THEME_LABELS = \{([\s\S]*?)\n  \};/);
@@ -332,7 +338,7 @@ test('палитры Aether: русские названия в Настройк
     assert.equal(themeLabels[id], name, `подпись ${id}`);
     assert.ok(themes[id], `тема ${id} в themes.css`);
   }
-  assert.equal(Object.keys(NEW_THEMES).length, 21);
+  assert.equal(Object.keys(NEW_THEMES).length, 27);
 });
 
 test('новая тема — полный набор токенов: панели, три ступени текста, разделы, состояния и тени', () => {
@@ -490,6 +496,12 @@ test('тема, шрифты и сброс оформления работают
   // Битое значение моноширинного шрифта не ломает окно.
   assert.equal(T.sanitizeLook({ mono: 'нет-такого' }).mono, 'theme');
   assert.equal(T.sanitizeLook({ ui: 'manrope', head: 'unbounded', mono: 'jetbrains' }).mono, 'jetbrains');
+  // Живые арт-фоны: корректное значение ставит data-art, битое падает на 'none'.
+  assert.equal(T.sanitizeLook({ artBg: 'неизвестный' }).artBg, 'none');
+  T.setLook({ artBg: 'aurora' });
+  assert.equal(root.dataset.art, 'aurora');
+  T.setLook({ artBg: 'none' });
+  assert.equal(root.dataset.art, undefined);
 });
 
 
@@ -507,7 +519,7 @@ test('светлый хром покрывает все светлые темы 
   assert.ok(block, 'блок «Светлый хром» в nox-luxify.css');
   const covered = [...block[2].matchAll(/data-theme="([a-z-]+)"/g)].map((m) => m[1]).sort();
   assert.deepStrictEqual(covered, lightIds, 'светлых тем ровно столько же, сколько в themes.css');
-  assert.equal(covered.length, 10, 'светлые темы: light, snow, paper, ceramic, sage, graphite-day, linen, lavender, sky и rose-day');
+  assert.equal(covered.length, 11, 'светлые темы: light, snow, paper, ceramic, sage, graphite-day, linen, lavender, sky, rose-day и frost');
   for (const id of covered) {
     assert.ok(themes[id], 'тема ' + id + ' есть в themes.css');
     assert.ok(lum(themes[id].bg) > 0.5, id + ': фон светлый');
@@ -582,7 +594,7 @@ test('правила светлого хрома: шапка, вкладки, р
 test('тёмные темы не попали в светлый хром', () => {
   const darkIds = [...css.matchAll(/\[data-theme="([a-z-]+)"\] \{\s*color-scheme: dark/g)].map((m) => m[1]);
   const block = luxify.match(/\/\* ── Светлый хром[\s\S]*?\n(html\[data-aether\]:is\(([^)]*)\) \{([\s\S]*?)\n\})/)[2];
-  assert.equal(darkIds.length, 16);
+  assert.equal(darkIds.length, 21);
   for (const id of darkIds) {
     assert.ok(!block.includes('data-theme="' + id + '"'), 'тёмная тема ' + id + ' осталась как была');
   }

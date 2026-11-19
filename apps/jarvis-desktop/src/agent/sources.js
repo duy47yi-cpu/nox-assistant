@@ -84,9 +84,11 @@ function chatHistoryRows(history) {
       calls.delete(message.tool_call_id);
     }
     const isReply = message.role === 'assistant' && !message.tool_calls?.length;
+    const isIntermediate = message.role === 'assistant' && Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
     const replyDetails = isReply && (message.artifacts?.length || message.clarification?.length || message.partial?.length);
     if (!['user', 'assistant'].includes(message.role) || typeof message.content !== 'string' || (!message.content.trim() && !replyDetails)) continue;
     const row = { role: message.role, text: message.content.slice(0, 2000) };
+    if (isIntermediate) row.intermediate = true;
     if (isReply) {
       for (const field of ['artifacts', 'clarification', 'partial']) {
         if (Array.isArray(message[field]) && message[field].length) row[field] = message[field];
