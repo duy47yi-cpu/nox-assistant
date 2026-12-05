@@ -335,8 +335,8 @@ test('E2E: контракт IPC/preload/main/HTML/dev-stub для единой �
   const appDir = path.resolve(__dirname, '..');
   const mainSrc = fs.readFileSync(path.join(appDir, 'main.js'), 'utf8');
   const preloadSrc = fs.readFileSync(path.join(appDir, 'preload.js'), 'utf8');
-  const htmlSrc = fs.readFileSync(path.join(appDir, 'renderer', 'index.html'), 'utf8');
-  const appSrc = fs.readFileSync(path.join(appDir, 'renderer', 'app.js'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(appDir, 'renderer', 'aether', 'index.html'), 'utf8');
+  const viewSrc = fs.readFileSync(path.join(appDir, 'renderer', 'aether', 'components', 'commands-view.js'), 'utf8');
   const devStubSrc = fs.readFileSync(path.join(appDir, 'renderer', 'dev-stub.js'), 'utf8');
 
   for (const channel of ['commands:triggers-update', 'commands:launch-overview', 'commands:trigger', 'commands:fire-event', 'commands:launch-clear']) {
@@ -349,11 +349,12 @@ test('E2E: контракт IPC/preload/main/HTML/dev-stub для единой �
   assert.ok(mainSrc.includes('missionsEnabled:'), 'MissionScheduler должен различать AI-миссии и расписание команд');
   assert.ok(/missionScheduler\.start\(\)/.test(mainSrc), 'missionScheduler.start() должен вызываться для расписания команд');
 
-  for (const id of ['tabLaunches', 'panelLaunches', 'launchMatrix', 'launchLogList', 'cmdTriggersSection', 'cmdTrHotkeyOn', 'cmdTrSchedOn', 'cmdTrEventOn', 'cmdHotkey']) {
-    assert.ok(htmlSrc.includes(`id="${id}"`), `index.html должен содержать #${id}`);
+  assert.ok(htmlSrc.includes('components/commands-view.js'), 'Aether должен подключать редактор команд');
+  for (const marker of ['lxCmdBtnLaunches', 'lx-launch-matrix', 'lx-launch-table']) {
+    assert.ok(viewSrc.includes(marker), `commands-view.js должен содержать ${marker}`);
   }
   for (const method of ['updateCommandTriggers', 'getCommandLaunches', 'triggerCommandLaunch', 'fireCommandEvent', 'clearCommandLaunchLog']) {
-    assert.ok(appSrc.includes(method), `app.js должен использовать window.jarvis.${method}`);
+    assert.ok(viewSrc.includes(`bridge.call('${method}'`), `commands-view.js должен использовать ${method}`);
   }
 
   // Прогоняем настоящий renderer/dev-stub.js в изолированном VM для проверки заглушки и матрицы без Electron.

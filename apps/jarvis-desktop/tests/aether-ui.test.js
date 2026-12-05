@@ -43,7 +43,7 @@ test('Навигация topbar содержит ровно 5 разделов �
 });
 
 test('Файлы обеих оригинальных систем сфер (NoxOrb и JarvisOrb) не тронуты в оболочке Aether', () => {
-  for (const f of ['orb.js', 'orb-variants.js', 'orb-nox.js', 'orb-shutter.js', 'nox-signature.css']) {
+  for (const f of ['orb.js', 'orb-variants.js', 'orb-nox.js', 'orb-shutter.js']) {
     assert.ok(fs.existsSync(path.join(RENDERER_DIR, f)), `Должен существовать ${f}`);
   }
   const boot = fs.readFileSync(path.join(AETHER_DIR, 'aether-boot.js'), 'utf8');

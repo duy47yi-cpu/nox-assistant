@@ -321,13 +321,45 @@ class BrowserBookmarkStore {
 const delay = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 class BrowserPage {
-  constructor({ createWindow, timeoutMs = DEFAULT_TIMEOUT_MS, settleMs = DEFAULT_SETTLE_MS, bookmarkStore = null } = {}) {
+  constructor({ createWindow, timeoutMs = DEFAULT_TIMEOUT_MS, settleMs = DEFAULT_SETTLE_MS, bookmarkStore = null, idleMs = 0 } = {}) {
     if (typeof createWindow !== 'function') throw new Error('BrowserPage: нужна фабрика окна createWindow');
-    Object.assign(this, { createWindow, timeoutMs, settleMs });
+    Object.assign(this, { createWindow, timeoutMs, settleMs, idleMs: Math.max(0, Number(idleMs) || 0) });
     this.bookmarks = bookmarkStore || new BrowserBookmarkStore();
     this.win = null;
+    this._idleTimer = null;
     this.tail = Promise.resolve();
     this._clear();
+  }
+
+  _clearIdleTimer() {
+    if (this._idleTimer) {
+      clearTimeout(this._idleTimer);
+      this._idleTimer = null;
+    }
+  }
+
+  _armIdleTimer() {
+    this._clearIdleTimer();
+    if (!(this.idleMs > 0)) return;
+    this._idleTimer = setTimeout(() => {
+      this._idleTimer = null;
+      this.suspendIfHidden();
+    }, this.idleMs);
+    if (typeof this._idleTimer.unref === 'function') this._idleTimer.unref();
+  }
+
+  // Освобождает память скрытого рендерера браузера при простое или уходе приложения в трей.
+  suspendIfHidden() {
+    if (!this.win || this.win.isDestroyed()) return false;
+    const visible = typeof this.win.isVisible === 'function' ? this.win.isVisible() : false;
+    if (visible) return false;
+    this.reset();
+    return true;
+  }
+
+  close() {
+    this._clearIdleTimer();
+    this.reset();
   }
 
   _clear() {
@@ -363,6 +395,7 @@ class BrowserPage {
 
   // Зависшую страницу иначе не прервать; куки при этом остаются в сессии.
   reset() {
+    this._clearIdleTimer();
     if (this.win && !this.win.isDestroyed()) this.win.destroy();
     this.win = null;
     this._clear();
@@ -397,11 +430,13 @@ class BrowserPage {
   }
 
   _bounded(work, signal) {
+    this._clearIdleTimer();
     if (signal && signal.aborted) return Promise.reject(new BrowserError('остановлено'));
     return new Promise((resolve, reject) => {
       const done = (fn, value) => {
         clearTimeout(timer);
         if (signal) signal.removeEventListener('abort', onAbort);
+        if (this.win && !this.win.isDestroyed()) this._armIdleTimer();
         fn(value);
       };
       const kill = (message, close) => {
@@ -434,6 +469,7 @@ class BrowserPage {
     snap.elements = sanitizeSnapshotElements(snap.elements);
     this.elements = snap.elements;
     this.listOwner = background;
+    this.lastTitle = typeof snap.title === 'string' ? snap.title : '';
     this.seen = JSON.stringify([snap.url, snap.title, snap.text, snap.elements]);
     return { ...snap, status: this.status };
   }
@@ -538,9 +574,14 @@ class BrowserPage {
     return `страница ${this.host() || 'не открыта'}, элемент ${el ? `«${el.text || el.kind}»` : 'не найден'}`;
   }
 
+  currentTitle() {
+    if (this.lastTitle) return this.lastTitle;
+    return this.win && !this.win.isDestroyed() ? String(this.win.webContents.getTitle() || '') : '';
+  }
+
   addBookmark({ url, title, note } = {}) {
     const targetUrl = url || this.currentUrl();
-    const targetTitle = title || (this.seen && this.seen.title) || '';
+    const targetTitle = title || this.currentTitle() || '';
     return this.bookmarks.add({ url: targetUrl, title: targetTitle, note });
   }
 
@@ -787,7 +828,7 @@ function browserTools(chatPage, backgroundPage = chatPage, opts = {}) {
           const page = pageOf(ctx);
           if (action === 'add') {
             const url = args.url || (page && typeof page.currentUrl === 'function' ? page.currentUrl() : '');
-            const title = args.title || (page && page.seen ? page.seen.title : '');
+            const title = args.title || (page && typeof page.currentTitle === 'function' ? page.currentTitle() : '');
             const bookmark = store.add({ url, title, note: args.note });
             return {
               ok: true,
@@ -848,6 +889,22 @@ function browserTools(chatPage, backgroundPage = chatPage, opts = {}) {
         : { status: 'unknown', evidence: 'Сайт не показал подтверждение оплаты. Проверьте чек или списание' };
     },
   });
+
+  if (opts.enableReveal) {
+    list.push({
+      name: 'browser_show',
+      description: 'Показать окно изолированного внутреннего браузера Nox на экране, чтобы пользователь мог увидеть открытую страницу или войти вручную.',
+      risk: 'T0',
+      parameters: { type: 'object', properties: {} },
+      async run(_args, ctx = {}) {
+        const page = pageOf(ctx);
+        const url = page.currentUrl();
+        if (!url) return { ok: false, summary: 'внутренний браузер не открыт', data: {} };
+        page.reveal();
+        return { ok: true, summary: `показал окно браузера: ${url}`, data: { url } };
+      },
+    });
+  }
 
   return list;
 }

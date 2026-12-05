@@ -122,7 +122,7 @@ const MAX_COLLECTION = 40;
 // Инструменты, которые редактор команд предлагает. Остальные в окне не выбираются, а сервер окна их не сохраняет.
 const EDITOR_STEP_TOOLS = ['app_open', 'ui_keys', 'wait', 'speak', 'volume_set'];
 // Опасное (удаление, отправка, оплата, выключение, закрытие окон с чужой работой): в сохранённой команде не бывает.
-const DANGEROUS_TOOLS = new Set(['mail_send', 'pc_shutdown', 'shell_run', 'app_close', 'ui_close_window', 'forget', 'deal_clear', 'cancel_reminder']);
+const DANGEROUS_TOOLS = new Set(['mail_send', 'telegram_send_desktop', 'pc_shutdown', 'shell_run', 'app_close', 'ui_close_window', 'forget', 'deal_clear', 'cancel_reminder']);
 
 // Горячие клавиши команд. Зарезервированы клавиши самого приложения (окно и аварийный стоп).
 const RESERVED_HOTKEYS = new Set(['CONTROL+ALT+J', 'CONTROL+ALT+SHIFT+K']);

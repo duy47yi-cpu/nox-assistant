@@ -13,8 +13,8 @@ const OWNER_IDLE_SECONDS = 120;
 
 const blocked = (why) => ({ ok: false, summary: `${BLOCKED_DESKTOP}: ${why}`, data: { state: BLOCKED_DESKTOP } });
 
-// Владелец печатает или двигает мышь (вне окна Nox): руки ждут короткой паузы и действуют, без сообщений и отказов.
-// Больше OWNER_WAIT_MS не ждём: владелец сам остановит руки кнопкой «Стоп» или Esc.
+// Владелец печатает или двигает мышь вне Nox: руки ждут короткой паузы.
+// Если паузы нет за OWNER_WAIT_MS, возвращаем отказ и освобождаем очередь.
 const QUIET_MS = 1500;
 const OWNER_WAIT_MS = 2500;
 const OWNER_POLL_MS = 150;
@@ -45,15 +45,15 @@ class DesktopLock {
     return ago < this.quietMs && this.now() - ago > this.lastOwnEnd + 100;
   }
 
-  // Ждём короткой паузы в вводе владельца, но не дольше ownerWaitMs. false — только если ход остановлен.
+  // Проверяем ввод до паузы, блокировки экрана, остановки хода или конца ожидания.
   async _waitOwner(signal) {
     const start = this.now();
     while (await this._ownerActive()) {
-      if (signal && signal.aborted) return false;
-      if (this.now() - start >= this.ownerWaitMs) return true;
-      await new Promise((resolve) => setTimeout(resolve, this.pollMs));
+      const remaining = this.ownerWaitMs - (this.now() - start);
+      if (this.locked || signal?.aborted || remaining <= 0) return false;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(this.pollMs, remaining)));
     }
-    return !(signal && signal.aborted);
+    return true;
   }
 
   setLocked(value) {
@@ -104,12 +104,17 @@ class DesktopLock {
       const postRefusal = this._refusal(background, { acquired: true });
       if (postRefusal) return blocked(postRefusal);
       if (!background && !ownerFree && typeof this.inputAgoMs === 'function') {
-        await this._waitOwner(signal);
+        const ownerPaused = await this._waitOwner(signal);
         if (signal && signal.aborted) return { ok: false, summary: 'остановлено', data: { stopped: true } };
+        if (this.locked) return blocked('экран заблокирован');
+        if (!ownerPaused) return blocked('владелец работает за компьютером');
       }
-      return await fn();
+      try {
+        return await fn();
+      } finally {
+        this.lastOwnEnd = this.now();
+      }
     } finally {
-      this.lastOwnEnd = this.now();
       this._release();
     }
   }

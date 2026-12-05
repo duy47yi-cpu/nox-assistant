@@ -224,7 +224,9 @@
     }
 
     // Главный цикл рендера состояния
+    const handsBanner = document.getElementById('handsBanner');
     function syncAll(st) {
+      handsBanner.hidden = st.handsActive !== true;
       const isChat = st.route === 'chat';
       const isHome = st.route === 'personal';
       chatStageShell.hidden = !isChat;

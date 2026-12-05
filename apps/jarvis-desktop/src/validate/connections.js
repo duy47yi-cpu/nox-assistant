@@ -86,31 +86,102 @@ function checkIpc(appDir) {
   return problems;
 }
 
-// Методы моста, которыми пользуется renderer/connections.js, должны быть в preload.js,
-// а id элементов и разделы — в index.html. Иначе экран «Подключения» молча не оживёт.
+// Имена методов из объекта contextBridge.exposeInMainWorld('jarvis', { ... }).
+// Вложенные объекты не считаются методами моста: проверяем только верхний уровень.
+function exposedBridgeNames(source) {
+  const call = source.match(/contextBridge\.exposeInMainWorld\(\s*(['"])jarvis\1\s*,\s*\{/);
+  if (!call) return [];
+  const start = call.index + call[0].length;
+  let depth = 1;
+  let quote = '';
+  let lineComment = false;
+  let blockComment = false;
+  let escaped = false;
+  let end = start;
+  for (; end < source.length; end += 1) {
+    const ch = source[end];
+    const next = source[end + 1];
+    if (lineComment) {
+      if (ch === '\n') lineComment = false;
+      continue;
+    }
+    if (blockComment) {
+      if (ch === '*' && next === '/') { blockComment = false; end += 1; }
+      continue;
+    }
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '/' && next === '/') { lineComment = true; end += 1; continue; }
+    if (ch === '/' && next === '*') { blockComment = true; end += 1; continue; }
+    if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue; }
+    if (ch === '{') depth += 1;
+    else if (ch === '}' && --depth === 0) break;
+  }
+  if (depth !== 0) return [];
+  const body = source.slice(start, end);
+  const names = [];
+  const re = /(?:^|[,\n])\s*([A-Za-z_$][\w$]*)\s*:/g;
+  let match;
+  while ((match = re.exec(body))) names.push(match[1]);
+  return names;
+}
+
+// Статические id, которые компонент создаёт сам. Динамические id со сборкой строк
+// (например, mcpAddonDetails- + service.id) здесь намеренно не учитываются.
+function componentStaticIds(source) {
+  const ids = new Set();
+  for (const [, id] of source.matchAll(/\b[A-Za-z_$][\w$]*\.id\s*=\s*'([^']+)'/g)) ids.add(id);
+  for (const [, id] of source.matchAll(/\b[A-Za-z_$][\w$]*\.id\s*=\s*"([^"]+)"/g)) ids.add(id);
+  return ids;
+}
+
+// Aether создаёт экран «Дополнения» компонентом. Методы bridge.call/has должны быть
+// в preload.js, статические id — в index.html или в разметке компонента, а сам файл
+// компонента — подключён точкой входа Aether. Отсутствие файлов не скрываем.
 function checkRendererBridge(appDir) {
   const problems = [];
-  const rendererFile = path.join(appDir, 'renderer', 'connections.js');
+  const rendererFile = path.join(appDir, 'renderer', 'aether', 'components', 'mcp-view.js');
   const preloadFile = path.join(appDir, 'preload.js');
-  const htmlFile = path.join(appDir, 'renderer', 'index.html');
-  if (!fs.existsSync(rendererFile) || !fs.existsSync(preloadFile) || !fs.existsSync(htmlFile)) return problems;
+  const htmlFile = path.join(appDir, 'renderer', 'aether', 'index.html');
+  const required = [
+    [rendererFile, 'renderer/aether/components/mcp-view.js'],
+    [preloadFile, 'preload.js'],
+    [htmlFile, 'renderer/aether/index.html'],
+  ];
+  const missing = required.filter(([file]) => !fs.existsSync(file));
+  for (const [, label] of missing) problems.push(`${label}: файла нет`);
+  if (missing.length) return problems;
 
   const source = fs.readFileSync(rendererFile, 'utf8');
   const preload = fs.readFileSync(preloadFile, 'utf8');
-  const exposed = new Set([...preload.matchAll(/^\s*([A-Za-z_$][\w$]*)\s*:/gm)].map((match) => match[1]));
-  const used = new Set([...source.matchAll(/(?:window\.jarvis|api)\.([A-Za-z_$][\w$]*)/g)].map((match) => match[1]));
+  const html = fs.readFileSync(htmlFile, 'utf8');
+  const exposed = new Set(exposedBridgeNames(preload));
+  const used = new Set([...source.matchAll(/\bbridge\.(?:call|has)\(\s*'([^']+)'/g)].map((match) => match[1]));
   for (const name of used) {
-    if (!exposed.has(name)) problems.push(`renderer/connections.js: мост окна не даёт метод «${name}»`);
+    if (!exposed.has(name)) problems.push(`renderer/aether/components/mcp-view.js: мост окна не даёт метод «${name}»`);
   }
 
-  const html = fs.readFileSync(htmlFile, 'utf8');
-  const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]));
+  const root = source.match(/\broot\.id\s*=\s*(['"])([^'"]+)\1/);
+  if (!root) problems.push('renderer/aether/components/mcp-view.js: не найден корневой id MCP-экрана');
+  const ids = new Set([
+    ...componentStaticIds(source),
+    ...[...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]),
+  ]);
   for (const [, id] of source.matchAll(/getElementById\('([^']+)'\)/g)) {
-    if (!ids.has(id)) problems.push(`renderer/connections.js: элемента «${id}» нет в renderer/index.html`);
+    if (!ids.has(id)) problems.push(`renderer/aether/components/mcp-view.js: элемента «${id}» нет в renderer/aether/index.html или разметке компонента`);
   }
-  const views = new Set([...html.matchAll(/\bdata-view="([^"]+)"/g)].map((match) => match[1]));
-  for (const [, view] of source.matchAll(/\[data-view="([^"]+)"\]/g)) {
-    if (!views.has(view)) problems.push(`renderer/connections.js: раздела «${view}» нет в renderer/index.html`);
+  for (const [, id] of source.matchAll(/\bhtmlFor\s*=\s*'([^']+)'/g)) {
+    if (!ids.has(id)) problems.push(`renderer/aether/components/mcp-view.js: элемента «${id}» нет в renderer/aether/index.html или разметке компонента`);
+  }
+  for (const [, id] of source.matchAll(/setAttribute\('aria-controls',\s*'([^']+)'\)/g)) {
+    if (!ids.has(id)) problems.push(`renderer/aether/components/mcp-view.js: элемента «${id}» нет в renderer/aether/index.html или разметке компонента`);
+  }
+  if (!/<script\b[^>]*\bsrc=(['"])components\/mcp-view\.js\1[^>]*>/i.test(html)) {
+    problems.push('renderer/aether/index.html: не подключён components/mcp-view.js');
   }
   return problems;
 }
@@ -133,17 +204,19 @@ function checkDataPaths(appDir) {
 
 function checkConnections({ appDir }) {
   const problems = [];
+  const present = new Set();
   for (const file of ['main.js', 'preload.js']) {
     const full = path.join(appDir, file);
     if (!fs.existsSync(full)) {
       problems.push(`${file}: файла нет`);
       continue;
     }
+    present.add(file);
     problems.push(...checkRequires(full));
   }
-  problems.push(...checkIpc(appDir));
+  if (present.has('main.js') && present.has('preload.js')) problems.push(...checkIpc(appDir));
   problems.push(...checkRendererBridge(appDir));
-  problems.push(...checkDataPaths(appDir));
+  if (present.has('main.js')) problems.push(...checkDataPaths(appDir));
   return problems;
 }
 

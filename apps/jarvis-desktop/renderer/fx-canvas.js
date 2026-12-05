@@ -71,6 +71,7 @@
     let rafId = 0;
     let lastTs = 0;
     let elapsed = 0;
+    let windowBlurred = false;
     let palette = {
       isLight: false,
       hue: [111, 212, 255],
@@ -180,7 +181,7 @@
       if (reduceQuery && reduceQuery.matches) return false;
       const ds = document.documentElement.dataset;
       if (ds.animations === 'off' || ds.motion === 'off') return false;
-      if (document.hidden) return false;
+      if (document.hidden || windowBlurred) return false;
       return true;
     }
 
@@ -722,6 +723,8 @@
     });
     document.addEventListener('jarvis:themechange', syncState);
     document.addEventListener('visibilitychange', syncState);
+    window.addEventListener('blur', () => { windowBlurred = true; syncState(); });
+    window.addEventListener('focus', () => { windowBlurred = false; syncState(); });
     window.addEventListener('resize', () => {
       resize();
       if (currentFx && !rafId) renderFrame(elapsed, 0);

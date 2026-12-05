@@ -10,7 +10,7 @@ const ROOT = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
 test('свои провайдеры и ключи удалены из окна, моста и ядра', () => {
-  for (const file of ['renderer/index.html', 'renderer/app.js', 'preload.js', 'main.js']) {
+  for (const file of ['renderer/aether/index.html', 'renderer/aether/aether.js', 'renderer/aether/bridge.js', 'renderer/aether/store.js', 'preload.js', 'main.js']) {
     const source = read(file);
     assert.doesNotMatch(source, /ownerProviders|owner:providers|OwnerProviders|OWNER_BUILD|ownerProv/i, file);
   }

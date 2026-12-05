@@ -1,8 +1,8 @@
 'use strict';
 
-/* Живая проверка восьми сфер Nox Aether в настоящем Electron и во временном профиле.
+/* Живая проверка двенадцати сфер Nox Aether в настоящем Electron и во временном профиле.
  *
- * Проверяет: все сферы библиотеки (nox:nox, nox:wire и шесть авторских), все состояния
+ * Проверяет: все сферы библиотеки (nox:nox, nox:wire и десять авторских), все состояния
  * помощника, голосовую реакцию, паузу в скрытом окне, «уменьшение движения» (два побитно
  * равных кадра), DPR, FPS, бюджет кадра, Мастерскую (пресеты и «Сбросить эту сферу»)
  * и сохранение выбранной сферы после перезапуска приложения.
@@ -18,10 +18,11 @@
  * Параметры:
  *   --out-dir <папка>   куда класть снимки и JSON-отчёт (по умолчанию папка во временных файлах);
  *   --only <список>     только выбранные сферы: через запятую, полные id или короткие имена
- *                       (flux, membrane, resonance, crystal, plasma, comb, wire, nox);
- *   --themes <список>   темы для проверки видимости: через запятую (например paper-white,snow,dark)
+ *                       (astrolabe, aperture, mercury, horizon, flux, membrane,
+ *                       resonance, crystal, plasma, comb, wire, nox);
+ *   --themes <список>   темы для проверки видимости: через запятую (например paper,snow,dark)
  *                       или all — все восемь новых тем; off — не проверять темы. По умолчанию
- *                       светлые Бумага/Снег/Океан/Лаванда и тёмные Ночь/Неон-нуар. При прямом
+ *                       светлые Бумага/Снег/Лаванда и тёмные Океан/Ночь/Неон-нуар. При прямом
  *                       запуске electron.exe с этим параметром передавайте --only короткими
  *                       именами (flux, comb, …), либо задайте темы окружением ORBS_QA_THEMES;
  *   --state-dir <папка> профиль и данные стенда (для --restart обязателен тот же, что в первом запуске);
@@ -39,12 +40,17 @@ const { spawn } = require('child_process');
 const APP_DIR = path.resolve(__dirname, '..');
 const ORB_ORDER = [
   'nox:nox', 'nox:wire',
+  'aether:astrolabe', 'aether:aperture', 'aether:mercury', 'aether:horizon',
   'aether:flux', 'aether:membrane', 'aether:resonance',
   'aether:crystal', 'aether:plasma', 'aether:comb',
 ];
 const SHORT = {
   'nox:nox': 'nox',
   'nox:wire': 'wire',
+  'aether:astrolabe': 'astrolabe',
+  'aether:aperture': 'aperture',
+  'aether:mercury': 'mercury',
+  'aether:horizon': 'horizon',
   'aether:flux': 'flux',
   'aether:membrane': 'membrane',
   'aether:resonance': 'resonance',
@@ -69,13 +75,13 @@ const THEME_NOX_CORE_DARK_MIN = 2.0;
 const PHASE_TIMEOUT_MS = 240000;
 
 // Темы дизайнера: светлые проверяем на бледность, тёмные — на сливание с фоном.
-const THEMES_DEFAULT = ['paper-white', 'snow', 'ocean', 'lavender', 'dark', 'neon-noir'];
-const THEMES_LIGHT_KNOWN = ['paper-white', 'snow', 'ocean', 'lavender'];
-const THEMES_DARK_KNOWN = ['dark', 'neon-noir'];
-const THEMES_ALL_NEW = ['ocean', 'terracotta', 'paper-white', 'emerald', 'neon-noir', 'lavender', 'coffee', 'snow'];
+const THEMES_DEFAULT = ['paper', 'snow', 'ocean', 'lavender', 'dark', 'neon-noir'];
+const THEMES_LIGHT_KNOWN = ['paper', 'snow', 'lavender'];
+const THEMES_DARK_KNOWN = ['ocean', 'dark', 'neon-noir'];
+const THEMES_ALL_NEW = ['ocean', 'terracotta', 'paper', 'forest', 'neon-noir', 'lavender', 'espresso', 'snow'];
 const THEME_RU = {
-  'paper-white': 'Бумага', snow: 'Снег', ocean: 'Океан', lavender: 'Лаванда',
-  dark: 'Ночь', 'neon-noir': 'Неон-нуар', terracotta: 'Терракота', emerald: 'Изумруд', coffee: 'Кофе',
+  paper: 'Бумага', snow: 'Снег', ocean: 'Океан', lavender: 'Лаванда',
+  dark: 'Ночь', 'neon-noir': 'Неон-нуар', terracotta: 'Терракота', forest: 'Лес', espresso: 'Эспрессо',
 };
 
 function parseThemes(text) {
@@ -459,8 +465,8 @@ function startElectronPhase() {
     const ids = Array.isArray(registry.ids) ? registry.ids : [];
     const missing = ORB_ORDER.filter((id) => ids.indexOf(id) < 0);
     const extra = ids.filter((id) => ORB_ORDER.indexOf(id) < 0);
-    check('В библиотеке ровно восемь сфер, лишних нет',
-      ids.length === 8 && missing.length === 0 && extra.length === 0,
+    check('В библиотеке ровно ' + ORB_ORDER.length + ' сфер, лишних нет',
+      ids.length === ORB_ORDER.length && missing.length === 0 && extra.length === 0,
       { ids: ids, missing: missing, extra: extra });
     check('По умолчанию выбрана «Сетка Nox» (wire)', registry.active === 'nox:wire', { active: registry.active });
     check('Авторские сферы подключаются рядом с библиотекой',
@@ -555,8 +561,7 @@ function startElectronPhase() {
     }
 
     // 5. Уменьшение движения: сфера стоит, но видна; без reduce — движется.
-    // Проверяем на авторской сфере: вариант nox в Aether намеренно не гасится системной
-    // настройкой (это поведение существующего движка, не менялось), а нам нужен статичный кадр.
+    // Берём авторскую сферу, чтобы проверить её собственный движок и системную настройку.
     const motionOrb = newOrb || 'aether:flux';
     await js('window.NoxOrbLibrary.setActive(' + JSON.stringify(motionOrb) + ')');
     await sleep(700);
@@ -584,16 +589,25 @@ function startElectronPhase() {
     await sleep(1400);
     const beforeHide = await call(readHiddenProbe);
     mainWin.hide();
-    await sleep(900);
-    const hiddenState = await call(readHiddenProbe);
-    const afterHide = await call(readHiddenProbe);
-    mainWin.show();
-    await sleep(900);
-    const afterShow = await call(readHiddenProbe);
-    await call(cleanupHiddenProbe);
-    check('Скрытое окно: сфера не рисует лишние кадры',
-      hiddenState.hidden === true && afterHide.frames - beforeHide.frames <= 8 && afterShow.frames > afterHide.frames,
-      { beforeHide: beforeHide.frames, afterHide: afterHide.frames, afterShow: afterShow.frames, hidden: hiddenState.hidden });
+    try {
+      const hiddenReady = await waitFor('document.hidden === true', 5000, 40);
+      await sleep(160);
+      const hiddenBaseline = await call(readHiddenProbe);
+      await sleep(900);
+      const afterHide = await call(readHiddenProbe);
+      mainWin.show();
+      const shownReady = await waitFor('document.hidden === false', 5000, 40);
+      await sleep(900);
+      const afterShow = await call(readHiddenProbe);
+      check('Скрытое окно: сфера не рисует лишние кадры',
+        hiddenReady && shownReady && hiddenBaseline.hidden && !afterShow.hidden
+          && afterHide.frames - hiddenBaseline.frames <= 8 && afterShow.frames > afterHide.frames,
+        { beforeHide: beforeHide.frames, hiddenBaseline: hiddenBaseline.frames, afterHide: afterHide.frames,
+          afterShow: afterShow.frames, hidden: hiddenBaseline.hidden, shown: !afterShow.hidden });
+    } finally {
+      mainWin.show();
+      await call(cleanupHiddenProbe);
+    }
 
     // 7. DPR и FPS
     const dprInfo = await call(dprProbe);
@@ -618,7 +632,7 @@ function startElectronPhase() {
 
     // 9. Мастерская: пресеты и сброс к дефолтам
     const workshop = await call(workshopFlow, newOrb || '');
-    check('Мастерская: все восемь карточек сфер', workshop.cards.length === 8, workshop.cards);
+    check('Мастерская: все ' + ORB_ORDER.length + ' карточек сфер', workshop.cards.length === ORB_ORDER.length, workshop.cards);
     check('Мастерская: группа авторских сфер и русские подписи',
       workshop.groups.indexOf('Авторские сферы') >= 0, workshop.groups);
     if (newOrb) {
@@ -744,7 +758,7 @@ function startElectronPhase() {
     const expected = session.selectedOrb;
     const state = await call(readRestartState, expected);
     const title = session.selectedName || SHORT[expected];
-    check('Перезапуск: в библиотеке по-прежнему восемь сфер', state.count === 8, { count: state.count, ids: state.ids });
+    check('Перезапуск: в библиотеке по-прежнему ' + ORB_ORDER.length + ' сфер', state.count === ORB_ORDER.length, { count: state.count, ids: state.ids });
     check('Перезапуск: выбор сферы сохранён (' + title + ')',
       state.activeId === expected && state.savedActive === expected, { activeId: state.activeId, savedActive: state.savedActive, expected: expected });
     check('Перезапуск: сцена сразу показывает сохранённую сферу', state.stageOrbId === expected, { stageOrbId: state.stageOrbId });

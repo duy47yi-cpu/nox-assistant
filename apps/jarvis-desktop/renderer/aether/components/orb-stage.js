@@ -292,7 +292,7 @@
       render,
       pulse: (p) => mounted && mounted.pulse(p),
       gesture: (kind, caret) => mounted && mounted.gesture(kind, caret),
-      setComposer: (txt) => mounted && mounted.setComposer(txt),
+      setComposer: (focused, hasText, caret = 0) => mounted && mounted.setComposer(focused, hasText, caret),
       destroy: () => {
         if (elapsedTimer) clearInterval(elapsedTimer);
         unsubOrb();

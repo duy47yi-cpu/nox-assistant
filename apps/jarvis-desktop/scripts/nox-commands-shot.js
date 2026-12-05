@@ -8,18 +8,12 @@
 //     [--width 1200] [--height 720] [--command <имя>] [--wait 2500] [--dump-geometry <json>]
 //     [--install-packs <id,id>] [--keep-temp] [--keep-banner] [--keep-focus]
 //
-// --mode catalog — «Мои» с восемью временными командами и карточками готовых паков;
-// --mode editor  — клик по первой строке #cmdList .cmd-name (или по --command), редактор команды;
-// --mode new     — кнопка «Новая» (#cmdNew): редактор пустого черновика;
-// --mode picker  — редактор, затем «Добавить действие» (#cmdStepAdd): диалог выбора действия
-//                  (#cmdActionDialog) открыт в кадре;
-// --mode record  — кнопка «Записать» (#cmdRecord): панель записи действий;
-// --mode chat    — экран Nox (window.JarvisNox.show('nox')): проверка, что чат цел после «Команд»;
-// Оболочка определяется по загруженному окну: Aether (renderer/aether/index.html) или старая
-// (renderer/index.html). В --mode qa для Aether гоняются 15 живых проверок раздела «Команды»;
-// то, чего в Aether нет (импорт, запись действий, старый выбор действия), — честный пропуск.
-// --mode import  — кнопка «Импорт»: настоящий предпросмотр файла (диалог выбора файла подменён
-//                  временным файлом в памяти процесса, чтобы проверка не открывала окно Windows).
+// --mode catalog — каталог Aether с восемью временными командами;
+// --mode editor  — свойства выбранной команды (первой или по --command);
+// --mode new     — редактор пустого черновика;
+// --mode chat    — чат Aether после раздела «Команды»;
+// --mode qa      — 15 живых проверок раздела «Команды» Aether.
+// Режимы picker, record и import принимаются для совместимости вызова и завершаются честным пропуском.
 // Печатает одну строку NOX_CMD_SHOT_RESULT <json> и выходит: 0 — снимок сохранён, 1 — ошибка.
 // По умолчанию файл: docs/reconstruction/phase3/commands/commands-<W>x<H>-<mode>.png
 
@@ -37,7 +31,7 @@ if (!electron || typeof electron !== 'object' || !electron.app || typeof electro
   console.error('nox-commands-shot: нужен запуск через electron.exe, а не node: снимите ELECTRON_RUN_AS_NODE');
   process.exit(1);
 }
-const { app, globalShortcut, dialog } = electron;
+const { app, globalShortcut } = electron;
 
 const APP_DIR = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -216,58 +210,6 @@ if (installPacks.length) {
   }
 }
 
-// Файл для режима import. Формат обмена nox.commands собираем сами, чтобы не зависеть от импорта
-// внутренних модулей до старта приложения.
-function writeImportFile() {
-  let existingNames = [];
-  try {
-    existingNames = JSON.parse(fs.readFileSync(path.join(dataDir, 'commands.json'), 'utf8')).items.map((c) => c.name);
-  } catch { /* пусто */ }
-  const nowIso = new Date().toISOString();
-  const step = (tool, args) => ({ tool, args: args || {} });
-  const commands = [
-    {
-      schemaVersion: 2, name: 'Пятничный отчёт', phrases: ['пятничный отчёт'], optionalPhrases: ['подготовь'],
-      steps: [step('app_open', { name: 'excel' }), step('wait', { ms: 1000 }), step('speak', { text: 'Отчёт готов' })],
-      enabled: true, hotkey: null, folder: 'Работа', collections: ['отчёты'], origin: 'imported',
-    },
-    {
-      schemaVersion: 2, name: 'Встреча через час', phrases: ['напомни о встрече'], optionalPhrases: ['напомни'],
-      steps: [step('speak', { text: 'Встреча через час' })],
-      enabled: true, hotkey: null, folder: 'Работа', collections: [], origin: 'imported',
-    },
-  ];
-  // Одна существующая команда — чтобы в предпросмотре показать строку «обновить».
-  if (existingNames.includes('Созвон')) {
-    commands.push({
-      schemaVersion: 2, name: 'Созвон', phrases: ['созвон', 'начни созвон', 'видеозвонок'], optionalPhrases: ['открой', 'запусти'],
-      steps: [step('app_open', { name: 'teams' }), step('wait', { ms: 1200 })],
-      enabled: true, hotkey: null, folder: 'Работа', collections: [], origin: 'imported',
-    });
-  }
-  const file = path.join(tempRoot, 'import-commands.json');
-  fs.writeFileSync(file, JSON.stringify({
-    format: 'nox.commands', version: 1, schemaVersion: 2, exportedAt: nowIso, commands,
-  }, null, 2), 'utf8');
-  return file;
-}
-const importFile = mode === 'import' ? writeImportFile() : '';
-
-// Диалоги Windows в проверке не нужны и не должны перекрывать стол владельца. Методы подменяются
-// до require('../main'), поэтому main.js получает тот же объект dialog с уже подменёнными методами.
-// Это не имитация экрана: окно «Импорт» показывает настоящий предпросмотр настоящего файла.
-try {
-  dialog.showOpenDialog = async () => (importFile
-    ? { canceled: false, filePaths: [importFile] }
-    : { canceled: true, filePaths: [] });
-  dialog.showSaveDialog = async () => ({ canceled: true, filePath: undefined });
-  dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
-  dialog.showMessageBoxSync = () => 0;
-  dialog.showErrorBox = () => {};
-} catch (err) {
-  console.error(`nox-commands-shot: диалоги не подменены: ${err && err.message ? err.message : err}`);
-}
-
 // Глобальные горячие клавиши в проверке не нужны и не должны занимать клавиши владельца.
 globalShortcut.register = () => true;
 globalShortcut.unregister = () => {};
@@ -275,7 +217,6 @@ globalShortcut.unregisterAll = () => {};
 
 let finished = false;
 let mainWin = null;
-let mainShell = 'legacy';
 const consoleErrors = [];
 const startedAt = Date.now();
 
@@ -283,7 +224,7 @@ function finish(result) {
   if (finished) return;
   finished = true;
   clearTimeout(deadline);
-  const payload = { ...result, shell: result.shell || mainShell, elapsedMs: Date.now() - startedAt };
+  const payload = { ...result, shell: 'aether', elapsedMs: Date.now() - startedAt };
   if (keepTemp) payload.tempRoot = tempRoot;
   const line = `NOX_CMD_SHOT_RESULT ${JSON.stringify(payload)}\n`;
   const exitCode = result && result.ok ? 0 : 1;
@@ -366,47 +307,10 @@ async function settle(win) {
   return { page, cleaned };
 }
 
-// Пока раздел «Команды» не отрисовал строки каталога, снимать нечего. Карточки паков — необязательные:
-// в новой разметке #cmdPacks — своя колонка, и её наполнение может прийти позже строк (или не прийти,
-// если ядро не отдаёт паки). Ждём их отдельно и не роняем снимок.
-const READY_COMMANDS_JS = `(() => {
-  const view = document.querySelector('.view-commands');
-  const list = document.querySelector('#cmdList');
-  const rows = list ? list.querySelectorAll('.cmd-item').length : 0;
-  if (!view || view.hidden) return false;
-  if (document.body.dataset.view !== 'commands') return false;
-  if (!rows) return false;
-  const packs = document.querySelector('#cmdPacks');
-  const cards = packs ? packs.querySelectorAll('.pack-card').length : 0;
-  return { rows, cards: cards || 0, packsVisible: Boolean(packs && !packs.hidden) };
-})()`;
-
-const READY_PACKS_JS = `(() => {
-  const packs = document.querySelector('#cmdPacks');
-  if (!packs) return { present: false, cards: 0, visible: false };
-  const cards = packs.querySelectorAll('.pack-card').length;
-  return { present: true, cards, visible: !packs.hidden };
-})()`;
-
-async function openCommands(win) {
-  if (mainShell === 'aether') return openCommandsAether(win);
-  await waitFor(win, `Boolean(window.JarvisNox && typeof window.JarvisNox.show === 'function' && document.querySelector('#cmdList'))`, {
-    timeout: 15000, label: 'window.JarvisNox и разметка команд',
-  });
-  await js(win, `(() => { window.JarvisNox.show('commands'); return document.body.dataset.view; })()`);
-  const ready = await waitFor(win, READY_COMMANDS_JS, { timeout: 15000, label: 'строки каталога команд' });
-  // Паки: до 4 с на появление карточек, но без отказа — у старой сборки их может не быть вовсе.
-  const packs = await waitFor(win, `(() => {
-    const info = ${READY_PACKS_JS};
-    return info.present && (info.cards > 0 || !info.visible) ? info : false;
-  })()`, { timeout: 4000, interval: 120, label: 'карточки паков' }).catch(() => null);
-  return { ...ready, packs: packs || { present: false, cards: 0, visible: false } };
-}
-
 // ── Aether: раздел «Команды» ──────────────────────────────────────
 // В Aether маршрут хранит store (window.__noxAether), разметка другая: #aeCommandsView,
 // дерево .lx-tree-row, свойства .lx-cmd-inspector, паки .lx-cmd-pack-card.
-async function openCommandsAether(win) {
+async function openCommands(win) {
   await waitFor(win, `Boolean(window.__noxAether && typeof window.__noxAether.setRoute === 'function' && document.querySelector('#aeCommandsView'))`, {
     timeout: 15000, label: 'мост Aether и разметка команд',
   });
@@ -424,7 +328,7 @@ async function openCommandsAether(win) {
 
 // Действия режимов снимков в Aether. Каталог, редактор, новая команда и чат поддержаны;
 // старого выбора действия, панели записи и импорта в Aether нет — честный пропуск.
-async function applyModeAether(win) {
+async function applyMode(win) {
   if (mode === 'catalog') return { ok: true };
   if (mode === 'chat') {
     await js(win, `(() => { window.__noxAether.setRoute('chat'); return true; })()`);
@@ -489,8 +393,8 @@ async function openAetherInspector(win, wanted) {
   return { ok: true, name: clicked.name };
 }
 
-// Геометрия раздела «Команды» Aether — те же числа для сравнения кадров, что и в старой оболочке.
-async function readGeometryAether(win, extra) {
+// Геометрия раздела «Команды» Aether для сравнения кадров.
+async function readGeometry(win, extra) {
   return js(win, `(() => {
     const rectOf = (el) => {
       if (!el) return null;
@@ -505,7 +409,7 @@ async function readGeometryAether(win, extra) {
       return { depth, label: ((row.querySelector('.lx-tree-row-label') || {}).textContent || '').trim(), meta: ((row.querySelector('.lx-tree-row-meta') || {}).textContent || '').trim(), selected: row.classList.contains('is-selected') };
     };
     const elements = {};
-    for (const sel of ['#aeCommandsView', '.lx-cmd-toolbar', '.lx-cmd-tree-scroll', '.lx-cmd-workspace', '.lx-cmd-inspector', '#lxCmdSave', '.ae-nav', '#aeMain', '#aeAppRoot']) elements[sel] = rectSel(sel);
+    for (const sel of ['#aeCommandsView', '.lx-cmd-toolbar', '.lx-cmd-tree-scroll', '.lx-cmd-workspace', '.lx-cmd-inspector', '#lxCmdSave', '.ae-utility-rail', '.ae-topbar', '#aeMain', '#aeAppRoot']) elements[sel] = rectSel(sel);
     const rows = Array.from(document.querySelectorAll('#aeCommandsView .lx-tree-row')).map(rowInfo);
     const treeScroll = document.querySelector('#aeCommandsView .lx-cmd-tree-scroll');
     return {
@@ -527,222 +431,6 @@ async function readGeometryAether(win, extra) {
   })()`);
 }
 
-// Действие выбранного режима. Возвращает {ok, name?, error?} — ошибки не глотаем.
-// Открыть редактор кликом по строке каталога (первой или по имени из --command).
-// Класс .commands.is-editing может исчезнуть в новой разметке, поэтому ждём сам #cmdEditor.
-async function openEditorRow(win) {
-  const clicked = await js(win, `(() => {
-    const wanted = ${JSON.stringify(commandName)};
-    const buttons = Array.from(document.querySelectorAll('#cmdList .cmd-name'));
-    const btn = wanted ? buttons.find((b) => b.textContent.trim() === wanted) : buttons[0];
-    if (!btn) return { ok: false, error: wanted ? 'команда «' + wanted + '» не найдена в каталоге' : 'строк .cmd-name нет' };
-    btn.click();
-    return { ok: true, name: btn.textContent.trim() };
-  })()`).catch((err) => ({ ok: false, error: err.message }));
-  if (!clicked || !clicked.ok) return clicked || { ok: false, error: 'клик по .cmd-name не выполнен' };
-  await waitFor(win, `Boolean(document.querySelector('#cmdEditor') && !document.querySelector('#cmdEditor').hidden && document.querySelector('#cmdName') && document.querySelector('#cmdName').value.trim())`, {
-    timeout: 10000, label: 'редактор команды открылся',
-  });
-  // Каталог действий приходит из ядра отдельным запросом: ждём, пока в шагах появятся варианты.
-  const catalog = await waitFor(win, `document.querySelectorAll('#cmdSteps select option').length > 5`, {
-    timeout: 8000, interval: 100, label: 'каталог инструментов в шагах',
-  }).then(() => true).catch(() => false);
-  await sleep(600);
-  return { ok: true, name: clicked.name, catalogLoaded: catalog };
-}
-
-// Действие выбранного режима. Возвращает {ok, name?, error?} — ошибки не глотаем.
-async function applyMode(win) {
-  if (mainShell === 'aether') return applyModeAether(win);
-  if (mode === 'catalog') return { ok: true };
-  if (mode === 'chat') {
-    // Проверка целостности чата после «Команд»: показываем экран Nox и ждём его сетку.
-    await js(win, `(() => { window.JarvisNox.show('nox'); return true; })()`);
-    await waitFor(win, `Boolean(document.body.dataset.view === 'nox' && document.querySelector('.nox-grid') && !document.querySelector('.view-nox').hidden && document.querySelector('#noxChat'))`, {
-      timeout: 10000, label: 'экран Nox с .nox-grid',
-    });
-    await sleep(600);
-    return { ok: true };
-  }
-  if (mode === 'editor' || mode === 'picker') {
-    const opened = await openEditorRow(win);
-    if (!opened.ok || mode === 'editor') return opened;
-    // Режим picker: «Добавить действие» открывает диалог выбора действия #cmdActionDialog.
-    const clicked = await js(win, `(() => {
-      const btn = document.querySelector('#cmdStepAdd');
-      if (!btn) return { ok: false, error: 'кнопки «Добавить действие» (#cmdStepAdd) нет' };
-      if (btn.disabled) return { ok: false, error: 'кнопка #cmdStepAdd недоступна' };
-      btn.click();
-      return { ok: true };
-    })()`).catch((err) => ({ ok: false, error: err.message }));
-    if (!clicked || !clicked.ok) return clicked || { ok: false, error: 'клик по #cmdStepAdd не выполнен' };
-    await waitFor(win, `(() => {
-      const dlg = document.querySelector('#cmdActionDialog');
-      if (!dlg) return false;
-      const r = dlg.getBoundingClientRect();
-      return (dlg.open === true || dlg.hasAttribute('open')) && r.width > 0 && r.height > 0;
-    })()`, { timeout: 10000, interval: 120, label: 'диалог выбора действия (#cmdActionDialog)' });
-    await sleep(600);
-    return { ok: true, name: opened.name, catalogLoaded: opened.catalogLoaded, pickerOpen: true };
-  }
-  if (mode === 'new') {
-    const clicked = await js(win, `(() => {
-      const btn = document.querySelector('#cmdNew');
-      if (!btn) return { ok: false, error: 'кнопки «Новая» нет' };
-      if (btn.disabled) return { ok: false, error: 'кнопка «Новая» недоступна: ядро не умеет сохранять команды' };
-      btn.click();
-      return { ok: true };
-    })()`).catch((err) => ({ ok: false, error: err.message }));
-    if (!clicked || !clicked.ok) return clicked || { ok: false, error: 'клик по «Новая» не выполнен' };
-    await waitFor(win, `Boolean(document.querySelector('#cmdEditor') && !document.querySelector('#cmdEditor').hidden && document.querySelector('#cmdName') && document.querySelector('#cmdName').value === '')`, {
-      timeout: 10000, label: 'редактор нового черновика',
-    });
-    await sleep(600);
-    return { ok: true };
-  }
-  if (mode === 'record') {
-    const clicked = await js(win, `(() => {
-      const btn = document.querySelector('#cmdRecord');
-      if (!btn) return { ok: false, error: 'кнопки «Записать» нет' };
-      btn.click();
-      return { ok: true };
-    })()`).catch((err) => ({ ok: false, error: err.message }));
-    if (!clicked || !clicked.ok) return clicked || { ok: false, error: 'клик по «Записать» не выполнен' };
-    await waitFor(win, `Boolean(document.querySelector('#cmdRecordPanel') && !document.querySelector('#cmdRecordPanel').hidden)`, {
-      timeout: 10000, label: 'панель записи действий',
-    });
-    await sleep(600);
-    return { ok: true };
-  }
-  if (mode === 'import') {
-    const clicked = await js(win, `(() => {
-      const btn = document.querySelector('#cmdImport');
-      if (!btn) return { ok: false, error: 'кнопки «Импорт» нет' };
-      btn.click();
-      return { ok: true };
-    })()`).catch((err) => ({ ok: false, error: err.message }));
-    if (!clicked || !clicked.ok) return clicked || { ok: false, error: 'клик по «Импорт» не выполнен' };
-    await waitFor(win, `Boolean(document.querySelector('#cmdImportDialog') && document.querySelector('#cmdImportDialog').open)`, {
-      timeout: 10000, label: 'диалог предпросмотра импорта',
-    });
-    await sleep(600);
-    return { ok: true };
-  }
-  return { ok: false, error: `неизвестный режим ${mode}` };
-}
-// Полная геометрия для сравнения «до/после». Только числа, строки и простые объекты.
-async function readGeometry(win, extra) {
-  if (mainShell === 'aether') return readGeometryAether(win, extra);
-  return js(win, `(() => {
-    const rectOf = (el) => {
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      const cs = getComputedStyle(el);
-      return {
-        x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height),
-        hidden: el.hidden === true, display: cs.display, visibility: cs.visibility, position: cs.position,
-      };
-    };
-    const rectEl = (sel) => rectOf(document.querySelector(sel));
-    const scrollOf = (el) => el ? { top: Math.round(el.scrollTop), height: Math.round(el.scrollHeight), client: Math.round(el.clientHeight) } : null;
-    const els = {};
-    const selectors = [
-      '.app', '.rail', '.rail-item[data-nav="commands"]', '.topbar', '.main', '.views',
-      '.view-commands', '#commands', '#cmdLists', '.cmd-toolbar', '#panelMine', '#cmdList',
-      '#cmdPacks', '#cmdPacks .pack-grid', '#cmdPacks .pack-card', '#cmdEditor', '#cmdEditor .editor-main',
-      '#cmdEditor .editor-foot', '#cmdEditorTitle', '#cmdName', '#cmdPhrases', '#cmdSteps', '#cmdRunResult',
-      '#cmdRun', '#cmdSave', '#cmdDelete', '#cmdNew', '#cmdImport', '#cmdExport', '#cmdRecord',
-      '#cmdRecordPanel', '#cmdImportDialog', '#toasts',
-      // Новая разметка «Команд» (nox-commands.css / nox-commands.js).
-      '#cmdCatalog', '.nox-cmd-head', '.nox-cmd-toolbar', '.nox-cmd-body', '.nox-cmd-list',
-      '#cmdList .cmd-item:first-child', '.nox-packs', '#cmdPacksList', '.nox-tabs', '.nox-cmd-tools',
-      '.nox-editor-main', '.nox-editor-side', '.nox-editor-foot', '.nox-editor-head',
-      '#cmdBack', '#cmdSideSub', '#cmdSideReady', '#cmdLoading',
-      '#cmdActionDialog', '.nox-picker', '#npList', '#npCats',
-      // Экран Nox (режим chat): доказательство, что чат цел после «Команд».
-      '.view-nox', '.nox-grid', '#noxHistory', '#noxChat', '#noxSphere', '#feed', '#composer', '#chatInput', '#noxComposerSlot',
-    ];
-    for (const sel of selectors) els[sel] = rectEl(sel);
-
-    const rows = Array.from(document.querySelectorAll('#cmdList .cmd-item')).map((li, i) => {
-      const nameEl = li.querySelector('.cmd-name');
-      const sw = li.querySelector('.switch');
-      return {
-        i,
-        name: nameEl ? nameEl.textContent.trim() : '',
-        enabled: sw ? sw.checked : !li.classList.contains('is-off'),
-        off: li.classList.contains('is-off'),
-        selected: li.classList.contains('is-selected'),
-        open: li.classList.contains('is-open'),
-        rect: rectOf(li),
-      };
-    });
-    const cards = Array.from(document.querySelectorAll('#cmdPacks .pack-card')).map((card, i) => ({
-      i, id: card.dataset.pack || '', state: card.dataset.state || 'default', rect: rectOf(card),
-    }));
-    const current = document.querySelector('[data-nav][aria-current="page"]');
-    return {
-      inner: [innerWidth, innerHeight],
-      dpr: window.devicePixelRatio || 1,
-      view: document.body.dataset.view,
-      title: document.title,
-      crumb: (document.querySelector('#viewTitle') || {}).textContent || '',
-      railCurrent: current ? current.dataset.nav : null,
-      scroll: {
-        viewCommands: scrollOf(document.querySelector('.view-commands')),
-        document: { top: Math.round(window.scrollY), height: Math.round(document.documentElement.scrollHeight), client: Math.round(document.documentElement.clientHeight) },
-      },
-      elements: els,
-      cmdList: {
-        count: rows.length,
-        counterText: (document.querySelector('#cmdCount') || {}).textContent || '',
-        rows,
-        totalHeight: Math.round(document.querySelector('#cmdList') ? document.querySelector('#cmdList').getBoundingClientRect().height : 0),
-      },
-      packs: {
-        cards: cards.length,
-        first: cards[0] || null,
-        last: cards[cards.length - 1] || null,
-        consts: cards.map((c) => c.id),
-      },
-      editor: {
-        // Новая разметка не обязана ставить .commands.is-editing: признак открытия — сам #cmdEditor.
-        open: Boolean(document.querySelector('#cmdEditor') && !document.querySelector('#cmdEditor').hidden),
-        isEditingClass: Boolean(document.querySelector('#commands') && document.querySelector('#commands').classList.contains('is-editing')),
-        title: (document.querySelector('#cmdEditorTitle') || {}).textContent || '',
-        nameValue: (document.querySelector('#cmdName') || {}).value || '',
-        phrases: document.querySelectorAll('#cmdPhrases .chip').length,
-        steps: document.querySelectorAll('#cmdSteps .cmd-step').length,
-        stepOptions: document.querySelectorAll('#cmdSteps select option').length,
-        runDisabled: Boolean(document.querySelector('#cmdRun') && document.querySelector('#cmdRun').disabled),
-        saveDisabled: Boolean(document.querySelector('#cmdSave') && document.querySelector('#cmdSave').disabled),
-        deleteHidden: Boolean(document.querySelector('#cmdDelete') && document.querySelector('#cmdDelete').hidden),
-        dirty: !Boolean(document.querySelector('#cmdDirty') && document.querySelector('#cmdDirty').hidden),
-        sideSub: (document.querySelector('#cmdSideSub') || {}).textContent || '',
-        sideReady: document.querySelectorAll('#cmdSideReady li').length,
-        backVisible: Boolean(document.querySelector('#cmdBack') && document.querySelector('#cmdBack').getBoundingClientRect().width > 0),
-      },
-      modal: {
-        importOpen: Boolean(document.querySelector('#cmdImportDialog') && document.querySelector('#cmdImportDialog').open),
-        importCount: (document.querySelector('#ciCount') || {}).textContent || '',
-        importSummary: (document.querySelector('#ciSummary') || {}).textContent || '',
-        importItems: document.querySelectorAll('#cmdImportDialog .imp-item').length,
-        pickerOpen: Boolean(document.querySelector('#cmdActionDialog') && (document.querySelector('#cmdActionDialog').open || document.querySelector('#cmdActionDialog').hasAttribute('open'))),
-        pickerCats: document.querySelectorAll('#npCats [role="tab"], #npCats button').length,
-        pickerItems: document.querySelectorAll('#npList [role="option"], #npList li, #npList button').length,
-      },
-      recording: {
-        panelOpen: Boolean(document.querySelector('#cmdRecordPanel') && !document.querySelector('#cmdRecordPanel').hidden),
-        steps: document.querySelectorAll('#cmdRecordSteps .cmd-step').length,
-      },
-      toasts: document.querySelectorAll('#toasts .toast').length,
-      mode: ${JSON.stringify(mode)},
-      extra: ${JSON.stringify(extra || {})},
-    };
-  })()`);
-}
-
-// Проверка, что это настоящий PNG, и его размеры из IHDR.
 function pngInfo(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 33) return null;
   const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -756,464 +444,6 @@ function pngInfo(buf) {
 // Внутри используются только window.jarvis (настоящий мост) и DOM.
 
 async function qaPhase1Page() {
-  const q = (sel, root) => (root || document).querySelector(sel);
-  const qa = (sel, root) => Array.from((root || document).querySelectorAll(sel));
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const until = async (fn, timeout, step) => {
-    const end = Date.now() + (timeout || 8000);
-    let lastError = null;
-    while (Date.now() < end) {
-      try { const value = await fn(); if (value) return value; } catch (err) { lastError = err; }
-      await sleep(step || 100);
-    }
-    throw new Error('не дождались: ' + (lastError && lastError.message ? lastError.message : 'условие'));
-  };
-  const visible = (el) => {
-    if (!el) return false;
-    const r = el.getBoundingClientRect();
-    const cs = getComputedStyle(el);
-    return !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0;
-  };
-  const bridge = (name, ...args) => window.jarvis[name](...args);
-  const list = () => bridge('listCommands');
-  const rowByName = (name) => qa('#cmdList .cmd-item').find((li) => {
-    const n = li.querySelector('.cmd-name');
-    return Boolean(n) && n.textContent.trim() === name;
-  });
-  const reload = async () => {
-    window.JarvisNox.show('commands');
-    await until(() => document.body.dataset.view === 'commands' && qa('#cmdList .cmd-item').length > 0, 8000);
-    await sleep(250);
-  };
-  // Закрыть редактор, согласившись с возможным вопросом о несохранённых изменениях.
-  const closeEditorYes = async () => {
-    if (!visible(q('#cmdEditor'))) return;
-    const back = q('#cmdBack');
-    if (!back) throw new Error('нет кнопки #cmdBack');
-    back.click();
-    await until(() => !visible(q('#cmdEditor')) || (q('#confirmDialog') && q('#confirmDialog').open), 5000);
-    const dlg = q('#confirmDialog');
-    if (dlg && dlg.open) q('#cfYes').click();
-    await until(() => !visible(q('#cmdEditor')), 8000);
-  };
-
-  const checks = [];
-  const check = async (name, fn) => {
-    try {
-      const r = await fn();
-      checks.push({ name, ok: Boolean(r && r.ok), detail: (r && r.detail) || '' });
-    } catch (err) {
-      checks.push({ name, ok: false, detail: 'ошибка: ' + String(err && err.message ? err.message : err) });
-    }
-  };
-
-  const cmds0 = await list();
-  const firstName = cmds0.length ? cmds0[0].name : '';
-
-  await check('1. Каталог: #cmdCatalog виден, строк = ядру, счётчик, паки', async () => {
-    const cmds = await list();
-    const rows = qa('#cmdList .cmd-item');
-    const countText = ((q('#cmdCount') || {}).textContent || '').trim();
-    const cards = qa('#cmdPacks .pack-card').length;
-    const catalogVisible = visible(q('#cmdCatalog'));
-    const ok = catalogVisible && rows.length === cmds.length && countText === String(cmds.length) && cards >= 1;
-    return { ok, detail: 'виден=' + catalogVisible + ' строк=' + rows.length + ' ядро=' + cmds.length + ' счётчик="' + countText + '" паков=' + cards };
-  });
-
-  await check('2. Поиск: строки сузились, совпадение по имени/чипам/мете, сброс', async () => {
-    const cmds = await list();
-    const needle = (cmds[0] && cmds[0].name) || firstName;
-    const before = qa('#cmdList .cmd-item').length;
-    const input = q('#cmdSearch');
-    if (!input) return { ok: false, detail: 'нет поля #cmdSearch' };
-    input.value = needle;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    await sleep(150);
-    const rows = qa('#cmdList .cmd-item');
-    const lower = needle.toLowerCase();
-    const texts = rows.map((li) => li.textContent.toLowerCase());
-    const every = texts.length > 0 && texts.every((t) => t.includes(lower));
-    const decreased = rows.length < before || before <= 1;
-    const reset = q('#cmdResetSearch');
-    if (!reset) return { ok: false, detail: 'нет кнопки #cmdResetSearch' };
-    reset.click();
-    await sleep(150);
-    const restored = qa('#cmdList .cmd-item').length === before;
-    const ok = decreased && every && restored;
-    return { ok, detail: 'до=' + before + ' после=' + rows.length + ' сузились=' + decreased + ' все совпали=' + every + ' сброс=' + restored };
-  });
-
-  await check('3. Вкладки: Библиотека и обратно, поля поиска', async () => {
-    const tabLib = q('#tabLib');
-    const tabMine = q('#tabMine');
-    if (!tabLib || !tabMine) return { ok: false, detail: 'нет вкладок #tabLib/#tabMine' };
-    tabLib.click();
-    await sleep(200);
-    const libPanel = visible(q('#panelLib'));
-    const libSearch = visible(q('#libSearchWrap'));
-    const libSel = tabLib.getAttribute('aria-selected') === 'true';
-    const mineSearchHidden = !visible(q('#cmdSearchWrap'));
-    tabMine.click();
-    await sleep(200);
-    const minePanel = visible(q('#panelMine'));
-    const mineSearch = visible(q('#cmdSearchWrap'));
-    const libHidden = !visible(q('#libSearchWrap'));
-    const mineSel = tabMine.getAttribute('aria-selected') === 'true';
-    const ok = libPanel && libSearch && libSel && mineSearchHidden && minePanel && mineSearch && libHidden && mineSel;
-    return { ok, detail: 'libPanel=' + libPanel + ' libSearch=' + libSearch + ' libSel=' + libSel + ' mineSearch=' + mineSearch + ' minePanel=' + minePanel + ' libHidden=' + libHidden };
-  });
-
-  await check('4. Раскрытие строки: .cmd-steps-preview со шагами и обратно', async () => {
-    const toggle = q('#cmdList .cmd-toggle');
-    if (!toggle) return { ok: false, detail: 'нет .cmd-toggle' };
-    toggle.click();
-    await sleep(200);
-    const preview = q('.cmd-steps-preview');
-    const steps = preview ? preview.querySelectorAll('.cmd-step').length : 0;
-    const opened = Boolean(preview && steps >= 1);
-    const toggle2 = q('#cmdList .cmd-toggle');
-    if (toggle2) toggle2.click();
-    await sleep(200);
-    const closed = !q('.cmd-steps-preview');
-    const ok = opened && closed;
-    return { ok, detail: 'превью=' + Boolean(preview) + ' шагов=' + steps + ' закрылось=' + closed };
-  });
-
-  await check('5. Переключатель: сохранение включённости через ядро и возврат', async () => {
-    const cmds = await list();
-    const target = cmds[0];
-    if (!target) return { ok: false, detail: 'в ядре нет команд' };
-    const before = target.enabled !== false;
-    const row = rowByName(target.name);
-    const sw = row && row.querySelector('.switch');
-    if (!sw) return { ok: false, detail: 'нет .switch у первой строки' };
-    sw.click();
-    await until(async () => {
-      const now = (await list()).find((c) => c.name === target.name);
-      return now && (now.enabled !== false) === !before;
-    }, 8000);
-    await sleep(200);
-    const row2 = rowByName(target.name);
-    const sw2 = row2 && row2.querySelector('.switch');
-    if (sw2) sw2.click();
-    await until(async () => {
-      const now = (await list()).find((c) => c.name === target.name);
-      return now && (now.enabled !== false) === before;
-    }, 8000);
-    return { ok: true, detail: 'было=' + before + ' переключили и вернули' };
-  });
-
-  await check('6. Редактор: открывается по .cmd-name, имя и «Результат проверки»', async () => {
-    const cmds = await list();
-    const target = cmds[0];
-    const row = rowByName(target.name);
-    const nameBtn = row && row.querySelector('.cmd-name');
-    if (!nameBtn) return { ok: false, detail: 'нет .cmd-name у первой строки' };
-    nameBtn.click();
-    await until(() => visible(q('#cmdEditor')), 8000);
-    await until(() => q('#cmdName') && q('#cmdName').value.trim() === target.name, 8000);
-    const steps = Array.isArray(target.steps) ? target.steps.length : 0;
-    const sideRows = qa('#cmdSideReady > li').length;
-    await until(() => qa('#cmdSideReady > li').length === (steps || 1), 8000);
-    const ok = visible(q('#cmdEditor')) && q('#cmdName').value.trim() === target.name && sideRows === (steps || 1);
-    return { ok, detail: 'имя="' + q('#cmdName').value.trim() + '" шагов=' + steps + ' строк результата=' + qa('#cmdSideReady > li').length };
-  });
-
-  await check('7. Защита несохранённого: #confirmDialog, Отмена и Выйти', async () => {
-    const cmds = await list();
-    const original = cmds[0].name;
-    const input = q('#cmdName');
-    input.value = original + ' QA';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    await sleep(150);
-    q('#cmdBack').click();
-    await until(() => q('#confirmDialog') && q('#confirmDialog').open, 5000);
-    const dialogOpen = Boolean(q('#confirmDialog') && q('#confirmDialog').open);
-    q('#cfNo').click();
-    await until(() => !(q('#confirmDialog') && q('#confirmDialog').open), 5000);
-    const editorStillOpen = visible(q('#cmdEditor'));
-    q('#cmdBack').click();
-    await until(() => q('#confirmDialog') && q('#confirmDialog').open, 5000);
-    q('#cfYes').click();
-    await until(() => !visible(q('#cmdEditor')), 8000);
-    const after = await list();
-    const unchanged = after.some((c) => c.name === original) && !after.some((c) => c.name === original + ' QA');
-    const ok = dialogOpen && editorStillOpen && unchanged;
-    return { ok, detail: 'диалог=' + dialogOpen + ' остались в редакторе=' + editorStillOpen + ' имя в ядре не изменилось=' + unchanged };
-  });
-
-  await check('8. Сохранение: новое имя в ядре, затем возврат имени', async () => {
-    const cmds = await list();
-    const original = cmds[0].name;
-    const newName = original + ' QA';
-    await reload();
-    const row = rowByName(original);
-    const nameBtn = row && row.querySelector('.cmd-name');
-    if (!nameBtn) return { ok: false, detail: 'нет строки «' + original + '»' };
-    nameBtn.click();
-    await until(() => visible(q('#cmdEditor')), 8000);
-    const input = q('#cmdName');
-    input.value = newName;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    await sleep(150);
-    q('#cmdSave').click();
-    let saved = null;
-    try {
-      saved = await until(async () => {
-        const found = (await list()).find((c) => c.name === newName);
-        if (found) return found;
-        const box = q('#cmdError');
-        if (box && !box.hidden && (box.textContent || '').trim()) return { __error: (box.textContent || '').trim() };
-        return null;
-      }, 12000);
-    } catch (err) {
-      const arr = await list();
-      const box = q('#cmdError');
-      const toastText = qa('#toasts .toast').map((t) => (t.textContent || '').trim()).join(' | ');
-      return {
-        ok: false,
-        detail: 'сохранение не подтвердилось: имена в ядре=' + arr.map((c) => c.name).join(', ')
-          + '; #cmdError=' + (box && !box.hidden ? (box.textContent || '').trim() : 'скрыт')
-          + '; toast=' + (toastText || 'нет'),
-      };
-    }
-    if (saved && saved.__error) {
-      await reload().catch(() => null);
-      return { ok: false, detail: 'ошибка сохранения: ' + saved.__error };
-    }
-    const errorBox = q('#cmdError');
-    const noError = !errorBox || errorBox.hidden || !(errorBox.textContent || '').trim();
-    // Возврат исходного имени: тем же id, через настоящее ядро.
-    await bridge('saveCommand', Object.assign({}, saved, { name: original }));
-    await until(async () => {
-      const arr = await list();
-      return arr.some((c) => c.name === original) && !arr.some((c) => c.name === newName);
-    }, 8000);
-    await reload();
-    const ok = Boolean(saved) && noError;
-    return { ok, detail: 'новое имя в ядре=' + Boolean(saved) + ' ошибки нет=' + noError };
-  });
-
-  await check('9. Выбор действия: #cmdActionDialog, добавление и удаление шага', async () => {
-    await reload();
-    await closeEditorYes();
-    const cmds = await list();
-    const target = cmds[0];
-    const row = rowByName(target.name);
-    const nameBtn = row && row.querySelector('.cmd-name');
-    if (!nameBtn) return { ok: false, detail: 'нет строки «' + target.name + '»' };
-    nameBtn.click();
-    await until(() => visible(q('#cmdEditor')), 8000);
-    await sleep(200);
-    const stepsBefore = qa('#cmdSteps .step').length;
-    q('#cmdStepAdd').click();
-    await until(() => {
-      const dlg = q('#cmdActionDialog');
-      return Boolean(dlg && dlg.open && qa('#npCats button').length > 0 && qa('#npList .nox-picker-item').length > 0);
-    }, 8000);
-    const cats = qa('#npCats button').length;
-    const items = qa('#npList .nox-picker-item').length;
-    q('#npList .nox-picker-item').click();
-    await sleep(150);
-    const add = q('#npAdd');
-    const addEnabled = Boolean(add && !add.disabled);
-    add.click();
-    await until(() => !(q('#cmdActionDialog') && q('#cmdActionDialog').open), 5000);
-    await until(() => qa('#cmdSteps .step').length === stepsBefore + 1, 5000);
-    const added = qa('#cmdSteps .step').length === stepsBefore + 1;
-    const delButtons = qa('[aria-label^="Удалить шаг"]');
-    const lastDelete = delButtons[delButtons.length - 1];
-    const removed = Boolean(lastDelete);
-    if (lastDelete) lastDelete.click();
-    await sleep(250);
-    const backTo = qa('#cmdSteps .step').length === stepsBefore;
-    const ok = cats > 0 && items > 0 && addEnabled && added && removed && backTo;
-    return { ok, detail: 'категорий=' + cats + ' действий=' + items + ' #npAdd=' + addEnabled + ' шагов было=' + stepsBefore + ' добавили=' + added + ' удалили=' + backTo };
-  });
-
-  await check('10. Безопасный запуск: «QA пауза» через .cmd-run, lastRunAt, удаление', async () => {
-    await closeEditorYes();
-    await reload();
-    const QA_NAME = 'QA пауза';
-    let created = null;
-    let saveReply = null;
-    try {
-      saveReply = await bridge('saveCommand', {
-        name: QA_NAME,
-        phrases: ['qa пауза'],
-        steps: [{ tool: 'wait', args: { ms: 50 } }],
-        enabled: true,
-        origin: 'manual',
-      });
-      created = saveReply && saveReply.command ? saveReply.command : null;
-    } catch (err) {
-      return { ok: false, detail: 'saveCommand бросил: ' + String(err && err.message ? err.message : err) };
-    }
-    if (!created || !created.id) {
-      return { ok: false, detail: 'ядро не создало временную команду: ' + JSON.stringify(saveReply).slice(0, 400) };
-    }
-    await reload();
-    const row = await until(() => rowByName(QA_NAME), 8000);
-    const runBtn = row.querySelector('.cmd-run');
-    if (!runBtn) return { ok: false, detail: 'нет .cmd-run у «' + QA_NAME + '»' };
-    runBtn.click();
-    let finished = null;
-    try {
-      finished = await until(async () => {
-        const c = (await list()).find((x) => x.id === created.id);
-        return c && c.lastRunAt ? c : null;
-      }, 15000);
-    } catch (err) {
-      // Допускаем вариант, когда ядро не ставит lastRunAt, но показывает toast с итогом.
-      const toast = q('#toasts .toast');
-      if (!toast) throw err;
-      finished = { lastRunAt: null, enabled: true };
-    }
-    const errorBox = q('#cmdError');
-    const noError = !errorBox || errorBox.hidden || !(errorBox.textContent || '').trim();
-    const stillEnabled = finished.enabled !== false;
-    await bridge('deleteCommand', created.id);
-    await until(async () => !(await list()).some((x) => x.id === created.id), 8000);
-    await reload();
-    const ok = Boolean(finished) && noError && stillEnabled;
-    return { ok, detail: 'lastRunAt=' + Boolean(finished && finished.lastRunAt) + ' ошибки нет=' + noError + ' включена=' + stillEnabled };
-  });
-
-  await check('11. Запись: панель и #commands.is-recording, отмена', async () => {
-    const btn = q('#cmdRecord');
-    if (!btn) return { ok: false, detail: 'нет кнопки #cmdRecord' };
-    btn.click();
-    await until(() => {
-      const panel = q('#cmdRecordPanel');
-      const root = q('#commands');
-      return Boolean(panel && !panel.hidden && root && root.classList.contains('is-recording'));
-    }, 8000);
-    const shown = visible(q('#cmdRecordPanel')) && q('#commands').classList.contains('is-recording');
-    const cancel = q('#cmdRecordCancel');
-    if (!cancel) return { ok: false, detail: 'нет кнопки отмены записи' };
-    cancel.click();
-    await until(() => {
-      const panel = q('#cmdRecordPanel');
-      const root = q('#commands');
-      return Boolean(panel && panel.hidden && root && !root.classList.contains('is-recording'));
-    }, 8000);
-    const hidden = !visible(q('#cmdRecordPanel')) && !q('#commands').classList.contains('is-recording');
-    const ok = shown && hidden;
-    return { ok, detail: 'показана=' + shown + ' убрана=' + hidden };
-  });
-
-  await check('12. Чат цел: .nox-grid, #noxChat, #feed, #composer и возврат', async () => {
-    window.JarvisNox.show('nox');
-    await until(() => document.body.dataset.view === 'nox' && visible(q('.nox-grid')), 8000);
-    const grid = visible(q('.nox-grid'));
-    const noxChat = visible(q('#noxChat'));
-    const feed = Boolean(q('#feed'));
-    const composer = Boolean(q('#composer'));
-    window.JarvisNox.show('commands');
-    await until(() => document.body.dataset.view === 'commands' && visible(q('#cmdCatalog')) && qa('#cmdList .cmd-item').length > 0, 8000);
-    const catalogBack = visible(q('#cmdCatalog'));
-    const ok = grid && noxChat && feed && composer && catalogBack;
-    return { ok, detail: '.nox-grid=' + grid + ' #noxChat=' + noxChat + ' #feed=' + feed + ' #composer=' + composer + ' каталог вернулся=' + catalogBack };
-  });
-
-  return { checks, firstName };
-}
-
-async function qaPhase13Page() {
-  const q = (sel, root) => (root || document).querySelector(sel);
-  const qa = (sel, root) => Array.from((root || document).querySelectorAll(sel));
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const until = async (fn, timeout, step) => {
-    const end = Date.now() + (timeout || 8000);
-    while (Date.now() < end) {
-      try { const value = await fn(); if (value) return value; } catch (err) { /* ждём */ }
-      await sleep(step || 100);
-    }
-    throw new Error('не дождались условия 864x520');
-  };
-  const visible = (el) => {
-    if (!el) return false;
-    const r = el.getBoundingClientRect();
-    const cs = getComputedStyle(el);
-    return !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0;
-  };
-  const rowByName = (name) => qa('#cmdList .cmd-item').find((li) => {
-    const n = li.querySelector('.cmd-name');
-    return Boolean(n) && n.textContent.trim() === name;
-  });
-  const reload = async () => {
-    window.JarvisNox.show('commands');
-    await until(() => document.body.dataset.view === 'commands' && qa('#cmdList .cmd-item').length > 0, 8000);
-    await sleep(250);
-  };
-  const closeEditorYes = async () => {
-    if (!visible(q('#cmdEditor'))) return;
-    q('#cmdBack').click();
-    await until(() => !visible(q('#cmdEditor')) || (q('#confirmDialog') && q('#confirmDialog').open), 5000);
-    const dlg = q('#confirmDialog');
-    if (dlg && dlg.open) q('#cfYes').click();
-    await until(() => !visible(q('#cmdEditor')), 8000);
-  };
-
-  const checks = [];
-  const check = async (name, fn) => {
-    try {
-      const r = await fn();
-      checks.push({ name, ok: Boolean(r && r.ok), detail: (r && r.detail) || '' });
-    } catch (err) {
-      checks.push({ name, ok: false, detail: 'ошибка: ' + String(err && err.message ? err.message : err) });
-    }
-  };
-
-  await closeEditorYes();
-  await reload();
-  const cmds = await window.jarvis.listCommands();
-  const firstName = cmds.length ? cmds[0].name : '';
-  const innerW = innerWidth;
-  const innerH = innerHeight;
-
-  await check('13a. 864x520: нет горизонтального переполнения каталога', async () => {
-    const scrollWidth = document.documentElement.scrollWidth;
-    const docOk = scrollWidth <= innerW + 1;
-    const samples = ['.nox-cmd-toolbar', '#cmdList', '#cmdPacks'].map((sel) => {
-      const el = q(sel);
-      if (!el) return { sel, rect: null };
-      const r = el.getBoundingClientRect();
-      return { sel, rect: { x: Math.round(r.x), right: Math.round(r.right), w: Math.round(r.width) } };
-    });
-    const noOverflow = samples.every((s) => !s.rect || s.rect.right <= innerW + 1);
-    const ok = docOk && noOverflow;
-    return { ok, detail: 'inner=' + innerW + 'x' + innerH + ' scrollWidth=' + scrollWidth + ' образцы=' + JSON.stringify(samples) };
-  });
-
-  await check('13b. 864x520: кнопки нижней панели редактора внутри окна', async () => {
-    const row = rowByName(firstName);
-    const nameBtn = row && row.querySelector('.cmd-name');
-    if (!nameBtn) return { ok: false, detail: 'нет строки «' + firstName + '»' };
-    nameBtn.click();
-    await until(() => visible(q('#cmdEditor')), 8000);
-    await sleep(300);
-    const buttons = qa('#cmdEditor .nox-editor-foot button').map((b) => {
-      const r = b.getBoundingClientRect();
-      return { text: (b.textContent || '').trim().slice(0, 24), x: Math.round(r.x), right: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height), visible: r.width > 0 && r.height > 0 };
-    });
-    const visibleButtons = buttons.filter((b) => b.visible);
-    const allInside = visibleButtons.length > 0 && visibleButtons.every((b) => b.x >= -1 && b.right <= innerW + 1);
-    const scrollWidth = document.documentElement.scrollWidth;
-    const docOk = scrollWidth <= innerW + 1;
-    const ok = allInside && docOk;
-    return { ok, detail: 'innerW=' + innerW + ' scrollWidth=' + scrollWidth + ' кнопки=' + JSON.stringify(buttons) };
-  });
-
-  await closeEditorYes();
-  return { checks };
-}
-
-// ── QA раздела «Команды» в Aether: 15 живых проверок по настоящему DOM ─────────
-// Две функции целиком уезжают в окно через toString(): только window.jarvis, window.__noxAether и DOM.
-// Первая — проверки 1–13 при запрошенном размере, вторая — 14 при 864x520; 15 — консоль (главный процесс).
-
-async function qaAetherPhase1Page() {
   const q = (sel, root) => (root || document).querySelector(sel);
   const qa = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1247,13 +477,19 @@ async function qaAetherPhase1Page() {
   const debugApi = () => (window.__noxAether && window.__noxAether.commandsDebug ? window.__noxAether.commandsDebug : null);
   const openRoute = async () => {
     window.__noxAether.setRoute('commands');
-    await until(() => route() === 'commands' && visible(commandsView()) && rows().length > 0, 8000);
+    await until(() => route() === 'commands' && visible(commandsView()), 8000);
+    q('#lxCmdTabEdit').click();
+    await until(() => rows().length > 0, 8000);
     await sleep(250);
   };
   const resetToCommand = async (id) => {
     const debug = debugApi();
     if (debug && id) debug.selectCommand(id, false);
     window.__noxAether.setRoute('commands');
+    await until(() => route() === 'commands' && visible(commandsView()), 8000);
+    const edit = q('#lxCmdTabEdit');
+    if (edit && !edit.classList.contains('is-active')) edit.click();
+    await until(() => rows().length > 0, 8000);
     await sleep(300);
   };
   const clickRow = async (name) => {
@@ -1311,6 +547,13 @@ async function qaAetherPhase1Page() {
 
   await check('2. Дерево соответствует ядру: команды, корень, фразы и шаги', async () => {
     const current = await list();
+    for (const command of current) {
+      const row = rowByName(command.name);
+      const chev = row ? q('.lx-tree-row-chev', row) : null;
+      if (chev) chev.click();
+    }
+    await until(() => rows().filter((row) => depthOf(row) === 2).length === current.length, 8000);
+    await sleep(200);
     const depth = { 0: 0, 1: 0, 2: 0, 3: 0 };
     for (const row of rows()) {
       const d = depthOf(row);
@@ -1355,8 +598,16 @@ async function qaAetherPhase1Page() {
     if (!row) return { ok: false, detail: 'нет строки «' + target.name + '»' };
     const chev = q('.lx-tree-row-chev', row);
     if (!chev) return { ok: false, detail: 'нет кнопки сворачивания' };
+    if (chev.getAttribute('aria-label') === 'Развернуть') {
+      chev.click();
+      await sleep(280);
+    }
     const before = rows().length;
-    chev.click();
+    const expandedChev = q('.lx-tree-row-chev', rowByName(target.name));
+    if (!expandedChev || expandedChev.getAttribute('aria-label') !== 'Свернуть') {
+      return { ok: false, detail: 'команда не развёрнута перед проверкой' };
+    }
+    expandedChev.click();
     await sleep(280);
     const collapsed = rows().length;
     const stillNamed = Boolean(rowByName(target.name));
@@ -1378,14 +629,17 @@ async function qaAetherPhase1Page() {
     const aside = q('.lx-cmd-inspector');
     const labels = qa('.lx-cmd-field-label', aside).map((item) => item.textContent);
     const nameInput = q('input', aside);
-    const phraseRows = qa('.lx-cmd-phrase-row', aside).length;
+    const extraPhraseRows = qa('.lx-cmd-phrase-row', aside).length;
+    const phraseCount = 1 + extraPhraseRows;
     const flags = qa('input[type=checkbox]', aside);
+    const commandFlag = q('.ae-cmd-simple-foot input[type=checkbox]', aside);
     const expectedPhrases = Math.max(1, (target.phrases || []).length);
     const ok = visible(aside) && Boolean(nameInput) && nameInput.value === target.name
-      && labels.indexOf('Название') >= 0 && labels.indexOf('Фразы для запуска') >= 0
-      && phraseRows === expectedPhrases && flags.length === 2 && flags[0].checked === (target.enabled !== false);
+      && labels.indexOf('Название команды') >= 0 && labels.indexOf('Что сказать Nox, чтобы запустить') >= 0
+      && phraseCount === expectedPhrases && flags.length === 5 && Boolean(commandFlag)
+      && commandFlag.checked === (target.enabled !== false);
     await closeInspector();
-    return { ok, detail: 'поля=' + labels.join('|') + ' фраз=' + phraseRows + '/' + expectedPhrases + ' флагов=' + flags.length };
+    return { ok, detail: 'поля=' + labels.join('|') + ' фраз=' + phraseCount + '/' + expectedPhrases + ' флагов=' + flags.length + ' включена=' + (commandFlag && commandFlag.checked) };
   });
 
   await check('6. Правка черновика не меняет ядро; выбор строки сбрасывает черновик', async () => {
@@ -1473,30 +727,38 @@ async function qaAetherPhase1Page() {
     pauseRow.click();
     await sleep(350);
     const aside = q('.lx-cmd-inspector');
-    const titles = qa('.lx-cmd-insp-title', aside).map((item) => item.textContent);
-    const select = q('select', aside);
+    const selectedCard = q('.ae-step-card.is-selected', aside);
+    const select = selectedCard ? q('select', selectedCard) : null;
     const options = select ? qa('option', select).map((item) => item.value) : [];
-    const labels = qa('.lx-cmd-field-label', aside).map((item) => item.textContent);
-    const stepTitle = titles.find((title) => title.indexOf('Шаг (') === 0);
+    const selectLabel = select ? select.getAttribute('aria-label') : '';
     const wasWait = Boolean(select) && select.value === 'wait';
     if (select) {
       select.value = 'volume';
       select.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    await sleep(350);
-    const volumeLabels = qa('.lx-cmd-field-label', q('.lx-cmd-inspector')).map((item) => item.textContent);
-    const volumeInput = q('.lx-cmd-inspector input[type=number]');
-    const volumeOk = volumeLabels.indexOf('Громкость (%)') >= 0 && Boolean(volumeInput);
-    const back = q('.lx-cmd-inspector select');
-    if (back) {
-      back.value = 'wait';
-      back.dispatchEvent(new Event('change', { bubbles: true }));
+    await until(() => {
+      const currentAside = q('.lx-cmd-inspector');
+      const currentCard = q('.ae-step-card.is-selected', currentAside);
+      const currentSelect = currentCard ? q('select', currentCard) : null;
+      return currentSelect && currentSelect.value === 'volume' ? currentSelect : null;
+    }, 8000);
+    const currentAside = q('.lx-cmd-inspector');
+    const volumeCard = q('.ae-step-card.is-selected', currentAside);
+    const volumeSelect = volumeCard ? q('select', volumeCard) : null;
+    const volumeLabels = qa('.lx-cmd-field-label', volumeCard).map((item) => item.textContent);
+    const volumeInput = volumeCard ? q('input[type=number]', volumeCard) : null;
+    const volumeOk = volumeSelect && volumeSelect.value === 'volume'
+      && volumeLabels.indexOf('Громкость (%)') >= 0 && Boolean(volumeInput);
+    if (volumeSelect) {
+      volumeSelect.value = 'wait';
+      volumeSelect.dispatchEvent(new Event('change', { bubbles: true }));
     }
     await sleep(250);
-    const ok = Boolean(stepTitle) && wasWait && options.length >= 6 && labels.indexOf('Тип шага') >= 0 && volumeOk;
+    const ok = Boolean(selectedCard) && wasWait && options.length >= 6
+      && /^Тип шага \d+$/.test(selectLabel || '') && volumeOk;
     await closeInspector();
     await resetToCommand(target.id);
-    return { ok, detail: 'заголовок=' + (stepTitle || 'нет') + ' тип=' + (select ? select.value : 'нет') + ' опций=' + options.length + ' громкость=' + volumeOk };
+    return { ok, detail: 'карточка=' + Boolean(selectedCard) + ' подпись=' + (selectLabel || 'нет') + ' было=' + (select ? select.value : 'нет') + ' опций=' + options.length + ' громкость=' + Boolean(volumeOk) };
   });
 
   await check('10. Новая команда «Напишите»: создаётся в ядре и убирается', async () => {
@@ -1549,7 +811,7 @@ async function qaAetherPhase1Page() {
     const grid = q('.lx-cmd-packs-grid');
     const withButton = cards.filter((card) => qa('button', card).some((item) => {
       const text = item.textContent.trim();
-      return text === 'Установить' || text === 'Установлено';
+      return text === 'Открыть и выбрать' || text === 'Настроить';
     })).length;
     const ids = cards.map((card) => card.dataset.packId).filter(Boolean);
     const ok = cards.length >= 8 && visible(grid) && withButton === cards.length && ids.length === cards.length;
@@ -1588,6 +850,9 @@ async function qaAetherPhase1Page() {
       return current && current.lastRunAt ? current : null;
     }, 15000).catch(() => null);
     q('#lxCmdBtnLaunches').click();
+    await until(() => Boolean(q('.lx-launch-table')), 10000);
+    const launchTable = q('.lx-launch-table');
+    if (launchTable) launchTable.scrollIntoView({ block: 'nearest' });
     let launchesVisible = false;
     try {
       await until(() => visible(q('.lx-launch-table')), 10000);
@@ -1595,6 +860,15 @@ async function qaAetherPhase1Page() {
     } catch (err) { /* итог проверки ниже честно скажет, что журнал не открылся */ }
     const logRows = qa('.lx-launch-row').map((row) => row.textContent);
     const ours = logRows.some((text) => text.indexOf('QA пауза') >= 0);
+    const table = q('.lx-launch-table');
+    const tableRect = table ? table.getBoundingClientRect() : null;
+    const tableStyle = table ? getComputedStyle(table) : null;
+    const tableInfo = table ? {
+      hidden: table.hidden,
+      rect: { x: Math.round(tableRect.x), y: Math.round(tableRect.y), w: Math.round(tableRect.width), h: Math.round(tableRect.height) },
+      display: tableStyle.display,
+      visibility: tableStyle.visibility,
+    } : null;
     if (launchesVisible) {
       q('#lxCmdBtnLaunches').click();
       await sleep(300);
@@ -1604,7 +878,7 @@ async function qaAetherPhase1Page() {
     await sleep(400);
     const ok = Boolean(ran) && ours && launchesVisible;
     await openRoute();
-    return { ok, detail: 'lastRunAt=' + Boolean(ran) + ' журнал виден=' + launchesVisible + ' строк=' + logRows.length + ' наша=' + ours };
+    return { ok, detail: 'lastRunAt=' + Boolean(ran) + ' журнал виден=' + launchesVisible + ' таблица=' + JSON.stringify(tableInfo) + ' строк=' + logRows.length + ' наша=' + ours };
   });
 
   await check('13. Чат цел: переход в чат и возврат в «Команды»', async () => {
@@ -1622,7 +896,7 @@ async function qaAetherPhase1Page() {
   return { checks, firstName: first ? first.name : '' };
 }
 
-async function qaAetherPhase2Page() {
+async function qaPhase2Page() {
   const q = (sel, root) => (root || document).querySelector(sel);
   const qa = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1687,7 +961,7 @@ async function qaAetherPhase2Page() {
       }
       if (visible(aside)) {
         const rect = aside.getBoundingClientRect();
-        footButtons = qa('.lx-cmd-insp-footer button').map((item) => {
+        footButtons = qa('.ae-cmd-simple-foot button', aside).map((item) => {
           const r = item.getBoundingClientRect();
           return { text: item.textContent.trim(), x: Math.round(r.x), right: Math.round(r.right), w: Math.round(r.width), h: Math.round(r.height), visible: r.width > 0 && r.height > 0 };
         });
@@ -1707,17 +981,17 @@ async function qaAetherPhase2Page() {
 }
 
 // Прогон QA для Aether: сценарий 1–13, resize 864x520 (14), консоль (15).
-async function runQaAether(win) {
+async function runQa(win) {
   const checks = [];
   try {
-    const phase1 = await js(win, '(' + qaAetherPhase1Page.toString() + ')()');
+    const phase1 = await js(win, '(' + qaPhase1Page.toString() + ')()');
     checks.push(...((phase1 && phase1.checks) || []));
   } catch (err) {
     checks.push({ name: 'qa Aether: сценарий 1–13', ok: false, detail: 'ошибка: ' + String(err && err.message ? err.message : err) });
   }
   try {
     await setContentSize(win, 864, 520);
-    const phase2 = await js(win, '(' + qaAetherPhase2Page.toString() + ')()');
+    const phase2 = await js(win, '(' + qaPhase2Page.toString() + ')()');
     checks.push(...((phase2 && phase2.checks) || []));
   } catch (err) {
     checks.push({ name: 'qa Aether: сценарий 14 (864x520)', ok: false, detail: 'ошибка: ' + String(err && err.message ? err.message : err) });
@@ -1738,36 +1012,6 @@ async function runQaAether(win) {
   const skipped = checks.filter((item) => item.skipped).length;
   const passed = checks.filter((item) => item.ok && !item.skipped).length;
   return { passed, failed: checks.length - passed - skipped, skipped, checks };
-}
-
-// Один прогон QA в главном процессе: сценарий 1–12, resize 864x520 и сценарий 13, потом консоль.
-async function runQa(win) {
-  if (mainShell === 'aether') return runQaAether(win);
-  const checks = [];
-  try {
-    const phase1 = await js(win, `(${qaPhase1Page.toString()})()`);
-    checks.push(...((phase1 && phase1.checks) || []));
-  } catch (err) {
-    checks.push({ name: 'qa: сценарий 1–12', ok: false, detail: 'ошибка: ' + String(err && err.message ? err.message : err) });
-  }
-
-  try {
-    await setContentSize(win, 864, 520);
-    const phase13 = await js(win, `(${qaPhase13Page.toString()})()`);
-    checks.push(...((phase13 && phase13.checks) || []));
-  } catch (err) {
-    checks.push({ name: 'qa: сценарий 13 (864x520)', ok: false, detail: 'ошибка: ' + String(err && err.message ? err.message : err) });
-  }
-  // Возвращаем запрошенный размер, чтобы окно осталось в предсказуемом состоянии.
-  try { await setContentSize(win, width, height); } catch { /* окно могли закрыть */ }
-
-  // Дать консоли досказать последние ошибки.
-  await sleep(400);
-  const errors = consoleErrors.slice();
-  checks.push({ name: '14. Ошибки консоли', ok: errors.length === 0, detail: errors.length ? errors.join(' | ').slice(0, 900) : 'нет' });
-
-  const passed = checks.filter((c) => c.ok).length;
-  return { passed, failed: checks.length - passed, checks };
 }
 
 // Привести содержимое окна к нужному размеру (мин. границы окна временно снимаются).
@@ -1830,22 +1074,20 @@ async function capture(win) {
   const action = await applyMode(win);
   if (action && action.ok === false) {
     if (action.unsupported) {
-      finish({ ok: true, skipped: true, mode, shell: mainShell, reason: action.error || 'режим не поддержан в этой оболочке', width, height, view: lastView || null, ready });
+      finish({ ok: true, skipped: true, mode, shell: 'aether', reason: action.error || 'режим не поддержан в Aether', width, height, view: lastView || null, ready });
       return;
     }
     throw new Error(`режим ${mode}: ${action.error || 'не выполнен'}`);
   }
 
-  // Прокрутка к началу раздела: каталог и редактор снимаем сверху.
   await js(win, `(() => {
-    const view = document.querySelector('.view-commands');
+    const view = document.querySelector('#aeCommandsView');
     if (view) view.scrollTop = 0;
     window.scrollTo(0, 0);
     return true;
   })()`).catch(() => null);
   await sleep(waitMs);
-  // Всплывающие подсказки живут 3,5 с: для чистого кадра ждём, пока они уйдут.
-  await waitFor(win, `document.querySelectorAll('#toasts .toast').length === 0`, {
+  await waitFor(win, `document.querySelectorAll('.ae-toast-host .ae-toast').length === 0`, {
     timeout: 5000, interval: 150, label: 'всплывающие подсказки ушли',
   }).catch(() => null);
   if (!keepFocus) {
@@ -1871,23 +1113,17 @@ async function capture(win) {
 
   const els = geometry && geometry.elements ? geometry.elements : {};
   const rects = {
-    '.app': els['.app'] || null,
-    '.rail': els['.rail'] || null,
-    '#cmdCatalog': els['#cmdCatalog'] || null,
-    '.nox-cmd-head': els['.nox-cmd-head'] || null,
-    '#cmdList .cmd-item:first-child': els['#cmdList .cmd-item:first-child'] || null,
-    '#cmdPacks': els['#cmdPacks'] || null,
-    '#cmdEditor': els['#cmdEditor'] || null,
-    '.nox-editor-main': els['.nox-editor-main'] || null,
-    '.nox-editor-side': els['.nox-editor-side'] || null,
-    '.nox-editor-foot': els['.nox-editor-foot'] || null,
+    '.ae-utility-rail': els['.ae-utility-rail'] || null,
+    '.ae-topbar': els['.ae-topbar'] || null,
+    '#aeCommandsView': els['#aeCommandsView'] || null,
+    '.lx-cmd-toolbar': els['.lx-cmd-toolbar'] || null,
+    '.lx-cmd-workspace': els['.lx-cmd-workspace'] || null,
+    '.lx-cmd-inspector': els['.lx-cmd-inspector'] || null,
+    '#lxCmdSave': els['#lxCmdSave'] || null,
+    '#aeMain': els['#aeMain'] || null,
+    '#aeAppRoot': els['#aeAppRoot'] || null,
   };
-  const rail = rects['.rail'];
-  const commandsPage = els['#commands'] || null;
-  const editorCard = rects['#cmdEditor'];
-  const packsBox = rects['#cmdPacks'];
 
-  // Геометрия пишется до finish: finish сразу завершает процесс.
   if (geometry && dumpPath) {
     fs.mkdirSync(path.dirname(dumpPath), { recursive: true });
     fs.writeFileSync(dumpPath, JSON.stringify(geometry, null, 2), 'utf8');
@@ -1897,7 +1133,7 @@ async function capture(win) {
     ok: true,
     out: outPath,
     mode,
-    shell: mainShell,
+    shell: 'aether',
     command: action && action.name ? action.name : null,
     width,
     height,
@@ -1909,24 +1145,17 @@ async function capture(win) {
     page,
     cleaned,
     ready,
-    catalogLoaded: action && action.catalogLoaded === true,
     geometryPath: dumpPath || null,
     geometry,
     rects,
     summary: {
-      rail,
-      commandsPage,
+      rail: rects['.ae-utility-rail'],
+      commandsPage: rects['#aeCommandsView'],
       cmdRows: geometry && geometry.cmdList ? geometry.cmdList.count : null,
       cmdListTotalHeight: geometry && geometry.cmdList ? geometry.cmdList.totalHeight : null,
-      packs: packsBox,
       packCards: geometry && geometry.packs ? geometry.packs.cards : null,
-      packConsts: geometry && geometry.packs ? geometry.packs.consts : null,
-      editorCard,
+      editorCard: rects['.lx-cmd-inspector'],
       editorOpen: geometry && geometry.editor ? geometry.editor.open : null,
-      editorSide: rects['.nox-editor-side'],
-      editorMain: rects['.nox-editor-main'],
-      editorFoot: rects['.nox-editor-foot'],
-      pickerOpen: geometry && geometry.modal ? geometry.modal.pickerOpen : null,
       scroll: geometry ? geometry.scroll : null,
     },
     windows,
@@ -1952,13 +1181,9 @@ app.on('browser-window-created', (_event, win) => {
   win.webContents.once('did-finish-load', () => {
     if (mainWin) return;
     const url = win.webContents.getURL();
-    // Aether грузит renderer/aether/index.html, старая оболочка — renderer/index.html.
-    const aether = /renderer[\\/]aether[\\/]index\.html/i.test(url);
-    const legacy = /renderer[\\/]index\.html/i.test(url);
-    if (!aether && !legacy) return;
+    if (!/renderer[\\/]aether[\\/]index\.html/i.test(url)) return;
     mainWin = win;
-    mainShell = aether ? 'aether' : 'legacy';
-    capture(win).catch((err) => finish({ ok: false, error: err && err.message ? err.message : String(err), shell: mainShell }));
+    capture(win).catch((err) => finish({ ok: false, error: err && err.message ? err.message : String(err), shell: 'aether' }));
   });
 });
 
@@ -1966,7 +1191,7 @@ app.on('browser-window-created', (_event, win) => {
 // (диагностика: если раздел кто-то переключил после показа «Команд», это видно в результате).
 setInterval(() => {
   if (!mainWin || finished) return;
-  mainWin.webContents.executeJavaScript('document.body.dataset.view || (window.__noxAether && window.__noxAether.getRoute ? window.__noxAether.getRoute() : "")', true)
+  mainWin.webContents.executeJavaScript('window.__noxAether && window.__noxAether.getRoute ? window.__noxAether.getRoute() : ""', true)
     .then((v) => {
       if (!v) return;
       lastView = v;

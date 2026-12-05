@@ -83,8 +83,80 @@
       }
     }
 
+    const HUMAN_ARG_LABELS = {
+      name: 'Программа',
+      program: 'Программа',
+      path: 'Файл',
+      from: 'Откуда',
+      to: 'Кому',
+      recipient: 'Получатель',
+      subject: 'Тема',
+      text: 'Текст',
+      message: 'Сообщение',
+      body: 'Текст',
+      url: 'Адрес',
+      command: 'Команда',
+      cwd: 'Папка',
+      percent: 'Уровень',
+      action: 'Действие',
+      query: 'Запрос',
+      except: 'Кроме',
+      title: 'Заголовок',
+    };
+
+    function formatHumanValue(key, value) {
+      if (value === null || value === undefined || value === '') return '';
+      if (Array.isArray(value)) {
+        const list = value.map((v) => String(v ?? '').trim()).filter(Boolean);
+        return list.length ? list.join(', ') : '';
+      }
+      if (typeof value === 'boolean') return value ? 'да' : 'нет';
+      if (typeof value === 'number') return key === 'percent' ? `${value}%` : String(value);
+      if (typeof value === 'string') return value.replace(/\s+/g, ' ').trim();
+      return '';
+    }
+
+    function formatHumanDetails(item) {
+      const lines = [];
+      const tool = String(item.tool || item.name || '').trim();
+      const args = item.args && typeof item.args === 'object' && !Array.isArray(item.args) ? item.args : {};
+
+      if (tool === 'windows_close_all' || tool === 'windows_minimize_all') {
+        const except = formatHumanValue('except', args.except);
+        if (except) lines.push(`Оставить открытым: ${scrub(except)}`);
+        else lines.push(tool === 'windows_close_all' ? 'Закрыть все окна, кроме Nox' : 'Свернуть все окна, кроме Nox');
+        return lines;
+      }
+      if (tool === 'telegram_send_desktop') {
+        const who = formatHumanValue('to', args.to || args.recipient || args.chat);
+        const body = formatHumanValue('text', args.text || args.message);
+        if (who) lines.push(`Получатель: ${scrub(who)}`);
+        if (body) lines.push(`Сообщение: «${scrub(body).slice(0, 240)}»`);
+        return lines;
+      }
+      if (tool === 'mail_send') {
+        if (args.to) lines.push(`Кому: ${scrub(formatHumanValue('to', args.to))}`);
+        if (args.subject) lines.push(`Тема: ${scrub(formatHumanValue('subject', args.subject))}`);
+        if (args.body || args.text) lines.push(`Текст: ${scrub(formatHumanValue('body', args.body || args.text)).slice(0, 220)}`);
+        return lines;
+      }
+      if (item.path) lines.push(`Файл: ${scrub(item.path)}`);
+      if (item.command) lines.push(`Команда: ${scrub(item.command)}`);
+      for (const [k, v] of Object.entries(args)) {
+        if ((k === 'path' && item.path) || (k === 'command' && item.command)) continue;
+        if (k === 'allowNoSession' || k === 'dryRun' || k === 'auto') continue;
+        const formatted = formatHumanValue(k, v);
+        if (!formatted) continue;
+        const label = HUMAN_ARG_LABELS[k] || k;
+        lines.push(`${label}: ${scrub(formatted).slice(0, 220)}`);
+        if (lines.length >= 4) break;
+      }
+      return lines;
+    }
+
     function formatPreview(item) {
       const lines = [];
+      if (item.tool || item.name) lines.push(`Действие: ${scrub(item.tool || item.name)}`);
       if (item.path) lines.push(`Путь: ${scrub(item.path)}`);
       if (item.command) lines.push(`Команда: ${scrub(item.command)}`);
       if (item.diff || item.patch) {
@@ -244,12 +316,31 @@
 
       card.append(head, summary);
 
+      const humanLines = formatHumanDetails(item);
+      if (humanLines.length) {
+        const list = document.createElement('div');
+        list.className = 'ae-approval-human';
+        for (const text of humanLines) {
+          const line = document.createElement('div');
+          line.className = 'ae-approval-human-line';
+          line.textContent = text;
+          list.append(line);
+        }
+        card.append(list);
+      }
+
       const previewTxt = formatPreview(item);
       if (previewTxt) {
+        const detailsEl = document.createElement('details');
+        detailsEl.className = 'ae-approval-details';
+        if (item.diff || item.patch) detailsEl.open = true;
+        const sumEl = document.createElement('summary');
+        sumEl.textContent = 'Подробности';
         const pre = document.createElement('pre');
         pre.className = 'ae-approval-preview';
         pre.textContent = previewTxt;
-        card.append(pre);
+        detailsEl.append(sumEl, pre);
+        card.append(detailsEl);
       }
 
       const actions = document.createElement('div');

@@ -19,6 +19,13 @@ const STORE = read('store.js');
 
 const has = (source, needle, message) => assert.ok(source.includes(needle), message || ('не найдено: ' + needle));
 
+test('живые стенды Aether не запрашивают удалённую тему porcelain', () => {
+  for (const name of ['aether-qa.js', 'aether-a11y-qa.js']) {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'scripts', name), 'utf8');
+    assert.equal(source.includes('porcelain'), false, name + ': удалённая тема подменяется тёмной');
+  }
+});
+
 test('Шапка: вкладки — один шаг Tab (roving tabindex) и связаны с разделом', () => {
   has(TOPBAR, "aria-controls', item.panel");
   has(TOPBAR, 'btn.tabIndex = -1');

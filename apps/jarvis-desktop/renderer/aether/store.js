@@ -24,6 +24,13 @@
     medium: 'Обычно',
     high: 'Глубоко',
   };
+  const ROUTE_LABELS = {
+    FAST: 'Быстро',
+    CHAT: 'Диалог',
+    SEARCH: 'Поиск',
+    AGENT: 'Агент',
+    ARTIFACT: 'Файл',
+  };
   const APPROVAL_ARM_MS = 700;
   const HISTORY_KEY = 'aether.historyOpen';
   const HISTORY_NARROW_PX = 980;
@@ -96,7 +103,7 @@
   }
 
   const CMD_DENY_TOOLS = new Set([
-    'mail_send', 'pc_shutdown', 'shell_run', 'terminal_exec', 'terminal_start', 'terminal_write', 'terminal_stop',
+    'mail_send', 'telegram_send_desktop', 'pc_shutdown', 'shell_run', 'terminal_exec', 'terminal_start', 'terminal_write', 'terminal_stop',
     'os_kill', 'app_close', 'ui_close_window',
     'app_install', 'windows_close_all', 'window_close_active',
     'forget', 'deal_clear', 'cancel_reminder',
@@ -116,6 +123,7 @@
     'list_reminders', 'library_list', 'skills_list', 'skill_read',
     'goal_list', 'long_task_list', 'task_list', 'command_list',
     'terminal_read', 'os_sysinfo', 'os_processes', 'fs_glob', 'fs_grep', 'fs_read_lines',
+    'messenger_contacts', 'web_images', 'tools_discover',
   ]);
   const CMD_SECRET_KEY = /^(?:password|passwd|pwd|secret|token|api_?key|apikey|access_?token|refresh_?token|access_?key|private_?key|client_?secret|authorization|auth|cookie|cookies|otp|totp|one_?time_?code|credentials?)$/i;
   const CMD_SECRET_LABEL = /(парол[^\s]*|password|passwd|api[\s_-]?key|токен[^\s]*|token|секрет[^\s]*|secret)\s*(?:[:=—–-]|это|is)\s*\S{4,}/i;
@@ -545,10 +553,18 @@
       if (!state.activeTurn) {
         state.activeTurn = {
           id: nextId('turn'),
+          runId: null,
+          route: null,
           kind: 'assistant',
           userPhrase: lastFeedUserPhrase(),
           text: '',
           progressNotes: [],
+          activitySteps: [],
+          seenActivityIds: new Set(),
+          lastActivitySeq: 0,
+          liveFindings: [],
+          liveIllustrations: [],
+          blocks: [],
           actions: [],
           actionsMap: new Map(),
           sources: [],
@@ -559,6 +575,11 @@
         state.activeTurn.userPhrase = lastFeedUserPhrase();
       }
       if (!Array.isArray(state.activeTurn.progressNotes)) state.activeTurn.progressNotes = [];
+      if (!Array.isArray(state.activeTurn.activitySteps)) state.activeTurn.activitySteps = [];
+      if (!(state.activeTurn.seenActivityIds instanceof Set)) state.activeTurn.seenActivityIds = new Set();
+      if (!Array.isArray(state.activeTurn.liveFindings)) state.activeTurn.liveFindings = [];
+      if (!Array.isArray(state.activeTurn.liveIllustrations)) state.activeTurn.liveIllustrations = [];
+      if (!Array.isArray(state.activeTurn.blocks)) state.activeTurn.blocks = [];
       return state.activeTurn;
     }
 
@@ -584,8 +605,10 @@
       if (!state.activeTurn) return;
       const t = state.activeTurn;
       state.activeTurn = null;
-      const { artifacts = [], clarification = [], partial = [] } = options;
-      const hasBody = Boolean(t.text.trim() || t.actions.length || t.sources.length || artifacts.length || clarification.length || partial.length);
+      const { artifacts = [], clarification = [], partial = [], illustrations = [], blocks = [] } = options;
+      const finalIllustrations = illustrations.length ? illustrations : (Array.isArray(t.liveIllustrations) ? t.liveIllustrations : []);
+      const finalBlocks = Array.isArray(blocks) && blocks.length ? blocks : (Array.isArray(t.blocks) ? t.blocks : []);
+      const hasBody = Boolean(t.text.trim() || t.actions.length || t.sources.length || artifacts.length || clarification.length || partial.length || finalIllustrations.length || finalBlocks.length);
       if (!hasBody && !options.cancelled && !options.forceKeep) {
         notify();
         return;
@@ -597,6 +620,11 @@
         options.cancelled && (a.status === 'running' || a.status === 'pending')
           ? { ...a, status: 'cancelled' }
           : { ...a }
+      ));
+      const finalizedActivity = (Array.isArray(t.activitySteps) ? t.activitySteps : []).map((s) => (
+        s.status === 'running'
+          ? { ...s, status: options.cancelled ? 'cancelled' : (options.status === 'failed' ? 'failed' : 'done') }
+          : { ...s }
       ));
       const progressNotes = Array.isArray(t.progressNotes)
         ? t.progressNotes.map((n) => sanitizeServiceText(n, finalizedActions)).filter(Boolean)
@@ -611,12 +639,16 @@
         id: t.id,
         kind: 'assistant',
         at: doneAt,
+        route: t.route || null,
         userPhrase: String(t.userPhrase || lastFeedUserPhrase() || '').trim(),
         text: finalText,
         progressNotes: finalNotes,
+        activitySteps: finalizedActivity,
         actions: finalizedActions,
         sources: t.sources.slice(),
         searchSources: options.searchSources || [],
+        illustrations: finalIllustrations,
+        blocks: finalBlocks,
         artifacts,
         clarification,
         partial,
@@ -915,8 +947,23 @@
       return Boolean(ev && (ev.afterStop === true || ev.late === true));
     }
 
+    const closedRunIds = new Set();
+    function markRunClosed(id) {
+      const s = String(id || '').trim();
+      if (!s) return;
+      closedRunIds.add(s);
+      if (closedRunIds.size > 64) {
+        const oldest = closedRunIds.values().next().value;
+        if (oldest) closedRunIds.delete(oldest);
+      }
+    }
+
     function onAgentEvent(ev) {
       if (!ev || typeof ev !== 'object') return;
+      if (ev.runId && closedRunIds.has(String(ev.runId))
+        && (ev.type === 'text' || ev.type === 'tool_start' || ev.type === 'tool_result' || ev.type === 'done' || ev.type === 'route_selected')) {
+        return;
+      }
       if (isLateAfterStop(ev) && !state.activeTurn
         && (ev.type === 'tool_start' || ev.type === 'tool_result' || ev.type === 'approval_request')) {
         return; // итог остаётся в журнале, но мёртвый ход в ленте не воскресает
@@ -936,6 +983,147 @@
       }
 
       switch (ev.type) {
+        case 'route_selected': {
+          const t = ensureActiveTurn();
+          if (ev.runId && !t.runId) t.runId = String(ev.runId);
+          if (ev.route && ROUTE_LABELS[ev.route]) t.route = ev.route;
+          notify();
+          break;
+        }
+        case 'activity': {
+          const act = ev.event;
+          if (!act || typeof act !== 'object' || !act.kind) break;
+          const taskId = String(act.taskId || ev.runId || '');
+          if (taskId && closedRunIds.has(taskId)) break;
+          if (isLateAfterStop(ev) && !state.activeTurn) break;
+          if (!state.activeTurn) {
+            // Позднее событие уже закрытого хода не воскрешает ленту.
+            if (!state.sendingLock && !state.trackerBusy && act.kind !== 'accepted') break;
+          }
+          const t = ensureActiveTurn();
+          if (taskId) {
+            if (!t.runId) {
+              // Пока chat:send ещё не вернул ответ, не привязываем новый ход к случайному позднему
+              // событию (если его не успели закрыть): привязываем на accepted/route.selected или при живом ходе.
+              if (state.sendingLock && act.kind !== 'accepted' && act.kind !== 'route.selected' && act.seq > 1) break;
+              t.runId = taskId;
+            } else if (t.runId !== taskId) {
+              break;
+            }
+          }
+          if (act.eventId && t.seenActivityIds.has(act.eventId)) break;
+          if (Number.isInteger(act.seq) && act.seq <= t.lastActivitySeq) break;
+          if (act.eventId) t.seenActivityIds.add(act.eventId);
+          if (Number.isInteger(act.seq)) t.lastActivitySeq = act.seq;
+
+          const finishRunning = (kindMatch, nextStatus = 'done') => {
+            for (const step of t.activitySteps) {
+              if (step.status === 'running' && (!kindMatch || step.kind === kindMatch)) {
+                step.status = nextStatus;
+              }
+            }
+          };
+
+          if (act.kind === 'route.selected') {
+            if (act.payload?.route && ROUTE_LABELS[act.payload.route]) t.route = act.payload.route;
+          } else if (act.kind === 'search.started') {
+            finishRunning('search.started', 'done');
+            t.activitySteps.push({
+              id: act.eventId || nextId('act'),
+              kind: act.kind,
+              icon: 'search',
+              label: scrub(act.summary || 'Ищу актуальную информацию'),
+              detail: act.payload?.query ? scrub(act.payload.query) : '',
+              status: 'running',
+            });
+          } else if (act.kind === 'search.results') {
+            finishRunning('search.started', 'done');
+            const items = Array.isArray(act.payload?.items) ? act.payload.items : [];
+            for (const it of items.slice(0, 4)) {
+              if (it?.title && !t.liveFindings.some((x) => (it.url && x.url === it.url) || x.title === it.title)) {
+                t.liveFindings.push({
+                  title: scrub(it.title),
+                  host: scrub(it.host || ''),
+                  url: it.url || null,
+                  snippet: scrub(it.snippet || ''),
+                });
+              }
+            }
+            if (t.liveFindings.length > 4) t.liveFindings = t.liveFindings.slice(-4);
+            t.activitySteps.push({
+              id: act.eventId || nextId('act'),
+              kind: act.kind,
+              icon: 'book',
+              label: scrub(act.summary || 'Изучаю найденные материалы'),
+              detail: items.length ? items.slice(0, 2).map((x) => scrub(x.host || x.title)).filter(Boolean).join(' · ') : '',
+              status: 'done',
+            });
+          } else if (act.kind === 'page.read') {
+            const label = scrub(act.summary || (
+              Number.isInteger(act.payload?.completed) && Number.isInteger(act.payload?.total)
+                ? `Изучаю найденные материалы (${act.payload.completed} из ${act.payload.total})`
+                : 'Изучаю найденные материалы'
+            ));
+            const existingPage = t.activitySteps.find((s) => s.kind === 'page.read' && s.status === 'running');
+            const done = Number.isInteger(act.payload?.total) && act.payload.completed >= act.payload.total;
+            if (existingPage) {
+              existingPage.label = label;
+              if (done) existingPage.status = 'done';
+            } else {
+              t.activitySteps.push({
+                id: act.eventId || nextId('act'),
+                kind: 'page.read',
+                icon: 'book',
+                label,
+                detail: act.payload?.host ? scrub(act.payload.host) : '',
+                status: done ? 'done' : 'running',
+              });
+            }
+          } else if (act.kind === 'images.ready') {
+            const items = Array.isArray(act.payload?.items) ? act.payload.items : [];
+            if (items.length) t.liveIllustrations = items.slice(0, 6);
+            t.activitySteps.push({
+              id: act.eventId || nextId('act'),
+              kind: 'images.ready',
+              icon: 'image',
+              label: scrub(act.summary || 'Подбираю фотографии'),
+              detail: '',
+              status: 'done',
+            });
+          } else if (act.kind === 'artifact.ready') {
+            t.activitySteps.push({
+              id: act.eventId || nextId('act'),
+              kind: 'artifact.ready',
+              icon: 'file',
+              label: scrub(act.summary || 'Файл готов'),
+              detail: act.payload?.name ? scrub(act.payload.name) : '',
+              status: 'done',
+            });
+          } else if (act.kind === 'tool.started') {
+            t.activitySteps.push({
+              id: act.eventId || nextId('act'),
+              stepId: act.stepId || '',
+              kind: 'tool.started',
+              icon: 'commands',
+              label: scrub(act.summary || 'Выполняю действие'),
+              detail: '',
+              status: 'running',
+            });
+          } else if (act.kind === 'tool.completed' || act.kind === 'tool.failed') {
+            const match = act.stepId ? t.activitySteps.find((s) => s.stepId === act.stepId) : null;
+            if (match) {
+              match.status = act.kind === 'tool.failed' ? 'failed' : 'done';
+              if (act.summary) match.label = scrub(act.summary);
+            } else {
+              finishRunning('tool.started', act.kind === 'tool.failed' ? 'failed' : 'done');
+            }
+          } else if (act.kind === 'task.completed' || act.kind === 'task.failed' || act.kind === 'task.cancelled') {
+            finishRunning(null, act.kind === 'task.cancelled' ? 'cancelled' : (act.kind === 'task.failed' ? 'failed' : 'done'));
+          }
+          if (t.activitySteps.length > 16) t.activitySteps = t.activitySteps.slice(-16);
+          notify();
+          break;
+        }
         case 'status': {
           if (ev.status === 'running' && Number.isInteger(ev.step) && ev.step > 0) {
             const action = state.activeTurn?.actions.find((a) => a.step === ev.step && a.status === 'pending');
@@ -949,7 +1137,7 @@
         case 'quick_open_chat':
           (async () => {
             if (ev.workspaceId && ev.workspaceId !== state.currentWorkspaceId) await selectWorkspace(ev.workspaceId);
-            if (ev.chatId && ev.chatId !== state.activeChatId) await selectChat(ev.chatId);
+            if (ev.chatId) await selectChat(ev.chatId, { force: true });
             setRoute('chat');
           })();
           break;
@@ -1020,13 +1208,16 @@
           break;
         }
         case 'done': {
+          if (ev.runId) markRunClosed(ev.runId);
           const cancelled = ev.cancelled === true || ev.status === 'cancelled';
           const artifacts = Array.isArray(ev.artifacts) ? ev.artifacts : [];
           const clarification = Array.isArray(ev.clarification) ? ev.clarification : [];
           const partial = Array.isArray(ev.partial) ? ev.partial : [];
+          const illustrations = Array.isArray(ev.illustrations) ? ev.illustrations : [];
+          const blocks = Array.isArray(ev.blocks) ? ev.blocks : [];
           if (typeof ev.replyText === 'string') ensureActiveTurn().text = ev.replyText;
-          if (artifacts.length || clarification.length || partial.length) ensureActiveTurn();
-          finalizeActiveTurn({ cancelled, status: partial.length ? 'partial' : ev.status, searchSources: ev.searchSources, artifacts, clarification, partial });
+          if (artifacts.length || clarification.length || partial.length || illustrations.length || blocks.length) ensureActiveTurn();
+          finalizeActiveTurn({ cancelled, status: partial.length ? 'partial' : ev.status, searchSources: ev.searchSources, artifacts, clarification, partial, illustrations, blocks });
           clearApprovalsForChat(ev.runId);
           refreshChats().catch(() => {});
           break;
@@ -1104,9 +1295,21 @@
         refreshAccount(),
         refreshDictation(),
         refreshAttention(),
+        refreshPendingApprovals(),
       ]);
       await loadChatHistory();
       notify(true);
+    }
+
+    async function refreshPendingApprovals() {
+      if (!bridge.has('listApprovals')) return;
+      try {
+        const list = await bridge.call('listApprovals');
+        if (!Array.isArray(list)) return;
+        for (const item of list) {
+          if (item && item.id) pushApproval({ type: 'approval_request', ...item });
+        }
+      } catch { /* ignore */ }
     }
 
     async function refreshCoreState() {
@@ -1257,7 +1460,7 @@
           const txt = String(m.text || '').trim();
           const nextRow = arr[i + 1];
           const hasFollowingAssistant = Boolean(nextRow && nextRow.role === 'assistant');
-          if ((m.intermediate === true || hasFollowingAssistant) && txt && !(m.artifacts?.length || m.clarification?.length || m.partial?.length || m.searchSources?.length)) {
+          if ((m.intermediate === true || hasFollowingAssistant) && txt && !(m.artifacts?.length || m.clarification?.length || m.partial?.length || m.searchSources?.length || m.illustrations?.length || m.blocks?.length)) {
             pendingNotes.push(txt);
             continue;
           }
@@ -1269,9 +1472,12 @@
             userPhrase: prevUserPhrase,
             text: String(m.text || ''),
             progressNotes: notes,
+            activitySteps: [],
             actions: [],
             sources: [],
             searchSources: Array.isArray(m.searchSources) ? m.searchSources : [],
+            illustrations: Array.isArray(m.illustrations) ? m.illustrations : [],
+            blocks: Array.isArray(m.blocks) ? m.blocks : [],
             artifacts: Array.isArray(m.artifacts) ? m.artifacts : [],
             clarification: Array.isArray(m.clarification) ? m.clarification : [],
             partial: Array.isArray(m.partial) ? m.partial : [],
@@ -1420,10 +1626,39 @@
     }
 
     async function sendChatMessage(rawText, rawFiles = state.currentDraftFiles) {
-      if (state.sendingLock || state.trackerBusy) return { ok: false, reason: 'busy' };
+      if (state.sendingLock) return { ok: false, reason: 'busy' };
       const text = String(rawText || '').trim();
       const files = Array.isArray(rawFiles) ? rawFiles.slice() : [];
       if (!text && !files.length) return { ok: false, reason: 'empty' };
+
+      if (state.trackerBusy) {
+        if (files.length || !bridge.has('side')) return { ok: false, reason: 'busy' };
+        state.sendingLock = true;
+        notify(true);
+        let result;
+        try {
+          result = await bridge.call('side', text);
+        } catch {
+          result = null;
+        } finally {
+          state.sendingLock = false;
+          notify();
+        }
+        const reply = typeof result?.reply === 'string' ? result.reply.trim() : '';
+        if (!result?.side || !reply) return { ok: false, reason: 'busy' };
+        const at = Date.now();
+        state.currentDraftText = '';
+        state.currentDraftFiles = [];
+        saveCurrentDraft();
+        state.feedItems = [...state.feedItems,
+          { id: nextId('u'), kind: 'user', at, text, files: [] },
+          { id: nextId('a'), kind: 'assistant', at, userPhrase: text, text: scrub(reply), actions: [], sources: [], detailsOpen: false },
+        ];
+        recordUserTime(state.activeChatId, text, at);
+        recordReplyTime(state.activeChatId, at);
+        notify(true);
+        return { ok: true, side: true, reply };
+      }
 
       const sendText = text || 'Посмотри приложенные файлы.';
       state.sendingLock = true;
@@ -1432,8 +1667,9 @@
 
       // Сразу отображаем реплику и очищаем текущий черновик (без дублей).
       const sentAt = Date.now();
+      const userItemId = nextId('u');
       state.feedItems = [...state.feedItems, {
-        id: nextId('u'),
+        id: userItemId,
         kind: 'user',
         at: sentAt,
         text: sendText,
@@ -1462,6 +1698,10 @@
       if (result && result.ok === false) {
         if (tracker) tracker.reset();
         finalizeActiveTurn({ status: 'failed' });
+        state.feedItems = state.feedItems.filter((item) => item.id !== userItemId);
+        state.currentDraftText = String(rawText || '');
+        state.currentDraftFiles = files.map((file) => ({ ...file }));
+        saveCurrentDraft();
         appendError(result.error || 'Не удалось отправить сообщение', result.error || '');
       }
       await refreshChats();
@@ -1470,6 +1710,7 @@
     }
 
     async function stopRun() {
+      if (state.activeTurn?.runId) markRunClosed(state.activeTurn.runId);
       try { await bridge.call('stop'); } catch (err) { toast(`Не удалось остановить: ${bridge.errText(err)}`, 'error'); }
       if (tracker) tracker.reset();
       notify(true);
@@ -1507,8 +1748,8 @@
       }
     }
 
-    async function selectChat(chatId) {
-      if (!chatId || chatId === state.activeChatId) return true;
+    async function selectChat(chatId, { force = false } = {}) {
+      if (!chatId || (!force && chatId === state.activeChatId)) return true;
       if (state.trackerBusy || state.sendingLock || switchingChat) {
         if (!switchingChat) toast('Остановите текущий ход перед сменой чата');
         return false;
@@ -1659,6 +1900,10 @@
         return true;
       } catch (err) {
         state.settings[key] = prev;
+        if (key === 'motion' && typeof document !== 'undefined') {
+          document.documentElement.dataset.animations = prev ? 'on' : 'off';
+          try { if (storage) storage.setItem('aether.motion', prev ? 'on' : 'off'); } catch { /* ignore */ }
+        }
         notify(true);
         toast(`Настройка не сохранилась: ${bridge.errText(err)}`, 'error');
         return false;
@@ -1697,6 +1942,7 @@
       MODE_NAMES,
       TIER_NAMES,
       THINKING_NAMES,
+      ROUTE_LABELS,
       state,
       subscribe,
       notify,
@@ -1764,6 +2010,7 @@
     MODE_NAMES,
     TIER_NAMES,
     THINKING_NAMES,
+    ROUTE_LABELS,
     APPROVAL_ARM_MS,
     parseUserHistory,
     isEmptyChatState,

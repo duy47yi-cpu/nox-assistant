@@ -14,7 +14,7 @@ const TAINT_SOURCES = new Set([
 
 // Действия, которыми можно вынести данные наружу или запустить чужой код.
 const EGRESS_TOOLS = new Set([
-  'mail_send', 'shell_run', 'terminal_exec', 'terminal_start', 'terminal_write',
+  'mail_send', 'telegram_send_desktop', 'shell_run', 'terminal_exec', 'terminal_start', 'terminal_write',
   'browser_type', 'browser_open', 'url_open', 'clipboard_set',
 ]);
 
@@ -22,7 +22,7 @@ const EGRESS_TOOLS = new Set([
 // текста (например, нажать «Отправить» в чужом окне). После чужого текста они идут с вопросом,
 // а в фоне без владельца — отклоняются. Прокрутка сюда не входит: она ничего не меняет.
 const HAND_ACTIONS = new Set([
-  'desktop_click', 'desktop_type',
+  'desktop_click', 'desktop_type', 'telegram_send_desktop',
   'ui_click', 'ui_type', 'ui_keys', 'ui_set_toggle',
   'mouse_click', 'browser_click',
 ]);

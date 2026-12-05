@@ -54,17 +54,10 @@ function setup({ reduced = false, size = 180, saved = null, hue = '' } = {}) {
   return { Orb, make, commands, sandbox, query, storage, canvas, frames: () => frames, io: (v) => io([{ isIntersecting: v }]) };
 }
 
-test('три вида есть в выборе, Ядро по умолчанию, старая «Обмотка» и «Реактор» убраны', () => {
+test('три вида сфер сохранены, Ядро по умолчанию, старая «Обмотка» убрана', () => {
   const { sandbox } = setup();
   assert.deepEqual(Object.keys(sandbox.window.JarvisOrbVariants).sort(), ['core', 'iris']);
-  const html = read('index.html');
-  const opts = [...html.matchAll(/data-orb-opt="([a-z]+)"[^>]*><canvas[^>]*><\/canvas>([^<]+)</g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(opts, [['core', 'Ядро'], ['iris', 'Диафрагма'], ['sphere', 'Точечная сфера']]);
-  assert.ok(html.indexOf('orb-tune.js') > html.indexOf('orb-variants.js'));
-  assert.ok(html.indexOf('orb-tune.js') < html.indexOf('app.js'));
-  assert.match(read('app.js'), /function defaultOrb\(\) \{ return 'core'; \}/);
-  assert.match(read('app.js'), /raw === 'reactor' \? 'core' : raw/, 'старое имя открывает Ядро');
-  assert.doesNotMatch(html + SRC.variants + SRC.tune, /Реактор/);
+  assert.doesNotMatch(SRC.variants + SRC.tune, /Реактор/);
   assert.doesNotMatch(SRC.variants, /coil/);
 });
 

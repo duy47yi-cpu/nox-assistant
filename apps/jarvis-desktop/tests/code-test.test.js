@@ -16,9 +16,13 @@ const { StopSwitch } = require('../src/control/stop');
 const PASS = "require('node:test').test('да', () => {});\n";
 const FAIL = "require('node:test').test('нет', () => { throw new Error('упал как надо'); });\n";
 
+function rmTemp(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* Windows EPERM cleanup */ }
+}
+
 function setup(t, over = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-code-test-')));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  t.after(() => rmTemp(base));
   const folder = path.join(base, 'proj');
   fs.mkdirSync(folder);
   const tool = codeTools({ roots: [folder], base, ...over }).find((x) => x.name === 'code_test');
@@ -105,7 +109,7 @@ test('таймаут и стоп снимают процесс вместе с �
 
 test('исполнитель: модель видит падение, правит код и запускает тест снова; шаг подтверждён', async (t) => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-code-test-x-')));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  t.after(() => rmTemp(base));
   const root = path.join(base, 'workspace');
   const folder = path.join(root, 'proj');
   fs.mkdirSync(path.join(root, 'reports'), { recursive: true });

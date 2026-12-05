@@ -137,8 +137,8 @@ describe('запись памяти после хода', () => {
     assert.match(main, /learnAfterTurn\(phrase, running\.history\)/);
     assert.match(main, /memoryAuto: s\.memoryAuto !== false/);
     assert.match(main, /'memoryAuto'/);
-    const html = fs.readFileSync(path.join(app, 'renderer', 'index.html'), 'utf8');
-    assert.match(html, /data-setting="memoryAuto"/);
+    const settings = fs.readFileSync(path.join(app, 'renderer', 'aether', 'components', 'settings-view.js'), 'utf8');
+    assert.match(settings, /store\.setSetting\('memoryAuto', v\)/);
   });
 });
 

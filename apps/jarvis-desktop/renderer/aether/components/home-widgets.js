@@ -64,8 +64,10 @@
   };
 
   const ALL_CURRENCY_CODES = ['USD', 'EUR', 'CNY', 'GBP', 'JPY', 'KZT', 'BYN'];
-  const WIDTH_STEPS = [4, 6, 8, 12];
-  const WIDTH_LABELS = { 4: '⅓', 6: '½', 8: '⅔', 12: '100%' };
+  const WIDTH_STEPS = [3, 4, 6, 8, 12];
+  const WIDTH_LABELS = { 3: '¼', 4: '⅓', 6: '½', 8: '⅔', 12: '100%' };
+  const HEIGHT_STEPS = [2, 3, 5];
+  const HEIGHT_LABELS = { 2: 'S', 3: 'M', 5: 'L' };
 
   function fmtBytes(bytes) {
     if (!Number.isFinite(bytes) || bytes < 0) return '—';
@@ -95,13 +97,34 @@
     if (n >= 10) return 'ae-w-span-12';
     if (n >= 7) return 'ae-w-span-8';
     if (n >= 5) return 'ae-w-span-6';
+    if (n <= 3) return 'ae-w-span-3';
     return 'ae-w-span-4';
+  }
+
+  function heightClass(h) {
+    const n = Number(h) || 3;
+    if (n >= 4) return 'ae-w-h-lg';
+    if (n <= 2) return 'ae-w-h-sm';
+    return 'ae-w-h-md';
+  }
+
+  function heightKey(h) {
+    const n = Number(h) || 3;
+    if (n >= 4) return 5;
+    if (n <= 2) return 2;
+    return 3;
   }
 
   function nextWidth(w) {
     const n = Number(w) || 4;
     const idx = WIDTH_STEPS.findIndex((x) => x >= n);
     return WIDTH_STEPS[(idx + 1) % WIDTH_STEPS.length];
+  }
+
+  function nextHeight(h) {
+    const k = heightKey(h);
+    const idx = HEIGHT_STEPS.indexOf(k);
+    return HEIGHT_STEPS[(idx + 1) % HEIGHT_STEPS.length];
   }
 
   // Авторский векторный питомец (без эмодзи, чистый SVG)
@@ -1317,8 +1340,11 @@
     const { icon } = window.NoxAetherIcons;
     const meta = WIDGET_META[widget.type] || { title: widget.type, icon: 'layers' };
 
+    const curW = WIDTH_STEPS.includes(Number(widget.w)) ? Number(widget.w) : (Number(widget.w) >= 10 ? 12 : Number(widget.w) >= 7 ? 8 : Number(widget.w) >= 5 ? 6 : Number(widget.w) <= 3 ? 3 : 4);
+    const curH = heightKey(widget.h);
+
     const card = document.createElement('article');
-    card.className = `ae-w-card ${spanClass(widget.w)}${editMode ? ' is-editing' : ''}`;
+    card.className = `ae-w-card ${spanClass(curW)} ${heightClass(curH)}${editMode ? ' is-editing' : ''}`;
     card.dataset.widgetId = widget.id;
     card.dataset.widgetType = widget.type;
 
@@ -1366,10 +1392,18 @@
       const resizeBtn = document.createElement('button');
       resizeBtn.type = 'button';
       resizeBtn.className = 'ae-w-tool';
-      resizeBtn.title = 'Изменить ширину виджета';
-      resizeBtn.textContent = WIDTH_LABELS[widget.w] || `${widget.w}/12`;
-      resizeBtn.addEventListener('click', () => ctx.onResizeWidget(widget.id, nextWidth(widget.w), widget.h));
+      resizeBtn.title = 'Изменить ширину виджета (¼ / ⅓ / ½ / ⅔ / 100%)';
+      resizeBtn.textContent = WIDTH_LABELS[curW] || `${curW}/12`;
+      resizeBtn.addEventListener('click', () => ctx.onResizeWidget(widget.id, nextWidth(curW), curH));
       tools.append(resizeBtn);
+
+      const heightBtn = document.createElement('button');
+      heightBtn.type = 'button';
+      heightBtn.className = 'ae-w-tool';
+      heightBtn.title = 'Изменить высоту виджета (S / M / L)';
+      heightBtn.textContent = `↕ ${HEIGHT_LABELS[curH]}`;
+      heightBtn.addEventListener('click', () => ctx.onResizeWidget(widget.id, curW, nextHeight(curH)));
+      tools.append(heightBtn);
 
       if (CONFIGURABLE_TYPES.has(widget.type)) {
         const cfgBtn = document.createElement('button');
@@ -1395,6 +1429,82 @@
     }
 
     card.append(head, renderWidgetBody(widget, datum, ctx));
+
+    // Живая ручка изменения размера в правом нижнем углу (потянуть мышью за угол)
+    if (editMode) {
+      const grip = document.createElement('div');
+      grip.className = 'ae-w-resize-handle';
+      grip.title = 'Потяните, чтобы изменить ширину и высоту виджета';
+      grip.setAttribute('aria-hidden', 'true');
+
+      const badge = document.createElement('span');
+      badge.className = 'ae-w-resize-badge';
+      badge.hidden = true;
+
+      grip.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        card.draggable = false;
+        card.classList.add('is-resizing');
+        grip.setPointerCapture(ev.pointerId);
+
+        const startX = ev.clientX;
+        const startY = ev.clientY;
+        const startRect = card.getBoundingClientRect();
+        const gridEl = card.parentElement;
+        const gridW = gridEl ? Math.max(360, gridEl.getBoundingClientRect().width) : 1200;
+        const colPx = gridW / 12;
+
+        let targetW = curW;
+        let targetH = curH;
+
+        const snapW = (px) => {
+          const cols = px / colPx;
+          let best = WIDTH_STEPS[0];
+          let minD = Infinity;
+          for (const step of WIDTH_STEPS) {
+            const d = Math.abs(step - cols);
+            if (d < minD) { minD = d; best = step; }
+          }
+          return best;
+        };
+        const snapH = (px) => (px >= 275 ? 5 : (px <= 165 ? 2 : 3));
+
+        const updateBadge = () => {
+          badge.hidden = false;
+          badge.textContent = `${WIDTH_LABELS[targetW]} · ${HEIGHT_LABELS[targetH]}`;
+        };
+        updateBadge();
+
+        const onMove = (mv) => {
+          const nextW = snapW(startRect.width + (mv.clientX - startX));
+          const nextH = snapH(startRect.height + (mv.clientY - startY));
+          if (nextW !== targetW || nextH !== targetH) {
+            targetW = nextW;
+            targetH = nextH;
+            card.className = `ae-w-card ${spanClass(targetW)} ${heightClass(targetH)} is-editing is-resizing`;
+            updateBadge();
+          }
+        };
+        const onUp = () => {
+          grip.removeEventListener('pointermove', onMove);
+          grip.removeEventListener('pointerup', onUp);
+          grip.removeEventListener('pointercancel', onUp);
+          card.classList.remove('is-resizing');
+          card.draggable = true;
+          badge.hidden = true;
+          if (targetW !== curW || targetH !== curH) {
+            ctx.onResizeWidget(widget.id, targetW, targetH);
+          }
+        };
+        grip.addEventListener('pointermove', onMove);
+        grip.addEventListener('pointerup', onUp);
+        grip.addEventListener('pointercancel', onUp);
+      });
+
+      card.append(badge, grip);
+    }
+
     return card;
   }
 

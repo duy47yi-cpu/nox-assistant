@@ -320,24 +320,33 @@ class DeepSeekClient {
       emitted: false,
     };
     const body = { model: this.model, messages };
+    const hasExplicitLevelFields = Boolean(levelFields && typeof levelFields === 'object' && Object.keys(levelFields).length > 0);
     // Уровень модели понимает только сервер Nox; провайдеру напрямую его не шлём.
     if (this.sendTier) {
       if (tier) body.tier = tier;
       if (thinking) body.level = thinking;
-    } else if (levelFields) Object.assign(body, levelFields);
+    } else if (hasExplicitLevelFields) Object.assign(body, levelFields);
     // Пустой список инструментов не отправляем: часть провайдеров отвергает tools: [].
     if (Array.isArray(tools) && tools.length > 0) {
       body.tools = tools;
       body.tool_choice = toolChoice === 'none' ? 'none' : 'auto';
     }
     if (hasMaxTokens) body.max_tokens = maxTokens;
-    const wantOff = !levelFields && !this.sendTier && this.reasoning === 'off' && !this.reasoningRejected;
+    const wantOff = !hasExplicitLevelFields && !this.sendTier && this.reasoning === 'off' && !this.reasoningRejected;
     if (wantOff) Object.assign(body, reasoningFields(this.baseUrl));
 
     const streaming = Boolean(call.onDelta) && !this.streamRejected;
     if (streaming) Object.assign(body, { stream: true, stream_options: { include_usage: true } });
 
     const started = Date.now();
+    let firstDeltaAt = null;
+    if (call.onDelta) {
+      const origOnDelta = call.onDelta;
+      call.onDelta = (text) => {
+        if (firstDeltaAt === null && text) firstDeltaAt = Date.now();
+        origOnDelta(text);
+      };
+    }
     try {
       let out = await this._postRetry(body, signal, call);
       let reasoning = wantOff ? 'off' : 'default';
@@ -356,8 +365,10 @@ class DeepSeekClient {
       }
       if (!out.ok) throw httpError(out.status, out.text);
       const { result, usage } = parseCompletion(out.text);
+      const totalMs = Date.now() - started;
       const stats = {
-        ms: Date.now() - started,
+        ms: totalMs,
+        ttftMs: firstDeltaAt !== null ? Math.max(0, firstDeltaAt - started) : totalMs,
         status: out.status,
         reasoning,
         messages: Array.isArray(messages) ? messages.length : 0,

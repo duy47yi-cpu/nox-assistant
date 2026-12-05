@@ -1,17 +1,663 @@
-html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: Inter, system-ui, sans-serif; color: var(--text); }
+/* Быстрый чат Nox в стиле Claude Desktop Quick Entry:
+ * единая плавающая карточка с мягкой рамкой, авто-высотой без навязчивого скролла
+ * и полной синхронизацией с палитрой Nox Aether (тёмно-синяя базовая и все 32 темы). */
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: var(--font, "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-.quick { margin: 10px; padding: 2px; max-height: calc(100vh - 20px); overflow: auto; }
-.quick-pet { display: flex; justify-content: center; align-items: center; height: 96px; margin: -5px 0 8px; }
-.quick-pet canvas { display: block; width: 92px; height: 92px; }
-header, .actions, .work-head, .approval-head, .approval-actions { display: flex; align-items: center; gap: 10px; }
-header { width: fit-content; margin: 0 0 4px auto; padding: 4px 5px 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); } header strong { color: var(--accent); font-size: 13px; } header span, .actions span { color: var(--text-2); font-size: 12px; } header button { margin-left: 4px; font-size: 19px; padding: 0 7px; border: 0; background: transparent; }
-#quickForm { padding: 10px 12px 12px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: 0 8px 24px #0003; }
-textarea { display: block; width: 100%; resize: vertical; min-height: 48px; max-height: 110px; padding: 9px 10px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--text); font: inherit; }
-textarea:focus-visible, button:focus-visible, pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-button { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; background: var(--surface-2); color: var(--text); cursor: pointer; font: inherit; font-size: 13px; }
-button:disabled { opacity: .45; cursor: default; }.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
-.actions { margin-top: 6px; }.actions span { flex: 1; } #quickWork { margin-top: 10px; padding: 10px 2px 0; border-top: 1px solid var(--border); }.work-head #quickStatus { flex: 1; } #quickStep, #approvalTime { color: var(--text-2); font-size: 12px; }
-#quickReply { white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; font-size: 14px; } #quickReply:empty { display: none; }
-#miniApproval { margin-top: 14px; padding: 12px; border: 1px solid var(--accent-line); border-radius: 10px; background: var(--surface-2); }.approval-head strong { flex: 1; }.approval-actions { justify-content: flex-end; } #approvalArgs { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 110px; overflow: auto; padding: 10px; background: var(--surface); border-radius: 8px; font: 13px/1.45 system-ui; } #approvalReason, #approvalError, #quickError { font-size: 13px; } #approvalError:empty, #quickError:empty { display: none; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Базовая тёмная тема Nox синхронизирована с Aether / nox-luxify (тёмно-синий индиго) */
+html[data-aether][data-theme="dark"] {
+  --bg: #0B1429;
+  --surface: #111A30;
+  --surface-2: #16223E;
+  --surface-3: #1D2C52;
+  --border: rgba(138, 166, 245, 0.16);
+  --text: #F4F7FF;
+  --text-2: #B8C4DC;
+  --text-3: #7E8CA8;
+  --hue: #2559E8;
+  --accent-ink: #FFFFFF;
+  --ok: #4ADE80;
+  --warn: #F5B841;
+  --err: #FF7575;
+}
+
+body {
+  --q-bg: color-mix(in srgb, var(--surface) 97%, var(--bg));
+  --q-bg-inset: color-mix(in srgb, var(--surface-2) 72%, var(--bg));
+  --q-border: color-mix(in srgb, var(--text) 11%, transparent);
+  --q-border-focus: color-mix(in srgb, var(--accent) 44%, var(--q-border));
+  --q-divider: color-mix(in srgb, var(--text) 8%, transparent);
+  --q-hover: color-mix(in srgb, var(--text) 7%, transparent);
+  --q-active: color-mix(in srgb, var(--text) 11%, transparent);
+  --q-shadow: 0 18px 46px rgba(3, 7, 18, 0.56), 0 4px 14px rgba(3, 7, 18, 0.34), inset 0 1px 0 color-mix(in srgb, #FFFFFF 7%, transparent);
+}
+
+html[data-theme="light"] body,
+html[data-theme="snow"] body,
+html[data-theme="paper"] body,
+html[data-theme="ceramic"] body,
+html[data-theme="sage"] body,
+html[data-theme="graphite-day"] body,
+html[data-theme="linen"] body,
+html[data-theme="lavender"] body,
+html[data-theme="sky"] body,
+html[data-theme="rose-day"] body,
+html[data-theme="frost"] body {
+  --q-bg: color-mix(in srgb, var(--surface) 98%, #FFFFFF);
+  --q-bg-inset: color-mix(in srgb, var(--surface-2) 86%, var(--bg));
+  --q-border: color-mix(in srgb, var(--text) 12%, transparent);
+  --q-border-focus: color-mix(in srgb, var(--accent) 28%, var(--q-border));
+  --q-divider: color-mix(in srgb, var(--text) 9%, transparent);
+  --q-hover: color-mix(in srgb, var(--text) 6%, transparent);
+  --q-shadow: 0 16px 40px rgba(15, 23, 42, 0.16), 0 2px 10px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+/* Внешний контейнер: даёт место под мягкую тень без обрезки границами прозрачного окна */
+.quick {
+  padding: 12px 16px 22px;
+  width: 100%;
+  max-height: 100vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* Тонкие незаметные скроллбары вместо системных Windows-полос */
+.quick::-webkit-scrollbar,
+#quickInput::-webkit-scrollbar,
+#quickReply::-webkit-scrollbar,
+#approvalArgs::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.quick::-webkit-scrollbar-track,
+#quickInput::-webkit-scrollbar-track,
+#quickReply::-webkit-scrollbar-track,
+#approvalArgs::-webkit-scrollbar-track {
+  background: transparent;
+}
+.quick::-webkit-scrollbar-thumb,
+#quickInput::-webkit-scrollbar-thumb,
+#quickReply::-webkit-scrollbar-thumb,
+#approvalArgs::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-3) 36%, transparent);
+  border-radius: 999px;
+}
+.quick::-webkit-scrollbar-thumb:hover,
+#quickInput::-webkit-scrollbar-thumb:hover,
+#quickReply::-webkit-scrollbar-thumb:hover,
+#approvalArgs::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text-3) 56%, transparent);
+}
+
+/* Единая плавающая капсула Quick Entry */
+.quick-shell {
+  background: var(--q-bg);
+  border: 1px solid var(--q-border);
+  border-radius: 20px;
+  box-shadow: var(--q-shadow);
+  overflow: hidden;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.quick-shell:focus-within {
+  border-color: var(--q-border-focus);
+}
+
+/* Верхняя компактная полоса перетаскивания окна */
+.quick-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px 4px 14px;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.quick-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.quick-orb-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  border-radius: 50%;
+}
+
+.quick-orb-wrap canvas {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+
+.quick-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.quick-tag {
+  font-size: 11.5px;
+  color: var(--text-3);
+  padding-left: 2px;
+}
+
+.quick-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  -webkit-app-region: no-drag;
+}
+
+.quick-kbd {
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--text-3);
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--q-divider);
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+
+.quick-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.quick-icon-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.quick-icon-btn:hover {
+  background: var(--q-hover);
+  color: var(--text);
+}
+
+/* Поле ввода в духе Claude Quick Entry */
+#quickForm {
+  margin: 0;
+}
+
+.quick-input-wrap {
+  padding: 4px 16px 6px;
+}
+
+#quickInput {
+  display: block;
+  width: 100%;
+  resize: none;
+  min-height: 36px;
+  max-height: 136px;
+  padding: 4px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-y: auto;
+}
+
+#quickInput::placeholder {
+  color: var(--text-3);
+}
+
+/* Нижняя панель действий внутри поля ввода */
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 12px 11px 12px;
+}
+
+.actions-left,
+.actions-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.quick-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px 0 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.quick-tool-btn svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+}
+
+.quick-tool-btn:hover {
+  background: var(--q-hover);
+  color: var(--text);
+}
+
+.quick-tool-btn.is-recording {
+  background: color-mix(in srgb, var(--err) 15%, transparent);
+  border-color: color-mix(in srgb, var(--err) 40%, transparent);
+  color: var(--err);
+}
+
+.quick-hint {
+  font-size: 11.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Кнопка отправки — фирменная кнопка со стрелкой вверх */
+.quick-send-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  cursor: pointer;
+  transition: transform 110ms ease, opacity 140ms ease, filter 140ms ease;
+}
+
+.quick-send-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.quick-send-btn:hover:not(:disabled) {
+  filter: brightness(1.09);
+}
+
+.quick-send-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.quick-send-btn.is-empty {
+  opacity: 0.42;
+}
+
+.quick-send-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+/* Общие фокус-кольца (клавиатурная доступность без обводки поля ввода) */
+button:focus-visible,
+pre:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Встроенная секция хода и ответа внутри той же капсулы */
+.quick-work {
+  border-top: 1px solid var(--q-divider);
+  padding: 10px 14px 12px;
+  background: color-mix(in srgb, var(--surface-2) 32%, transparent);
+}
+
+.work-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.work-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 7px;
+  background: var(--accent);
+  opacity: 0.9;
+}
+
+.quick-work.is-running .work-dot {
+  animation: noxPulse 1.3s ease-in-out infinite;
+}
+
+.quick-work.is-done .work-dot {
+  background: var(--ok);
+}
+
+.quick-work.is-error .work-dot {
+  background: var(--err);
+}
+
+@keyframes noxPulse {
+  0%, 100% { transform: scale(1); opacity: 0.95; }
+  50% { transform: scale(0.7); opacity: 0.4; }
+}
+
+.work-step {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  white-space: nowrap;
+}
+
+.work-step:empty {
+  display: none;
+}
+
+.work-status {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.work-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.quick-stop-btn,
+.quick-ghost-btn,
+.quick-allow-btn,
+.quick-next-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.quick-stop-btn {
+  border: 1px solid color-mix(in srgb, var(--err) 36%, transparent);
+  background: color-mix(in srgb, var(--err) 12%, transparent);
+  color: var(--err);
+}
+
+.quick-stop-btn svg {
+  width: 10px;
+  height: 10px;
+}
+
+.quick-stop-btn:hover {
+  background: color-mix(in srgb, var(--err) 22%, transparent);
+}
+
+.quick-ghost-btn {
+  border: 1px solid var(--q-border);
+  background: transparent;
+  color: var(--text-2);
+}
+
+.quick-ghost-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
+.quick-ghost-btn:hover:not(:disabled) {
+  background: var(--q-hover);
+  color: var(--text);
+}
+
+.quick-ghost-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#quickReply {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 136px;
+  overflow-y: auto;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+#quickReply:empty {
+  display: none;
+}
+
+/* Встроенный запрос разрешения — часть единой карточки, никогда не обрезается */
+.quick-approval {
+  border-top: 1px solid color-mix(in srgb, var(--warn) 34%, var(--q-divider));
+  padding: 12px 14px 13px;
+  background: color-mix(in srgb, var(--warn) 6%, var(--q-bg-inset));
+}
+
+.approval-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.approval-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.approval-ico {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  color: var(--warn);
+}
+
+#approvalTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.approval-time {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  white-space: nowrap;
+}
+
+.approval-time:empty {
+  display: none;
+}
+
+.approval-body {
+  margin-top: 7px;
+}
+
+.approval-action {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 560;
+  color: var(--text);
+}
+
+.approval-reason {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.approval-action:empty,
+.approval-reason:empty {
+  display: none;
+}
+
+#approvalArgs {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--q-divider);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 62%, var(--surface));
+  color: var(--text-2);
+  font-family: var(--mono, "JetBrains Mono", Consolas, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 92px;
+  overflow: auto;
+}
+
+#approvalArgs:empty {
+  display: none;
+}
+
+#approvalError {
+  margin: 7px 0 0;
+  font-size: 12px;
+  color: var(--err);
+}
+
+#approvalError:empty {
+  display: none;
+}
+
+.approval-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.approval-actions button {
+  height: 32px;
+  padding: 0 14px;
+  font-size: 12.5px;
+}
+
+.quick-allow-btn {
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.quick-allow-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.quick-allow-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.quick-next-btn {
+  margin-top: 10px;
+  width: 100%;
+  height: 32px;
+  border: 1px solid var(--q-border);
+  background: var(--q-hover);
+  color: var(--text);
+}
+
+.quick-next-btn:hover {
+  background: var(--q-active);
+}
+
+/* Встроенная полоса ошибки */
+#quickError {
+  margin: 0;
+  padding: 9px 14px;
+  border-top: 1px solid color-mix(in srgb, var(--err) 28%, transparent);
+  background: color-mix(in srgb, var(--err) 10%, transparent);
+  color: var(--err);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+#quickError:empty {
+  display: none;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quick-shell,
+  .quick-icon-btn,
+  .quick-tool-btn,
+  .quick-send-btn,
+  .quick-stop-btn,
+  .quick-ghost-btn,
+  .quick-allow-btn {
+    transition: none;
+  }
+  .quick-work.is-running .work-dot {
+    animation: none;
+  }
+}

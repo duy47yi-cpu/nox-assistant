@@ -223,6 +223,35 @@ test('отключение убирает инструменты, включен
   assert.equal((await registry.tools.get('echo_echo').run({ text: 'снова' })).summary, 'эхо: снова');
 });
 
+test('отключение во время получения списка действий оставляет инструменты снятыми', async (t) => {
+  const registry = memoryRegistry();
+  const store = memoryStore({ echo: { url: 'https://mcp.example/mcp' } });
+  let startListing;
+  let finishListing;
+  const listing = new Promise((resolve) => { startListing = resolve; });
+  const reply = new Promise((resolve) => { finishListing = resolve; });
+  const manager = new McpManager({
+    load: store.load,
+    save: store.save,
+    register: registry.register,
+    unregister: registry.unregister,
+    make: () => ({
+      connect: async () => {},
+      listTools: () => { startListing(); return reply; },
+      close: () => {},
+    }),
+  });
+  t.after(() => manager.close());
+
+  const starting = manager.start('echo');
+  await listing;
+  assert.equal((await manager.toggle('echo', true)).servers[0].status, 'disabled');
+  finishListing([{ name: 'echo', inputSchema: { type: 'object' } }]);
+  assert.equal((await starting).ok, false);
+  assert.deepEqual(registry.names(), []);
+  assert.equal(manager.state().servers[0].status, 'disabled');
+});
+
 test('сбой одного сервера изолирован: второй работает, окно не падает, секрет не утекает', async (t) => {
   const registry = memoryRegistry();
   const logs = [];

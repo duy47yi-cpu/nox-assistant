@@ -271,7 +271,121 @@
     return frag;
   }
 
-  const api = { renderMarkdown, copyPlain, sanitizeText, scrubText };
+  // Делит Markdown на независимые верхнеуровневые блоки по пустым строкам вне код-блоков и $$ формул.
+  // Во время стриминга завершённые блоки не пересобираются — обновляется только последний «хвост» (O(tail) вместо O(N^2)).
+  function splitMarkdownChunks(normalizedText) {
+    const lines = String(normalizedText || '').split('\n');
+    const chunks = [];
+    let cur = [];
+    let inFence = false;
+    let inMath = false;
+
+    const flush = () => {
+      if (!cur.length) return;
+      chunks.push(cur.join('\n'));
+      cur = [];
+    };
+
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (!inMath && /^\s*```/.test(line)) {
+        inFence = !inFence;
+        cur.push(line);
+        continue;
+      }
+      if (!inFence && /^\s*\$\$\s*$/.test(line)) {
+        inMath = !inMath;
+        cur.push(line);
+        continue;
+      }
+      if (!inFence && !inMath && !line.trim()) {
+        flush();
+        continue;
+      }
+      cur.push(line);
+    }
+    flush();
+    return chunks;
+  }
+
+  const streamStates = new WeakMap();
+
+  function renderStreamingMarkdown(container, rawText, options = {}) {
+    if (!container) return { reparsedChunks: 0, reusedChunks: 0 };
+    const normalized = scrubText(rawText).replace(/\r\n?/g, '\n');
+    const chunks = splitMarkdownChunks(normalized);
+    if (!chunks.length) {
+      container.replaceChildren();
+      streamStates.delete(container);
+      return { reparsedChunks: 0, reusedChunks: 0 };
+    }
+    const settledCount = Math.max(0, chunks.length - 1);
+    const prev = streamStates.get(container);
+    let reused = 0;
+    let reparsed = 0;
+
+    // Проверяем, совпадают ли ранее зафиксированные чанки (при дописывании хвоста — почти всегда true).
+    const canReuse = Boolean(
+      prev
+      && prev.settled.length <= settledCount
+      && prev.tailEl
+      && prev.tailEl.parentElement === container
+      && prev.settled.every((src, idx) => src === chunks[idx]),
+    );
+
+    if (!canReuse) {
+      container.replaceChildren();
+      const settledNodes = [];
+      for (let i = 0; i < settledCount; i += 1) {
+        const blockEl = document.createElement('div');
+        blockEl.className = 'md-stream-chunk';
+        blockEl.append(renderMarkdown(chunks[i], options));
+        container.append(blockEl);
+        settledNodes.push(chunks[i]);
+        reparsed += 1;
+      }
+      const tailEl = document.createElement('div');
+      tailEl.className = 'md-stream-tail';
+      const tailSrc = chunks[chunks.length - 1];
+      tailEl.append(renderMarkdown(tailSrc, options));
+      container.append(tailEl);
+      reparsed += 1;
+      streamStates.set(container, { settled: settledNodes, tailEl, lastTail: tailSrc });
+      return { reparsedChunks: reparsed, reusedChunks: 0 };
+    }
+
+    reused = prev.settled.length;
+    // Дофиксируем новые завершённые чанки перед хвостом.
+    for (let i = prev.settled.length; i < settledCount; i += 1) {
+      const blockEl = document.createElement('div');
+      blockEl.className = 'md-stream-chunk';
+      blockEl.append(renderMarkdown(chunks[i], options));
+      container.insertBefore(blockEl, prev.tailEl);
+      prev.settled.push(chunks[i]);
+      reparsed += 1;
+    }
+    const tailSrc = chunks[chunks.length - 1];
+    if (prev.lastTail !== tailSrc) {
+      prev.tailEl.replaceChildren(renderMarkdown(tailSrc, options));
+      prev.lastTail = tailSrc;
+      reparsed += 1;
+    }
+    return { reparsedChunks: reparsed, reusedChunks: reused };
+  }
+
+  function resetStreamingMarkdown(container) {
+    if (container) streamStates.delete(container);
+  }
+
+  const api = {
+    renderMarkdown,
+    renderStreamingMarkdown,
+    resetStreamingMarkdown,
+    splitMarkdownChunks,
+    copyPlain,
+    sanitizeText,
+    scrubText,
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.NoxAetherMarkdown = api;
 })(typeof window !== 'undefined' ? window : globalThis);

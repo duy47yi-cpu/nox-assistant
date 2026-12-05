@@ -94,10 +94,8 @@ test('неизвестный режим и отсутствие блокиров
 });
 
 test('в настройках есть выбор режима сна и он сохраняется через ядро', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
-  assert.match(html, /id="setKeepAwake"/, 'в Настройках есть выбор режима');
-  assert.match(html, /value="while-working"/, 'есть режим «пока работает»');
-  assert.match(app, /setKeepAwake/, 'окно читает выбор');
-  assert.match(app, /setSetting', 'keepAwake'/, 'выбор сохраняется через ядро');
+  const settings = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'aether', 'components', 'settings-view.js'), 'utf8');
+  assert.match(settings, /Режим «Не спать»/, 'в Настройках есть выбор режима');
+  assert.match(settings, /\['while-working', 'Только во время задач Nox'\]/, 'есть режим «пока работает»');
+  assert.match(settings, /store\.setSetting\('keepAwake', wakeSel\.value\)/, 'выбор сохраняется через ядро');
 });

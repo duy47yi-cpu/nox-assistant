@@ -110,6 +110,154 @@
     return verified === true ? '' : 'не проверено';
   }
 
+  // Состояние из ядра важнее старых полей connected/disabled: иначе выключенный сервер
+  // со свежим status='error' выглядел бы выключенным и причина сбоя исчезала бы.
+  function serverStatus(server) {
+    if (!server || typeof server !== 'object') return 'legacy';
+    let status = '';
+    if (server.status) status = String(server.status);
+    else if (server.drift) status = 'drift';
+    else if (server.disabled) status = 'disabled';
+    else if (server.connected) status = 'connected';
+    else status = 'legacy';
+    return ['connected', 'connecting', 'disabled', 'idle', 'legacy', 'error', 'drift'].includes(status)
+      ? status
+      : 'legacy';
+  }
+
+  function serverGroup(status) {
+    if (status === 'error') return 'error';
+    if (['connected', 'connecting', 'drift'].includes(status)) return 'connected';
+    return 'configured';
+  }
+
+  function driftItems(server) {
+    const drift = server && server.drift && typeof server.drift === 'object' ? server.drift : {};
+    const names = (value) => (Array.isArray(value) ? value : []).filter((name) => typeof name === 'string' && name);
+    const changed = (Array.isArray(drift.changed) ? drift.changed : []).flatMap((item) => {
+      if (!item || typeof item !== 'object' || typeof item.name !== 'string') return [];
+      const fields = (Array.isArray(item.fields) ? item.fields : []).filter((field) => typeof field === 'string' && field);
+      return [{ name: item.name, fields }];
+    });
+    return { added: names(drift.added), removed: names(drift.removed), changed };
+  }
+
+  function outcomeOf(name, server) {
+    if (!server) return { kind: 'error', text: 'Сервис «' + name + '» не найден в возвращённом состоянии' };
+    const status = serverStatus(server);
+    const label = 'Сервис «' + name + '»';
+    if (status === 'error') return { kind: 'error', text: label + ' не подключён: ' + (server.error || 'неизвестная ошибка') };
+    if (status === 'drift') return { kind: 'error', text: label + ': набор действий изменился, нужно подтверждение' };
+    if (status === 'connected') return { kind: 'ok', text: label + ' подключён' };
+    if (status === 'disabled') return { kind: 'ok', text: label + ' выключен' };
+    if (status === 'connecting') return { kind: 'ok', text: label + ' подключается' };
+    return { kind: 'ok', text: label + ' настроен, но соединения ещё нет' };
+  }
+
+  function explainError(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return 'Причина не сообщена. Проверьте команду или адрес сервиса и повторите.';
+    const low = text.toLowerCase();
+    if (low.includes('enoent') || low.includes('не найден') || low.includes('not found')) {
+      return 'Не удалось запустить: программы из команды нет на этом компьютере.';
+    }
+    if (low.includes('eacces') || low.includes('eperm') || low.includes('отказано')) {
+      return 'Не удалось запустить: у Windows нет прав на эту программу или папку.';
+    }
+    if (low.includes('enotfound') || low.includes('econnrefused') || low.includes('econnreset') || low.includes('network') || low.includes('fetch failed')) {
+      return 'Не удалось достучаться до сервиса: проверьте адрес и подключение к сети.';
+    }
+    if (low.includes('timeout') || low.includes('не ответил') || low.includes('истекло')) {
+      return 'Сервис не ответил за отведённое время. Возможно, он занят или сеть медленная.';
+    }
+    if (low.includes('401') || low.includes('403') || low.includes('unauthorized')) {
+      return 'Сервис отклонил соединение: проверьте адрес и ключ доступа в настройках сервиса.';
+    }
+    return text;
+  }
+
+  function detailsTitle(server) {
+    if (!server) return '';
+    const parts = [];
+    if (server.protocolVersion) parts.push('Протокол MCP ' + server.protocolVersion);
+    const info = server.serverInfo && typeof server.serverInfo === 'object' ? server.serverInfo : null;
+    if (info && info.name) parts.push('Сервер: ' + info.name + (info.version ? ' ' + info.version : ''));
+    return parts.join(' · ');
+  }
+
+  function splitArguments(input) {
+    const text = String(input || '').trim();
+    if (!text) return [];
+    const args = [];
+    let current = '';
+    let quote = null;
+    let started = false;
+    for (const ch of text) {
+      if (quote) {
+        if (ch === quote) quote = null;
+        else current += ch;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        started = true;
+        continue;
+      }
+      if (/\s/.test(ch)) {
+        if (started) args.push(current);
+        current = '';
+        started = false;
+        continue;
+      }
+      current += ch;
+      started = true;
+    }
+    if (quote) return null;
+    if (started) args.push(current);
+    return args;
+  }
+
+  // Повторяет проверки src/mcp/client.js до вызова моста: отказ виден рядом с полями,
+  // а потенциальный секрет или shell-метасимвол не уходит намеренно в ядро из формы.
+  function validateAdd(name, target, args) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) return 'Укажите имя сервиса';
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(cleanName)) return 'Имя: латиница, цифры, «-» и «_», до 40 знаков';
+    const cleanTarget = String(target || '').trim();
+    if (!cleanTarget) return 'Укажите команду или адрес';
+    if (cleanTarget.length > 400) return 'Команда или адрес длиннее 400 знаков';
+    if (/[\u0000-\u001f\u007f]/.test(cleanTarget)) return 'В команде или адресе есть управляющий символ';
+    const argsText = String(args || '').trim();
+    if (argsText.length > 4000) return 'Аргументы длиннее 4000 знаков';
+    if (/^https?:\/\//i.test(cleanTarget)) {
+      if (argsText) return 'Для адреса аргументы не нужны';
+      let parsed;
+      try { parsed = new URL(cleanTarget); }
+      catch { return 'Адрес сервиса не разобран: нужен http:// или https://'; }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return 'Адрес сервиса: только http:// или https://';
+      if (!parsed.hostname) return 'В адресе сервиса нет имени хоста';
+      if (parsed.username || parsed.password) return 'В адресе нельзя хранить логин и пароль: секреты — в настройках сборки';
+      return '';
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(cleanTarget) && !/^[a-z]:[\\/]/i.test(cleanTarget)) {
+      return 'Адрес сервиса: только http:// или https://';
+    }
+    if (/[&|<>;`$%"'\r\n]/.test(cleanTarget)) return 'В команде есть недопустимый символ оболочки';
+    const parsed = splitArguments(argsText);
+    if (!parsed) return 'В аргументах не закрыта кавычка';
+    if (parsed.length > 40) return 'Аргументов слишком много (до 40)';
+    let total = 0;
+    for (const arg of parsed) {
+      if (!arg) return 'Пустой аргумент';
+      if (arg.length > 1000) return 'Аргумент длиннее 1000 знаков';
+      if (/[\u0000-\u001f\u007f]/.test(arg)) return 'В аргументе есть управляющий символ';
+      if (/[&|<>;`$%"']/.test(arg)) return 'В аргументе есть недопустимый символ оболочки';
+      total += arg.length;
+    }
+    if (total > 4000) return 'Аргументы длиннее 4000 знаков';
+    return '';
+  }
+
   function hexToRgba(hex, alpha) {
     const value = String(hex || '').replace('#', '');
     if (!/^[0-9a-fA-F]{6}$/.test(value)) return 'rgba(37, 89, 232, ' + alpha + ')';
@@ -142,8 +290,218 @@
     let featuredCatalog = [];
     let serverPacks = [];
     let mail = null;
+    let mailConnecting = false;
     let showMcpForm = false;
+    let serverQuery = '';
+    let serverFilter = 'all'; // all | connected | configured | error | drift
+    let mcpLoadError = '';
+    let mcpLoading = false;
+    let loadPromise = null;
+    let pollTimer = null;
+    let visible = false;
+    let addError = '';
+    let addTouched = false;
+    let addBusy = false;
+    let mcpDraft = { name: '', target: '', args: '' };
+    const busyServers = new Set();
     let voiceSubTab = 'list'; // 'list' | 'synth';
+    let modalState = null;
+
+    function makeButton(text, className = 'lx-pill-btn lx-pill-secondary') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = className;
+      button.textContent = text;
+      return button;
+    }
+
+    function closeModal() {
+      if (!modalState) return;
+      const current = modalState;
+      modalState = null;
+      current.dialog.remove();
+      let trigger = current.trigger;
+      if (trigger && trigger.isConnected === false && current.serverName) {
+        const card = findAllByAttribute(root, 'data-server-name', current.serverName);
+        trigger = card ? findAllByAttribute(card, 'data-focus-key', current.focusKey)[0] : null;
+      }
+      if (trigger && typeof trigger.focus === 'function') trigger.focus();
+    }
+
+    function openModal(title, body, footer = null, options = {}) {
+      closeModal();
+      const dialog = document.createElement('div');
+      dialog.id = 'lxMcpModal';
+      dialog.className = 'ae-modal lx-mcp-modal';
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.setAttribute('aria-label', title);
+      const panel = document.createElement('div');
+      panel.className = 'ae-modal-panel lx-mcp-modal-panel';
+      const head = document.createElement('div');
+      head.className = 'lx-mcp-modal-head';
+      const heading = document.createElement('h2');
+      heading.textContent = title;
+      const close = makeButton('Закрыть', 'lx-icon-btn');
+      close.id = 'lxMcpModalClose';
+      close.setAttribute('aria-label', 'Закрыть');
+      close.addEventListener('click', closeModal);
+      head.append(heading, close);
+      const content = document.createElement('div');
+      content.id = 'lxMcpModalBody';
+      content.className = 'lx-mcp-modal-body';
+      content.append(...(Array.isArray(body) ? body : [body]).filter(Boolean));
+      panel.append(head, content);
+      if (footer) panel.append(footer);
+      dialog.append(panel);
+      dialog.addEventListener('click', (event) => { if (event.target === dialog) closeModal(); });
+      document.body.append(dialog);
+      modalState = {
+        dialog,
+        trigger: options.trigger || document.activeElement,
+        serverName: options.serverName || '',
+        focusKey: options.focusKey || '',
+      };
+      close.focus();
+      return { dialog, body: content, close };
+    }
+
+    function findAllByAttribute(scope, name, value) {
+      const found = [];
+      const visit = (node) => {
+        if (!node || !node.children) return;
+        for (const child of node.children) {
+          if (!child || typeof child === 'string') continue;
+          if (child.getAttribute && child.getAttribute(name) === value) found.push(child);
+          visit(child);
+        }
+      };
+      visit(scope);
+      return found;
+    }
+
+    document.addEventListener('keydown', (event) => {
+      if (!modalState) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeModal();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const items = modalState.dialog.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])');
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+
+    function detailBlock(title, ...children) {
+      const section = document.createElement('section');
+      section.className = 'lx-mcp-detail-section';
+      const heading = document.createElement('h3');
+      heading.textContent = title;
+      section.append(heading, ...children.filter(Boolean));
+      return section;
+    }
+
+    function textBlock(text, className = 'lx-hint') {
+      const node = document.createElement('p');
+      node.className = className;
+      node.textContent = text;
+      return node;
+    }
+
+    function openServerDetails(server, trigger) {
+      const status = serverStatus(server);
+      const body = [];
+      const meta = detailsTitle(server);
+      if (meta) body.push(textBlock(meta));
+      body.push(textBlock(status === 'error' ? explainError(server.error) : statusLine(server)));
+      const target = document.createElement('div');
+      target.className = 'lx-mcp-target-box';
+      const code = document.createElement('code');
+      code.textContent = String(server.target || '');
+      target.append(code);
+      const copy = makeButton(server.transport === 'http' ? 'Скопировать адрес' : 'Скопировать команду', 'lx-pill-btn lx-pill-secondary');
+      copy.addEventListener('click', async () => {
+        try {
+          if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') throw new Error('Буфер обмена недоступен');
+          await navigator.clipboard.writeText(String(server.target || ''));
+          store.toast('Скопировано', 'ok');
+        } catch (err) {
+          store.toast(bridge.errText(err), 'error');
+        }
+      });
+      target.append(copy);
+      body.push(detailBlock(server.transport === 'http' ? 'Адрес сервиса' : 'Команда запуска', target));
+
+      const tools = Array.isArray(server.tools) ? server.tools : [];
+      if (tools.length) {
+        const list = document.createElement('div');
+        list.className = 'lx-mcp-tool-list';
+        for (const tool of tools) {
+          const item = document.createElement('article');
+          item.className = 'lx-mcp-tool';
+          const name = document.createElement('strong');
+          name.textContent = String(tool.title || tool.name || 'Без названия');
+          const description = document.createElement('p');
+          description.textContent = String(tool.description || '');
+          item.append(name, description);
+          if (tool.inputSchema && typeof tool.inputSchema === 'object') {
+            const schema = document.createElement('pre');
+            schema.textContent = JSON.stringify(tool.inputSchema, null, 2);
+            item.append(schema);
+          }
+          list.append(item);
+        }
+        body.push(detailBlock('Инструменты (' + tools.length + ')', list));
+      } else if (status === 'connected') {
+        body.push(detailBlock('Инструменты', textBlock('Сервис не сообщил список действий.')));
+      }
+      const capabilities = server.capabilities && typeof server.capabilities === 'object'
+        ? Object.keys(server.capabilities)
+        : [];
+      body.push(detailBlock('Возможности', textBlock(capabilities.length ? capabilities.join(', ') : 'Сервис не объявил возможности.')));
+      if (status === 'drift') body.push(driftDiff(server));
+      if (server.error) body.push(textBlock(String(server.error), 'lx-mcp-error'));
+      body.push(detailBlock('Разрешения', textBlock('Подключение не расширяет права приложения. Действия сервиса проходят общую политику Nox; подтверждение набора действий не разрешает агенту системные действия.')));
+      openModal('Подключение «' + server.name + '»', body, null, {
+        trigger,
+        serverName: server.name,
+        focusKey: 'details:' + server.name,
+      });
+    }
+
+    function driftDiff(server) {
+      const drift = driftItems(server);
+      const lines = [];
+      for (const name of drift.added) lines.push('+ ' + name);
+      for (const name of drift.removed) lines.push('− ' + name);
+      for (const item of drift.changed) lines.push('~ ' + item.name + ': ' + item.fields.join(', '));
+      return detailBlock('Набор действий изменился', textBlock(lines.length ? lines.join('\n') : 'Изменения не перечислены сервисом.'));
+    }
+
+    function statusLine(server) {
+      const status = serverStatus(server);
+      if (status === 'connected') {
+        const count = Number(server.toolCount) || (Array.isArray(server.tools) ? server.tools.length : 0);
+        return 'Подключён · ' + count + ' действ.';
+      }
+      if (status === 'connecting') return 'Подключается…';
+      if (status === 'disabled') return 'Выключен · соединения нет, действия недоступны';
+      if (status === 'idle') return 'Настроено · сохранено, но ещё не подключалось';
+      if (status === 'legacy') return 'Подключится при запуске';
+      if (status === 'error') return 'Ошибка: ' + (server.error || 'причина не сообщена');
+      if (status === 'drift') return 'Набор действий изменился — нужно подтверждение';
+      return '';
+    }
 
     // ── Верхняя панель вкладок и счётчика ────────────────────────
     const topBar = document.createElement('div');
@@ -389,22 +747,180 @@
         .catch((err) => store.toast(bridge.errText(err), 'error'));
     }
 
+    function applyServers(result) {
+      if (result && Array.isArray(result.servers)) {
+        mcpServers = result.servers;
+        renderBody();
+        return true;
+      }
+      return false;
+    }
+
+    function reportOutcome(name, server) {
+      const outcome = outcomeOf(name, server);
+      store.toast(outcome.text, outcome.kind);
+      return outcome;
+    }
+
+    async function toggleServer(server, disabled, trigger) {
+      if (!bridge.has('mcpToggle') || busyServers.has(server.name)) return;
+      busyServers.add(server.name);
+      try {
+        const result = await bridge.call('mcpToggle', server.name, disabled === true);
+        if (!result || result.ok === false || result.error) throw new Error((result && result.error) || 'Не удалось изменить состояние сервиса');
+        const applied = applyServers(result);
+        const fresh = result && Array.isArray(result.servers)
+          ? result.servers.find((item) => item.name === server.name)
+          : (applied ? mcpServers.find((item) => item.name === server.name) : server);
+        if (disabled) store.toast('Сервис «' + server.name + '» выключен', 'ok');
+        else reportOutcome(server.name, fresh);
+      } catch (err) {
+        store.toast(bridge.errText(err), 'error');
+      } finally {
+        busyServers.delete(server.name);
+        if (trigger && trigger.isConnected) trigger.disabled = false;
+      }
+    }
+
+    async function retryServer(server, trigger) {
+      if (!bridge.has('mcpToggle') || busyServers.has(server.name)) return;
+      busyServers.add(server.name);
+      if (trigger) trigger.disabled = true;
+      try {
+        const result = await bridge.call('mcpToggle', server.name, false);
+        if (!result || result.ok === false) throw new Error((result && result.error) || 'Не удалось повторить подключение');
+        applyServers(result);
+        const fresh = result && Array.isArray(result.servers)
+          ? result.servers.find((item) => item.name === server.name)
+          : null;
+        if (!fresh || serverStatus(fresh) !== 'connected') {
+          throw new Error((result && result.error) || (fresh && fresh.error) || 'Сервис не сообщил соединение');
+        }
+        store.toast('Сервис «' + server.name + '» подключён', 'ok');
+      } catch (err) {
+        store.toast(bridge.errText(err), 'error');
+      } finally {
+        busyServers.delete(server.name);
+        if (trigger && trigger.isConnected) trigger.disabled = false;
+      }
+    }
+
+    function openDelete(server, trigger) {
+      const body = [];
+      body.push(textBlock('Удалить «' + server.name + '»? Сервис и его настройки будут удалены. Это действие нельзя отменить.'));
+      const input = document.createElement('input');
+      input.id = 'lxMcpDeleteInput';
+      input.className = 'lx-input';
+      input.value = '';
+      input.setAttribute('aria-label', 'Введите точное имя сервиса');
+      input.placeholder = server.name;
+      const confirm = makeButton('Удалить', 'lx-pill-btn lx-pill-danger');
+      confirm.id = 'lxMcpDeleteConfirm';
+      confirm.disabled = true;
+      const error = textBlock('', 'lx-mcp-error');
+      error.id = 'lxMcpDeleteError';
+      error.hidden = true;
+      input.addEventListener('input', () => {
+        confirm.disabled = input.value !== server.name;
+        error.hidden = true;
+      });
+      confirm.addEventListener('click', async () => {
+        if (input.value !== server.name || confirm.disabled) return;
+        confirm.disabled = true;
+        try {
+          const result = await bridge.call('mcpRemove', server.name);
+          if (!result || result.ok === false || result.error) throw new Error((result && result.error) || 'Не удалось удалить сервис');
+          applyServers(result);
+          closeModal();
+          store.toast('Сервис «' + server.name + '» удалён', 'ok');
+        } catch (err) {
+          error.textContent = bridge.errText(err);
+          error.hidden = false;
+          confirm.disabled = false;
+        }
+      });
+      body.push(input, error);
+      const footer = document.createElement('div');
+      footer.className = 'lx-mcp-modal-footer';
+      const cancel = makeButton('Отмена');
+      cancel.addEventListener('click', closeModal);
+      footer.append(cancel, confirm);
+      const modal = openModal('Удаление подключения', body, footer, {
+        trigger,
+        serverName: server.name,
+        focusKey: 'card:' + server.name,
+      });
+      input.focus();
+      return modal;
+    }
+
+    function openDrift(server, trigger) {
+      const confirm = makeButton('Подтвердить изменения', 'lx-pill-btn lx-pill-primary');
+      confirm.id = 'lxMcpDriftConfirm';
+      const error = textBlock('', 'lx-mcp-error');
+      error.id = 'lxMcpDriftError';
+      error.hidden = true;
+      confirm.addEventListener('click', async () => {
+        confirm.disabled = true;
+        error.hidden = true;
+        try {
+          const result = await bridge.call('mcpApprove', server.name);
+          if (!result || result.ok === false || result.error) throw new Error((result && result.error) || 'Не удалось подтвердить изменения');
+          applyServers(result);
+          const fresh = result && Array.isArray(result.servers)
+            ? result.servers.find((item) => item.name === server.name)
+            : null;
+          if (!fresh || serverStatus(fresh) === 'drift') throw new Error('Набор действий всё ещё требует подтверждения');
+          closeModal();
+          store.toast('Изменения сервиса «' + server.name + '» подтверждены', 'ok');
+        } catch (err) {
+          error.textContent = bridge.errText(err);
+          error.hidden = false;
+          confirm.disabled = false;
+        }
+      });
+      const footer = document.createElement('div');
+      footer.className = 'lx-mcp-modal-footer';
+      const cancel = makeButton('Отмена');
+      cancel.addEventListener('click', closeModal);
+      footer.append(error, cancel, confirm);
+      return openModal('Набор действий «' + server.name + '» изменился', [
+        textBlock('Сверьте изменения и подтвердите их, чтобы Джарвис снова мог пользоваться сервисом.'),
+        driftDiff(server),
+      ], footer, { trigger, serverName: server.name, focusKey: 'drift:' + server.name });
+    }
+
     async function connectService(name, target, argsText) {
       if (!bridge.has('mcpAdd')) {
         store.toast('Подключение сервисов недоступно в этой сборке', 'error');
-        return;
+        return null;
       }
       try {
         const result = await bridge.call('mcpAdd', name, target, argsText || '');
-        if (result && result.ok === false) throw new Error(result.error || 'Не удалось подключить сервис');
-        if (result && result.error) {
-          store.toast('Сервис сохранён, но не подключился: ' + bridge.errText(result.error), 'error');
+        if (!result || result.ok === false) throw new Error((result && result.error) || 'Не удалось подключить сервис');
+        const applied = applyServers(result);
+        const fresh = result && Array.isArray(result.servers)
+          ? result.servers.find((server) => server.name === name)
+          : (applied ? mcpServers.find((server) => server.name === name) : null);
+        if (result.error || (fresh && serverStatus(fresh) === 'error')) {
+          store.toast('Сервис сохранён, но не подключился: ' + (result.error || (fresh && fresh.error) || 'неизвестная ошибка'), 'error');
+        } else if (fresh && serverStatus(fresh) === 'connected') {
+          store.toast('Сервис «' + name + '» добавлен и подключён', 'ok');
         } else {
           store.toast('Сервис «' + name + '» добавлен', 'ok');
         }
-        await load();
+        if (!applied) await load();
+        return result;
       } catch (err) {
-        store.toast(bridge.errText(err), 'error');
+        addError = bridge.errText(err);
+        addTouched = true;
+        const error = document.getElementById('lxMcpAddError');
+        if (error) {
+          error.textContent = addError;
+          error.hidden = false;
+        }
+        store.toast(addError, 'error');
+        return null;
       }
     }
 
@@ -413,6 +929,7 @@
       const guide = document.createElement('button');
       guide.type = 'button';
       guide.className = 'ae-btn ae-btn-ghost ae-btn-sm';
+      guide.dataset.focusKey = 'addon-guide:' + service.id;
       const hasDocs = Boolean(service && service.docs);
       const title = service && service.title ? service.title : 'сервиса';
       guide.setAttribute('aria-label', hasDocs
@@ -449,34 +966,39 @@
 
     // ── «Плагины»: внешние сервисы и каталог MCP ──────────────────
     function featuredStatus(item) {
-      if (item.integration === 'mail') {
+      if (item.integration === 'mail' || item.id === 'gmail') {
         if (mail && mail.connected) return { text: 'подключена', installed: true, action: 'mail' };
-        return { text: 'вход в почту', installed: false, action: 'mail' };
+        return { text: mail && mail.credentials ? 'вход в почту' : 'нужна настройка', installed: false, action: 'mail' };
       }
       if (mcpServers.some((server) => server.name === item.id)) return { text: 'добавлен', installed: true, action: 'installed' };
       if (item.ready) return { text: 'можно добавить', installed: false, action: 'add' };
       return { text: 'нужна настройка', installed: false, action: 'docs' };
     }
 
-    function activateFeatured(item) {
+    async function activateFeatured(item) {
       const status = featuredStatus(item);
       if (status.action === 'mail') {
         if (mail && mail.connected) {
           store.toast('Почта уже подключена', 'ok');
           return;
         }
-        if (!bridge.has('mailConnect')) {
-          store.toast('Вход в почту не настроен в этой сборке', 'error');
+        if (!mail || !mail.credentials || !bridge.has('mailConnect')) {
+          store.toast('Для входа в Gmail нужно настроить доступ в сборке Nox', 'error');
           return;
         }
-        store.toast('Открываю вход в почту в браузере', 'ok');
-        Promise.resolve(bridge.call('mailConnect', false))
-          .then((result) => {
-            if (result && result.ok === false) throw new Error(result.error || 'Не удалось войти в почту');
-            store.toast('Почта подключена', 'ok');
-            return load();
-          })
-          .catch((err) => store.toast(bridge.errText(err), 'error'));
+        if (mailConnecting) return;
+        mailConnecting = true;
+        store.toast('Открываю вход в Gmail в браузере', 'ok');
+        try {
+          const result = await bridge.call('mailConnect', true);
+          if (!result || result.ok === false || result.error) throw new Error((result && result.error) || 'Не удалось войти в Gmail');
+          store.toast('Gmail подключён', 'ok');
+          await load();
+        } catch (err) {
+          store.toast(bridge.errText(err), 'error');
+        } finally {
+          mailConnecting = false;
+        }
         return;
       }
       if (status.action === 'installed') {
@@ -530,6 +1052,7 @@
       sortBtn.append(icon('sort'), document.createTextNode(SORT_LABELS_PLUGINS[pluginSort]));
 
       const addMcpBtn = document.createElement('button');
+      addMcpBtn.id = 'lxMcpAddToggle';
       addMcpBtn.type = 'button';
       addMcpBtn.className = 'lx-pill-btn lx-pill-primary';
       addMcpBtn.textContent = showMcpForm ? 'Скрыть форму' : '+ Свой MCP';
@@ -613,6 +1136,7 @@
           chip.type = 'button';
           chip.className = 'ae-subtab';
           chip.dataset.service = item.id;
+          chip.disabled = status.action === 'mail' && (!mail || !mail.credentials || Boolean(mail.connected) || mailConnecting);
           chip.title = (item.description || item.title || '') + ' — ' + status.text;
           chip.style.display = 'inline-flex';
           chip.style.alignItems = 'center';
@@ -633,84 +1157,160 @@
         wrap.append(featuredSection);
       }
 
-      // Мои подключения: живые серверы из настроек, состояние честное.
-      if (mcpServers.length) {
-        const mine = document.createElement('section');
-        mine.style.display = 'flex';
-        mine.style.flexDirection = 'column';
-        mine.style.gap = '8px';
-        mine.append(sectionHeading('Мои подключения'));
-        for (const server of mcpServers) {
-          const row = document.createElement('div');
-          row.className = 'lx-addon-card';
-          row.style.minHeight = '0';
-          row.style.padding = '12px 14px';
-          row.style.gap = '12px';
-          row.append(iconBox(server.name, server.name, 38));
-          const info = document.createElement('div');
-          info.className = 'lx-addon-info';
-          const titleRow = document.createElement('div');
-          titleRow.className = 'lx-addon-title-row';
-          const title = document.createElement('span');
-          title.className = 'lx-addon-title';
-          title.textContent = server.name;
-          titleRow.append(title);
-          const catalogEntry = LOGOS && LOGOS.service(server.name);
-          const statusText = serverStatus(server);
-          titleRow.append(badge(statusText.label, statusText.tone));
-          if (catalogEntry && catalogEntry.verified === false) titleRow.append(badge('не проверено', 'warn'));
-          if (server.drift) titleRow.append(badge('набор действий изменился', 'warn'));
-          const meta = document.createElement('p');
-          meta.className = 'lx-addon-desc';
-          meta.textContent = describeServer(server, catalogEntry);
-          info.append(titleRow, meta);
-          row.append(info);
+      // Мои подключения: поиск, фильтры и живые серверы из настроек.
+      const mine = document.createElement('section');
+      mine.className = 'lx-mcp-installed';
+      mine.style.display = 'flex';
+      mine.style.flexDirection = 'column';
+      mine.style.gap = '8px';
+      const mineHead = document.createElement('div');
+      mineHead.className = 'lx-mcp-installed-head';
+      mineHead.append(sectionHeading('Мои подключения'));
+      const reload = makeButton('Обновить', 'lx-pill-btn lx-pill-secondary');
+      reload.id = 'lxMcpReload';
+      reload.disabled = mcpLoading;
+      reload.addEventListener('click', () => { load(); });
+      mineHead.append(reload);
+      mine.append(mineHead);
 
-          const actions = document.createElement('div');
-          actions.className = 'lx-addon-act';
-          actions.style.display = 'flex';
-          actions.style.gap = '6px';
-          if (server.drift && bridge.has('mcpApprove')) {
-            const approve = document.createElement('button');
-            approve.type = 'button';
-            approve.className = 'lx-pill-btn lx-pill-primary';
-            approve.textContent = 'Подтвердить';
-            approve.addEventListener('click', () => {
-              Promise.resolve(bridge.call('mcpApprove', server.name))
-                .then(() => load())
-                .catch((err) => store.toast(bridge.errText(err), 'error'));
-            });
-            actions.append(approve);
-          }
-          if (bridge.has('mcpToggle')) {
-            const toggle = document.createElement('button');
-            toggle.type = 'button';
-            toggle.className = 'lx-pill-btn lx-pill-secondary';
-            toggle.textContent = server.disabled ? 'Включить' : 'Выключить';
-            toggle.addEventListener('click', () => {
-              Promise.resolve(bridge.call('mcpToggle', server.name, !server.disabled))
-                .then(() => load())
-                .catch((err) => store.toast(bridge.errText(err), 'error'));
-            });
-            actions.append(toggle);
-          }
-          if (bridge.has('mcpRemove')) {
-            const remove = document.createElement('button');
-            remove.type = 'button';
-            remove.className = 'lx-pill-btn lx-pill-secondary';
-            remove.textContent = 'Убрать';
-            remove.addEventListener('click', () => {
-              Promise.resolve(bridge.call('mcpRemove', server.name))
-                .then(() => load())
-                .catch((err) => store.toast(bridge.errText(err), 'error'));
-            });
-            actions.append(remove);
-          }
-          row.append(actions);
-          mine.append(row);
-        }
-        wrap.append(mine);
+      const controls = document.createElement('div');
+      controls.className = 'lx-mcp-server-controls';
+      const serverSearch = document.createElement('input');
+      serverSearch.id = 'lxMcpServerSearch';
+      serverSearch.type = 'search';
+      serverSearch.className = 'lx-search-input';
+      serverSearch.value = serverQuery;
+      serverSearch.placeholder = 'Поиск подключений…';
+      serverSearch.setAttribute('aria-label', 'Поиск подключений');
+      serverSearch.addEventListener('input', () => {
+        serverQuery = serverSearch.value;
+        renderPlugins();
+      });
+      const statusFilter = document.createElement('select');
+      statusFilter.id = 'lxMcpStatusFilter';
+      statusFilter.className = 'ae-select';
+      statusFilter.setAttribute('aria-label', 'Фильтр подключений');
+      for (const [value, label] of [
+        ['all', 'Все состояния'],
+        ['connected', 'Подключённые'],
+        ['configured', 'Настроенные'],
+        ['error', 'Ошибки'],
+        ['drift', 'Изменения действий'],
+      ]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        statusFilter.append(option);
       }
+      statusFilter.value = serverFilter;
+      statusFilter.addEventListener('change', () => {
+        serverFilter = statusFilter.value;
+        renderPlugins();
+      });
+      controls.append(serverSearch, statusFilter);
+      mine.append(controls);
+
+      if (mcpLoadError) {
+        const error = textBlock(mcpLoadError, 'lx-mcp-error');
+        error.id = 'lxMcpLoadError';
+        error.setAttribute('role', 'alert');
+        const retryLoad = makeButton('Повторить загрузку', 'lx-pill-btn lx-pill-secondary');
+        retryLoad.id = 'lxMcpRetryLoad';
+        retryLoad.addEventListener('click', () => { load(); });
+        error.append(document.createElement('br'), retryLoad);
+        mine.append(error);
+      }
+
+      const query = serverQuery.trim().toLowerCase();
+      const visibleServers = mcpServers.filter((server) => {
+        const status = serverStatus(server);
+        const group = serverGroup(status);
+        if (serverFilter === 'connected' && group !== 'connected') return false;
+        if (serverFilter === 'configured' && group !== 'configured') return false;
+        if (serverFilter === 'error' && group !== 'error') return false;
+        if (serverFilter === 'drift' && status !== 'drift') return false;
+        if (!query) return true;
+        const tools = Array.isArray(server.tools) ? server.tools : [];
+        const haystack = [
+          server.name,
+          server.target,
+          statusLine(server),
+          detailsTitle(server),
+          ...tools.map((tool) => [tool && tool.name, tool && tool.title, tool && tool.description].filter(Boolean).join(' ')),
+        ].join(' ').toLowerCase();
+        return haystack.includes(query);
+      });
+      if (!visibleServers.length) {
+        mine.append(emptyBox(mcpServers.length ? 'По выбранным фильтрам ничего не найдено.' : 'Подключений пока нет. Добавьте сервис из каталога или свою команду.'));
+      }
+      for (const server of visibleServers) {
+        const row = document.createElement('div');
+        row.className = 'lx-addon-card lx-mcp-server-card';
+        row.dataset.serverName = server.name;
+        row.dataset.status = serverStatus(server);
+        row.dataset.focusKey = 'card:' + server.name;
+        row.style.minHeight = '0';
+        row.style.padding = '12px 14px';
+        row.style.gap = '12px';
+        row.append(iconBox(server.name, server.name, 38));
+        const info = document.createElement('div');
+        info.className = 'lx-addon-info';
+        const titleRow = document.createElement('div');
+        titleRow.className = 'lx-addon-title-row';
+        const title = document.createElement('span');
+        title.className = 'lx-addon-title';
+        title.textContent = server.name;
+        titleRow.append(title);
+        const catalogEntry = LOGOS && LOGOS.service(server.name);
+        const statusBadge = serverBadge(server);
+        titleRow.append(badge(statusBadge.label, statusBadge.tone));
+        if (catalogEntry && catalogEntry.verified === false) titleRow.append(badge('не проверено', 'warn'));
+        const meta = document.createElement('p');
+        meta.className = 'lx-addon-desc';
+        meta.textContent = describeServer(server, catalogEntry);
+        const stateLine = document.createElement('p');
+        stateLine.className = 'lx-hint';
+        stateLine.textContent = [detailsTitle(server), statusLine(server)].filter(Boolean).join(' · ');
+        info.append(titleRow, meta, stateLine);
+        row.append(info);
+
+        const actions = document.createElement('div');
+        actions.className = 'lx-addon-act';
+        actions.style.display = 'flex';
+        actions.style.flexWrap = 'wrap';
+        actions.style.gap = '6px';
+        const details = makeButton('Детали');
+        details.dataset.focusKey = 'details:' + server.name;
+        details.addEventListener('click', () => openServerDetails(server, details));
+        actions.append(details);
+        if (serverStatus(server) === 'error' && bridge.has('mcpToggle')) {
+          const retry = makeButton('Повторить');
+          retry.dataset.focusKey = 'retry:' + server.name;
+          retry.addEventListener('click', () => retryServer(server, retry));
+          actions.append(retry);
+        }
+        if (serverStatus(server) === 'drift' && bridge.has('mcpApprove')) {
+          const inspectDrift = makeButton('Проверить изменения', 'lx-pill-btn lx-pill-primary');
+          inspectDrift.dataset.focusKey = 'drift:' + server.name;
+          inspectDrift.addEventListener('click', () => openDrift(server, inspectDrift));
+          actions.append(inspectDrift);
+        }
+        if (bridge.has('mcpToggle') && serverStatus(server) !== 'connecting') {
+          const toggle = makeButton(server.disabled ? 'Включить' : 'Выключить');
+          toggle.dataset.focusKey = 'toggle:' + server.name;
+          toggle.addEventListener('click', () => toggleServer(server, !server.disabled, toggle));
+          actions.append(toggle);
+        }
+        if (bridge.has('mcpRemove')) {
+          const remove = makeButton('Удалить');
+          remove.dataset.focusKey = 'remove:' + server.name;
+          remove.addEventListener('click', () => openDelete(server, remove));
+          actions.append(remove);
+        }
+        row.append(actions);
+        mine.append(row);
+      }
+      wrap.append(mine);
 
       // Каталог: сетка карточек, справа категории
       const layout = document.createElement('div');
@@ -818,6 +1418,7 @@
         const card = document.createElement('div');
         card.className = 'ae-grid-card';
         card.dataset.addon = service.id;
+        card.dataset.focusKey = 'addon:' + service.id;
         card.tabIndex = 0;
         card.setAttribute('role', 'button');
         card.setAttribute('aria-expanded', 'false');
@@ -882,6 +1483,7 @@
           const addBtn = document.createElement('button');
           addBtn.type = 'button';
           addBtn.className = 'ae-btn ae-btn-secondary ae-btn-sm';
+          addBtn.dataset.focusKey = 'addon-add:' + service.id;
           addBtn.textContent = service.transport === 'http' ? 'Подключить' : 'Добавить';
           addBtn.title = service.transport === 'http'
             ? 'Добавить облачный сервер: ' + withHttps(service.url)
@@ -1021,18 +1623,18 @@
       paint();
     }
 
-    function serverStatus(server) {
-      if (!server) return { label: 'нет данных', tone: 'muted' };
-      if (server.disabled) return { label: 'выключен', tone: 'muted' };
-      if (server.drift) return { label: 'изменился', tone: 'warn' };
-      if (server.error || server.status === 'error') return { label: 'ошибка', tone: 'danger' };
-      if (server.status === 'connecting' || server.connecting) return { label: 'подключается', tone: 'info' };
-      if (server.connected || server.status === 'connected') {
+    function serverBadge(server) {
+      const status = serverStatus(server);
+      if (status === 'connected') {
         const count = Number(server.toolCount) || (Array.isArray(server.tools) ? server.tools.length : 0);
         return { label: 'подключён · ' + count + ' действ.', tone: 'ok' };
       }
-      if (server.status === 'legacy') return { label: 'при запуске', tone: 'muted' };
-      return { label: 'не подключён', tone: 'muted' };
+      if (status === 'connecting') return { label: 'подключается', tone: 'info' };
+      if (status === 'disabled') return { label: 'выключен', tone: 'muted' };
+      if (status === 'idle') return { label: 'не подключён', tone: 'muted' };
+      if (status === 'legacy') return { label: 'при запуске', tone: 'muted' };
+      if (status === 'error') return { label: 'ошибка', tone: 'danger' };
+      return { label: 'набор действий изменился', tone: 'warn' };
     }
 
     function describeServer(server, entry) {
@@ -1046,42 +1648,90 @@
     function buildMcpForm() {
       const form = document.createElement('form');
       form.className = 'lx-card lx-mcp-form';
+      form.noValidate = true;
       const heading = document.createElement('div');
       heading.className = 'lx-card-subtitle';
       heading.textContent = 'Подключить свой MCP-сервер';
       const row = document.createElement('div');
       row.className = 'lx-mcp-form-row';
       const nameIn = document.createElement('input');
+      nameIn.id = 'lxMcpName';
       nameIn.className = 'lx-input';
       nameIn.placeholder = 'Имя сервиса';
       nameIn.setAttribute('aria-label', 'Имя сервиса');
+      nameIn.maxLength = 40;
+      nameIn.autocomplete = 'off';
+      nameIn.value = mcpDraft.name;
       const targetIn = document.createElement('input');
+      targetIn.id = 'lxMcpTarget';
       targetIn.className = 'lx-input';
       targetIn.placeholder = 'Команда или адрес (https://…)';
       targetIn.setAttribute('aria-label', 'Команда или адрес');
+      targetIn.maxLength = 400;
+      targetIn.autocomplete = 'off';
+      targetIn.value = mcpDraft.target;
       const argsIn = document.createElement('input');
+      argsIn.id = 'lxMcpArgs';
       argsIn.className = 'lx-input';
       argsIn.placeholder = 'Аргументы через пробел (необязательно)';
       argsIn.setAttribute('aria-label', 'Аргументы команды');
+      argsIn.maxLength = 4000;
+      argsIn.autocomplete = 'off';
+      argsIn.value = mcpDraft.args;
+      const error = document.createElement('div');
+      error.id = 'lxMcpAddError';
+      error.className = 'lx-mcp-form-error';
+      error.hidden = !addError;
+      error.setAttribute('role', 'alert');
+      error.textContent = addError;
       const submit = document.createElement('button');
+      submit.id = 'lxMcpAddSubmit';
       submit.type = 'submit';
       submit.className = 'lx-pill-btn lx-pill-primary';
-      submit.textContent = 'Добавить';
+      submit.textContent = addBusy ? 'Добавляю…' : 'Добавить';
+      submit.disabled = addBusy;
       row.append(nameIn, targetIn, argsIn, submit);
 
-      form.addEventListener('submit', (event) => {
+      const fields = [nameIn, targetIn, argsIn];
+      for (const field of fields) {
+        field.addEventListener('input', () => {
+          mcpDraft = { name: nameIn.value, target: targetIn.value, args: argsIn.value };
+          if (!addTouched) return;
+          addError = validateAdd(mcpDraft.name, mcpDraft.target, mcpDraft.args);
+          error.textContent = addError;
+          error.hidden = !addError;
+          for (const input of fields) input.setAttribute('aria-invalid', String(Boolean(addError)));
+        });
+      }
+
+      form.addEventListener('submit', async (event) => {
         event.preventDefault();
-        const name = nameIn.value.trim();
-        const target = targetIn.value.trim();
-        const argsText = argsIn.value.trim();
-        if (!name || !target) {
-          store.toast('Укажите имя и команду или адрес', 'error');
+        if (addBusy) return;
+        addTouched = true;
+        addError = validateAdd(nameIn.value, targetIn.value, argsIn.value);
+        error.textContent = addError;
+        error.hidden = !addError;
+        for (const field of fields) field.setAttribute('aria-invalid', String(Boolean(addError)));
+        if (addError) {
+          const first = fields.find((field) => !field.value.trim()) || fields[0];
+          first.focus();
           return;
         }
+        addBusy = true;
         submit.disabled = true;
-        connectService(name, target, argsText).finally(() => { submit.disabled = false; });
+        submit.textContent = 'Добавляю…';
+        const result = await connectService(nameIn.value.trim(), targetIn.value.trim(), argsIn.value.trim());
+        addBusy = false;
+        if (!result) {
+          submit.disabled = false;
+          submit.textContent = 'Добавить';
+        } else {
+          mcpDraft = { name: '', target: '', args: '' };
+          addError = '';
+          addTouched = false;
+        }
       });
-      form.append(heading, row);
+      form.append(heading, row, error);
       return form;
     }
 
@@ -1362,10 +2012,19 @@
     }
 
     function renderBody() {
+      const focused = document.activeElement;
+      const focusKey = focused && contentHost.contains(focused)
+        ? (focused.closest('[data-focus-key]')?.dataset.focusKey || focused.dataset.focusKey || focused.id)
+        : '';
+      const focusedId = focused && contentHost.contains(focused) ? focused.id : '';
       if (activeTab === 'voices') renderVoices();
       else if (activeTab === 'extensions') renderExtensions();
       else if (activeTab === 'commands') renderCommands();
       else renderPlugins();
+      if (!focusKey || !visible) return;
+      const restored = findAllByAttribute(contentHost, 'data-focus-key', focusKey)[0]
+        || (focusedId ? contentHost.querySelector('#' + focusedId) : null);
+      if (restored && typeof restored.focus === 'function') restored.focus({ preventScroll: true });
     }
 
     async function refreshPacks() {
@@ -1379,17 +2038,48 @@
       } catch (err) { /* сбой паков не ломает раздел */ }
     }
 
-    async function load() {
-      const [mcpRes, packsRes, mailRes] = await Promise.all([
-        bridge.has('mcpState') ? bridge.call('mcpState').catch(() => null) : null,
-        bridge.has('installPack') ? bridge.call('installPack').catch(() => null) : null,
-        bridge.has('mailState') ? bridge.call('mailState').catch(() => null) : null,
-      ]);
-      if (mcpRes && Array.isArray(mcpRes.servers)) mcpServers = mcpRes.servers;
-      if (mcpRes && Array.isArray(mcpRes.catalog)) featuredCatalog = mcpRes.catalog;
-      if (packsRes && packsRes.ok && Array.isArray(packsRes.packs)) serverPacks = packsRes.packs;
-      if (mailRes) mail = mailRes;
-      renderBody();
+    function load() {
+      if (loadPromise) return loadPromise;
+      loadPromise = (async () => {
+        mcpLoading = true;
+        let mcpRes = null;
+        let nextError = '';
+        try {
+          if (!bridge.has('mcpState')) throw new Error('Состояние подключений недоступно в этой сборке');
+          mcpRes = await bridge.call('mcpState');
+          if (!mcpRes || mcpRes.ok === false) throw new Error((mcpRes && mcpRes.error) || 'Состояние подключений не получено');
+          if (!Array.isArray(mcpRes.servers)) throw new Error('Состояние подключений пришло в неверном формате');
+        } catch (err) {
+          nextError = bridge.errText(err);
+        }
+        const [packsRes, mailRes] = await Promise.all([
+          bridge.has('installPack') ? bridge.call('installPack').catch(() => null) : null,
+          bridge.has('mailState') ? bridge.call('mailState').catch(() => null) : null,
+        ]);
+        if (!nextError) {
+          mcpServers = mcpRes.servers;
+          if (Array.isArray(mcpRes.catalog)) featuredCatalog = mcpRes.catalog;
+        }
+        if (packsRes && packsRes.ok && Array.isArray(packsRes.packs)) serverPacks = packsRes.packs;
+        if (mailRes) mail = mailRes;
+        mcpLoadError = nextError;
+        mcpLoading = false;
+        renderBody();
+      })().finally(() => { loadPromise = null; });
+      return loadPromise;
+    }
+
+    function stopPolling() {
+      if (pollTimer === null) return;
+      if (typeof window !== 'undefined' && typeof window.clearInterval === 'function') window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+
+    function startPolling() {
+      if (pollTimer !== null || typeof window === 'undefined' || typeof window.setInterval !== 'function') return;
+      pollTimer = window.setInterval(() => {
+        if (visible && !loadPromise) load();
+      }, 3000);
     }
 
     let dirtyPacksReload = false;
@@ -1409,10 +2099,16 @@
     let wasActive = false;
     function render(st) {
       const active = st.route === 'mcp';
+      visible = active;
       root.hidden = !active;
-      if (active && (!wasActive || dirtyPacksReload)) {
-        dirtyPacksReload = false;
-        load();
+      if (active) {
+        startPolling();
+        if (!wasActive || dirtyPacksReload) {
+          dirtyPacksReload = false;
+          load();
+        }
+      } else {
+        stopPolling();
       }
       wasActive = active;
     }
@@ -1433,5 +2129,14 @@
     };
   }
 
-  window.NoxAetherMcpView = { createMcpView, withHttps, envKeyNames, needsKey, verificationMark };
+  window.NoxAetherMcpView = {
+    createMcpView,
+    withHttps,
+    envKeyNames,
+    needsKey,
+    verificationMark,
+    serverStatus,
+    serverGroup,
+    validateAdd,
+  };
 })();

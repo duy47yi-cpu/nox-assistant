@@ -17,10 +17,50 @@ function comboScript(keys) {
   const up = [...keys].reverse().map((k) => `[Nox.Keys]::keybd_event(${k}, 0, 2, [UIntPtr]::Zero)`);
   return [
     '$sig = \'[DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);\'',
-    'Add-Type -MemberDefinition $sig -Name Keys -Namespace Nox',
+    "if (-not ('Nox.Keys' -as [type])) { Add-Type -MemberDefinition $sig -Name Keys -Namespace Nox }",
     ...down,
     ...up,
   ].join('\n');
+}
+
+const WINDOW_EXCLUSION_ALIASES = {
+  телеграм: ['telegram'],
+  телеграмм: ['telegram'],
+  тг: ['telegram'],
+  telegram: ['telegram'],
+  браузер: ['msedge', 'chrome', 'firefox', 'librewolf', 'opera', 'brave', 'yandex', 'browser', 'vivaldi'],
+  browser: ['msedge', 'chrome', 'firefox', 'librewolf', 'opera', 'brave', 'yandex', 'browser', 'vivaldi'],
+  хром: ['chrome'],
+  эдж: ['msedge', 'edge'],
+  файрфокс: ['firefox'],
+  лиса: ['firefox'],
+  либревольф: ['librewolf'],
+  дискорд: ['discord'],
+  стим: ['steam'],
+  спотифай: ['spotify'],
+  вскод: ['code'],
+  код: ['code'],
+  блокнот: ['notepad'],
+  калькулятор: ['calculator', 'calc'],
+  проводник: ['explorer'],
+  нокс: ['nox', 'jarvis-desktop', 'electron'],
+  nox: ['nox', 'jarvis-desktop', 'electron'],
+  джарвис: ['nox', 'jarvis-desktop', 'electron'],
+};
+
+function expandExceptTokens(except) {
+  const list = Array.isArray(except) ? except : (typeof except === 'string' && except.trim() ? [except] : []);
+  const out = new Set();
+  for (const raw of list) {
+    const clean = String(raw || '').trim().toLowerCase().replace(/ё/g, 'е').replace(/\.exe$/i, '');
+    if (!clean) continue;
+    out.add(clean);
+    const aliases = WINDOW_EXCLUSION_ALIASES[clean];
+    if (aliases) {
+      for (const a of aliases) out.add(a);
+    }
+  }
+  return [...out];
 }
 
 // Свернуть все окна и вернуть их через оболочку Windows (COM Shell.Application). Не переключатель, как Win+D:
@@ -30,52 +70,78 @@ const RESTORE_SCRIPT = '(New-Object -ComObject Shell.Application).UndoMinimizeAL
 const MINIMIZE_WITH_CHECK = [
   "$ErrorActionPreference = 'Stop'",
   `$sig = '[DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd); [DllImport("user32.dll", EntryPoint="GetWindowLongW")] public static extern int GetWindowLong(IntPtr h, int index); [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int val, int size);'`,
-  'Add-Type -MemberDefinition $sig -Name MinimizeWindows -Namespace Nox',
-  // Своё окно Nox не сворачиваем: исключаем процесс приложения и его дочерние окна по цепочке родителей.
+  "if (-not ('Nox.MinimizeWindows' -as [type])) { Add-Type -MemberDefinition $sig -Name MinimizeWindows -Namespace Nox }",
+  // Своё окно Nox не сворачиваем: используем быстрый список PID (NOX_KEEP_PIDS) без медленного WMI,
+  // а если список не передан — fallback по цепочке родителей через Win32_Process.
   '$self = 0; [void][int]::TryParse([string]$env:NOX_SELF_PID, [ref]$self)',
+  '$keepSet = New-Object System.Collections.Generic.HashSet[int]',
+  'if ($self -gt 0) { [void]$keepSet.Add($self) }',
+  '[void]$keepSet.Add($PID)',
+  '$hasKeepList = -not [string]::IsNullOrWhiteSpace([string]$env:NOX_KEEP_PIDS)',
+  'if ($hasKeepList) {',
+  '  foreach ($k in @($env:NOX_KEEP_PIDS -split "," | Where-Object { $_ })) { $n = 0; if ([int]::TryParse($k, [ref]$n) -and $n -gt 0) { [void]$keepSet.Add($n) } }',
+  '}',
   '$parent = @{}',
-  'Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | ForEach-Object { $parent[[int]$_.ProcessId] = [int]$_.ParentProcessId }',
-  'function Test-OwnProcess($procId) { $cur = [int]$procId; for ($i = 0; $i -lt 30 -and $cur -gt 0; $i++) { if ($self -gt 0 -and $cur -eq $self) { return $true }; $cur = [int]$parent[$cur] }; return $false }',
-  '$all = @(Get-Process | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | ForEach-Object { [pscustomobject]@{ handle = $_.MainWindowHandle; own = (Test-OwnProcess $_.Id) } })',
+  'if (-not $hasKeepList) { Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | ForEach-Object { $parent[[int]$_.ProcessId] = [int]$_.ParentProcessId } }',
+  'function Test-OwnProcess($procId) { $cur = [int]$procId; if ($keepSet.Contains($cur)) { return $true }; if ($hasKeepList) { return $false }; for ($i = 0; $i -lt 30 -and $cur -gt 0; $i++) { if ($self -gt 0 -and $cur -eq $self) { return $true }; $cur = [int]$parent[$cur] }; return $false }',
+  '$exceptTokens = @($env:NOX_EXCEPT -split "\\|" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { $_.ToLowerInvariant() })',
+  'function Test-ExceptWindow($procName, $title) {',
+  '  if ($exceptTokens.Count -eq 0) { return $false }',
+  '  $pn = ([string]$procName).ToLowerInvariant()',
+  '  $tt = ([string]$title).ToLowerInvariant()',
+  '  foreach ($tok in $exceptTokens) { if ($pn -eq $tok -or $pn.Contains($tok) -or $tt.Contains($tok)) { return $true } }',
+  '  return $false',
+  '}',
+  '$all = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | ForEach-Object {',
+  '  $isOwn = (Test-OwnProcess $_.Id)',
+  '  $isExcept = (-not $isOwn) -and (Test-ExceptWindow $_.ProcessName $_.MainWindowTitle)',
+  '  [pscustomobject]@{ handle = $_.MainWindowHandle; own = $isOwn; except = $isExcept; name = [string]$_.ProcessName; title = [string]$_.MainWindowTitle }',
+  '})',
   // Сначала берём дескрипторы окон, потом фильтруем: Where-Object не должен превращать их в логические значения.
-  '$targets = @($all | Where-Object { $_.own -eq $false } | ForEach-Object { $_.handle } | Where-Object {',
+  '$targets = @($all | Where-Object { $_.own -eq $false -and $_.except -eq $false } | ForEach-Object { $_.handle } | Where-Object {',
   '  $h = $_; $cloaked = 0',
   '  if ($h -eq [IntPtr]::Zero -or ![Nox.MinimizeWindows]::IsWindowVisible($h) -or [Nox.MinimizeWindows]::IsIconic($h)) { return $false }',
   '  [void][Nox.MinimizeWindows]::DwmGetWindowAttribute($h, 14, [ref]$cloaked, 4)',
   '  $cloaked -eq 0 -and ([Nox.MinimizeWindows]::GetWindowLong($h, -16) -band 0x20000) -ne 0',
   '} | Select-Object -Unique)',
+  '$keptHandles = @($all | Where-Object { $_.except } | ForEach-Object { $_.handle } | Where-Object { $_ -ne [IntPtr]::Zero -and [Nox.MinimizeWindows]::IsWindow($_) } | Select-Object -Unique)',
   // Пробный режим: проверить сбор окон, ничего не сворачивая (используется в тесте).
-  'if ($env:NOX_MINIMIZE_DRY -eq "1") { ConvertTo-Json -Compress -InputObject @{ checked = $targets.Count; open = 0; own = 0; ownOpen = 0; dry = $true }; exit 0 }',
-  MINIMIZE_SCRIPT,
-  // Оболочка сворачивает и наше окно: ждём завершения MinimizeAll и возвращаем окно с повторами.
+  'if ($env:NOX_MINIMIZE_DRY -eq "1") { ConvertTo-Json -Compress -InputObject @{ checked = $targets.Count; open = 0; own = 0; ownOpen = 0; kept = $keptHandles.Count; dry = $true }; return }',
   '$ownHandles = @($all | Where-Object { $_.own } | ForEach-Object { $_.handle } | Where-Object { $_ -ne [IntPtr]::Zero -and [Nox.MinimizeWindows]::IsWindow($_) })',
-  'Start-Sleep -Milliseconds 350',
-  'for ($i = 0; $i -lt 12; $i++) {',
-  '  $still = @($ownHandles | Where-Object { [Nox.MinimizeWindows]::IsWindow($_) -and [Nox.MinimizeWindows]::IsIconic($_) })',
-  '  if ($still.Count -eq 0) { break }',
-  '  foreach ($h in $still) { [void][Nox.MinimizeWindows]::ShowWindow($h, 9) }',
-  '  Start-Sleep -Milliseconds 100',
+  'if ($exceptTokens.Count -gt 0) {',
+  '  foreach ($h in $targets) { [void][Nox.MinimizeWindows]::ShowWindow($h, 6) }',
+  '} else {',
+  `  ${MINIMIZE_SCRIPT}`,
+  '  Start-Sleep -Milliseconds 80',
+  '  for ($i = 0; $i -lt 12; $i++) {',
+  '    $still = @($ownHandles | Where-Object { [Nox.MinimizeWindows]::IsWindow($_) -and [Nox.MinimizeWindows]::IsIconic($_) })',
+  '    if ($still.Count -eq 0) { break }',
+  '    foreach ($h in $still) { [void][Nox.MinimizeWindows]::ShowWindow($h, 9) }',
+  '    Start-Sleep -Milliseconds 40',
+  '  }',
   '}',
   '$open = @($targets)',
   'for ($i = 0; $i -lt 20 -and $open.Count -gt 0; $i++) {',
-  '  Start-Sleep -Milliseconds 50',
   '  $open = @($open | Where-Object { [Nox.MinimizeWindows]::IsWindow($_) -and ![Nox.MinimizeWindows]::IsIconic($_) })',
+  '  if ($open.Count -eq 0) { break }',
+  '  Start-Sleep -Milliseconds 40',
   '}',
   '$ownOpen = @($ownHandles | Where-Object { [Nox.MinimizeWindows]::IsWindow($_) -and [Nox.MinimizeWindows]::IsIconic($_) }).Count',
-  'ConvertTo-Json -Compress -InputObject @{ checked = $targets.Count; open = $open.Count; own = $ownHandles.Count; ownOpen = $ownOpen }',
+  'ConvertTo-Json -Compress -InputObject @{ checked = $targets.Count; open = $open.Count; own = $ownHandles.Count; ownOpen = $ownOpen; kept = $keptHandles.Count }',
 ].join('\n');
 
 // Возврат окон с проверкой: считаем свёрнутые до и после команды, чтобы подтвердить эффект честно.
 const RESTORE_WITH_CHECK = [
   "$ErrorActionPreference = 'Stop'",
   `$sig = '[DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);'`,
-  'Add-Type -MemberDefinition $sig -Name RestoreWindows -Namespace Nox',
-  '$targets = @(Get-Process | ForEach-Object { $_.MainWindowHandle } | Where-Object { $h = $_; $h -ne [IntPtr]::Zero -and [Nox.RestoreWindows]::IsWindow($h) -and [Nox.RestoreWindows]::IsWindowVisible($h) -and [Nox.RestoreWindows]::IsIconic($h) } | Select-Object -Unique)',
+  "if (-not ('Nox.RestoreWindows' -as [type])) { Add-Type -MemberDefinition $sig -Name RestoreWindows -Namespace Nox }",
+  '$targets = @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $_.MainWindowHandle } | Where-Object { $h = $_; $h -ne [IntPtr]::Zero -and [Nox.RestoreWindows]::IsWindow($h) -and [Nox.RestoreWindows]::IsWindowVisible($h) -and [Nox.RestoreWindows]::IsIconic($h) } | Select-Object -Unique)',
   RESTORE_SCRIPT,
   '$left = @($targets)',
   'for ($i = 0; $i -lt 20 -and $left.Count -gt 0; $i++) {',
-  '  Start-Sleep -Milliseconds 50',
   '  $left = @($left | Where-Object { [Nox.RestoreWindows]::IsWindow($_) -and [Nox.RestoreWindows]::IsIconic($_) })',
+  '  if ($left.Count -eq 0) { break }',
+  '  Start-Sleep -Milliseconds 40',
   '}',
   'ConvertTo-Json -Compress -InputObject @{ before = $targets.Count; after = $left.Count }',
 ].join('\n');
@@ -118,27 +184,43 @@ function setSpeaker(fn, unavailable = () => null) {
   speakerUnavailable = unavailable;
 }
 
-function desktopToolsFactory({ runner = runPowerShell, speak: customSpeaker = null, fsImpl = fs } = {}) {
+function desktopToolsFactory({ runner = runPowerShell, speak: customSpeaker = null, fsImpl = fs, keepPids = null } = {}) {
   const activeSpeaker = () => customSpeaker || speaker;
   const unavailable = () => customSpeaker ? null : speakerUnavailable();
   const wait = makeWaitTool();
 
-  // Win+D: свернуть все окна (рабочий стол).
+  // Win+D: свернуть все окна (рабочий стол) или все окна, кроме перечисленных в except.
   const windowsMinimizeAll = {
     name: 'windows_minimize_all',
-    description: 'Свернуть все окна (Win+D), показать рабочий стол.',
+    description: 'Свернуть все окна (Win+D) или все окна, кроме перечисленных в except (например, ["Telegram"]). Своё окно Nox не сворачивает.',
     risk: 'T1',
-    parameters: { type: 'object', properties: {} },
-    async run(args, ctx = {}) {
-      const res = await runner(MINIMIZE_WITH_CHECK, { NOX_SELF_PID: String(process.pid) }, { signal: ctx.signal, timeoutMs: 15000 });
-      return { ...res, summary: res.ok ? 'окна свёрнуты' : res.summary };
+    parameters: {
+      type: 'object',
+      properties: {
+        except: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 80 }, maxItems: 10 },
+      },
     },
-    async verify(_args, result) {
-      const probe = JSON.parse(result.data.stdout);
+    async run(args = {}, ctx = {}) {
+      const rawExcept = Array.isArray(args && args.except) ? args.except.map((v) => String(v || '').trim()).filter(Boolean) : [];
+      const tokens = expandExceptTokens(rawExcept);
+      const env = { NOX_SELF_PID: String(process.pid) };
+      if (typeof keepPids === 'function') {
+        const list = [...new Set(keepPids().map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+        if (list.length) env.NOX_KEEP_PIDS = list.join(',');
+      }
+      if (tokens.length) env.NOX_EXCEPT = tokens.join('|');
+      const res = await runner(MINIMIZE_WITH_CHECK, env, { signal: ctx.signal, timeoutMs: 15000 });
+      const label = rawExcept.length ? `окна свёрнуты (кроме ${rawExcept.join(', ')})` : 'окна свёрнуты';
+      return { ...res, summary: res.ok ? label : res.summary };
+    },
+    async verify(args = {}, result) {
+      let probe = null;
+      try { probe = JSON.parse(result.data.stdout); } catch { return { status: 'unknown', evidence: 'список окон после сворачивания не прочитан' }; }
       if (probe.open > 0) return { status: 'failed', evidence: `остались развёрнутые окна: ${probe.open}` };
       if (probe.ownOpen > 0) return { status: 'failed', evidence: 'своё окно Nox осталось свёрнутым' };
-      if (!probe.checked) return { status: 'confirmed', evidence: 'подходящих открытых окон не было' };
-      return { status: 'confirmed', evidence: `свёрнуты окна: ${probe.checked}${probe.own ? `, своё окно не тронуто: ${probe.own}` : ''}` };
+      const keptNote = probe.kept > 0 ? `, оставлены открытыми: ${probe.kept}` : '';
+      if (!probe.checked) return { status: 'confirmed', evidence: `подходящих открытых окон не было${keptNote}` };
+      return { status: 'confirmed', evidence: `свёрнуты окна: ${probe.checked}${probe.own ? `, своё окно не тронуто: ${probe.own}` : ''}${keptNote}` };
     },
   };
 
@@ -172,7 +254,7 @@ function desktopToolsFactory({ runner = runPowerShell, speak: customSpeaker = nu
     async run(args, ctx = {}) {
       const script = [
         '$sig = \'[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, UIntPtr wParam, IntPtr lParam);\'',
-        'Add-Type -MemberDefinition $sig -Name Monitor -Namespace Nox',
+        "if (-not ('Nox.Monitor' -as [type])) { Add-Type -MemberDefinition $sig -Name Monitor -Namespace Nox }",
         // PostMessage, а не SendMessage: вызов не блокирует поток, стоп остаётся отзывчивым.
         '[Nox.Monitor]::PostMessage([IntPtr]0xffff, 0x0112, [UIntPtr]0xF170, [IntPtr]2) | Out-Null',
       ].join('\n');
@@ -200,7 +282,7 @@ function desktopToolsFactory({ runner = runPowerShell, speak: customSpeaker = nu
       if (!/^[\w .()-]{1,80}$/.test(name)) return { ok: false, summary: 'некорректное имя процесса', data: {} };
       const script = [
         '$procs = Get-Process -Name $env:JARVIS_PROC -ErrorAction SilentlyContinue',
-        'if (-not $procs) { Write-Output "none"; exit 0 }',
+        'if (-not $procs) { Write-Output "none"; return }',
         'foreach ($p in $procs) { [void]$p.CloseMainWindow() }',
         'Write-Output "closed"',
       ].join('\n');
@@ -540,6 +622,7 @@ function stopReading() {
 module.exports = {
   desktopTools,
   desktopToolsFactory,
+  expandExceptTokens,
   comboScript,
   setSpeaker,
   MAX_WAIT_MS,

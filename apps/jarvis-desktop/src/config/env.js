@@ -35,4 +35,21 @@ function makeConfig(rootDir) {
   return (key) => process.env[key] || fileEnv[key] || sharedEnv[key] || '';
 }
 
-module.exports = { loadEnvFile, makeConfig };
+// В поставку можно записать только публичный адрес сервера. Ключей и учётных данных там нет.
+function bundledServerUrl(value) {
+  if (value == null || value === '') return '';
+  const url = typeof value === 'string' && URL.canParse(value) ? new URL(value) : null;
+  if (!url || url.protocol !== 'https:' || url.username || url.password || /[?#]/.test(url.href)) {
+    throw new Error('Адрес сервера в сборке должен быть HTTPS-адресом без логина, пароля, параметров и фрагмента');
+  }
+  return url.href.replace(/\/+$/, '');
+}
+
+function resolveServerUrl(config, endpoint) {
+  const configured = config('NOX_SERVER_URL');
+  if (configured) return configured.replace(/\/+$/, '');
+  if (config('NOX_BRAIN_KEY')) return '';
+  return bundledServerUrl(endpoint);
+}
+
+module.exports = { loadEnvFile, makeConfig, bundledServerUrl, resolveServerUrl };

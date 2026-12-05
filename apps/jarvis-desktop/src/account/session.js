@@ -40,6 +40,7 @@ class AccountSession {
 
   async _call(method, url, body) {
     let res;
+    let json = null;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
@@ -47,26 +48,34 @@ class AccountSession {
         method,
         headers: { 'Content-Type': 'application/json', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) },
         body: body ? JSON.stringify(body) : undefined,
+        redirect: 'error',
         signal: controller.signal,
       });
+      try {
+        json = await res.json();
+      } catch (error) {
+        if (controller.signal.aborted) throw error;
+        // Ответ без JSON передаём через обработку HTTP-статуса ниже.
+      }
     } catch {
       return { ok: false, offline: true, error: 'Нет связи с сервером Nox' };
     } finally {
       clearTimeout(timer);
     }
-    let json = null;
-    try {
-      json = await res.json();
-    } catch { /* ответ не JSON: сообщение ниже */ }
     if (!res.ok) return { ok: false, status: res.status, code: json && json.error && json.error.code, error: (json && json.error && json.error.message) || `Сервер ответил ошибкой ${res.status}` };
+    if (!json || typeof json !== 'object' || Array.isArray(json)) return { ok: false, error: 'Сервер Nox вернул неверный ответ' };
     return { ok: true, data: json };
   }
 
   async _enter(url, email, password) {
     const r = await this._call('POST', url, { email, password });
     if (!r.ok) return r;
-    this._store(r.data.token);
-    return { ok: true, account: r.data.account };
+    const { token, account } = r.data;
+    if (typeof token !== 'string' || !token.trim() || !account || typeof account !== 'object' || Array.isArray(account)) {
+      return { ok: false, error: 'Сервер Nox вернул неполный ответ о входе' };
+    }
+    this._store(token);
+    return { ok: true, account };
   }
 
   register(email, password) {

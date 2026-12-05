@@ -4,6 +4,7 @@
 // во временном профиле (реальные %APPDATA% и data/ не затрагиваются).
 // Запуск из apps/jarvis-desktop (со снятым ELECTRON_RUN_AS_NODE):
 //   .\node_modules\electron\dist\electron.exe scripts\aether-qa.js [--out-dir <папка>] [--keep-temp]
+//   --chat-redesign — полный стенд Aether; --look-only — только прозрачность и углы.
 
 const fs = require('fs');
 const os = require('os');
@@ -29,6 +30,7 @@ const OUT_DIR = path.resolve(arg('out-dir', path.join(REPO_ROOT, 'docs', 'design
 const KEEP_TEMP = has('keep-temp');
 const CHAT_REDESIGN = has('chat-redesign');
 const WIDGETS_ONLY = has('widgets-only');
+const LOOK_ONLY = has('look-only');
 const RAIL_THEMES = has('rail-themes');
 const TIMEOUT_MS = 240000;
 const CMD_EXE = path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'cmd.exe');
@@ -647,7 +649,7 @@ async function checkDayWidgets(win, check, captureBoth) {
   await captureBoth('09-виджеты');
   await setViewport(win, 1200, 720);
   win.focus();
-  await js(win, "document.querySelector('.ae-orb-canvas-wrap').focus()");
+  await js(win, "document.querySelector('#agentModeBtn').focus()");
   async function tab() {
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });
     win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
@@ -655,10 +657,16 @@ async function checkDayWidgets(win, check, captureBoth) {
     return js(win, `({ label: document.activeElement.getAttribute('aria-label'),
       outline: getComputedStyle(document.activeElement).outlineWidth })`);
   }
-  const first = await tab();
-  const second = await tab();
-  check('Последовательность Tab и видимый контур', first.label === `Открыть снова: ${text}` && first.outline === '2px'
-    && second.label === 'Подобрать музыку' && second.outline === '2px', { first, second });
+  const focusPath = [];
+  let openFocused = false;
+  let pickFocused = false;
+  for (let i = 0; i < 12 && !(openFocused && pickFocused); i++) {
+    const step = await tab();
+    focusPath.push(step);
+    if (step.label === `Открыть снова: ${text}` && step.outline === '2px') openFocused = true;
+    if (step.label === 'Подобрать музыку' && step.outline === '2px') pickFocused = true;
+  }
+  check('Tab доходит до кнопок виджетов и показывает контур', openFocused && pickFocused, { focusPath });
   await js(win, `document.querySelector(${selector('.ae-day-open')}).click()`);
   const open = await waitUntil(() => openedMusic.at(-1), 3000);
   check('Открыть снова отправляет точный поиск в сохранённый сервис', open && new URL(open).searchParams.get('search_query') === text, open);
@@ -753,6 +761,50 @@ async function checkDayWidgets(win, check, captureBoth) {
     timers.join() === '10000,60000' && suspended && resumed, { timers, suspended, resumed });
 }
 
+async function checkNativeLook(win, check, screenshots) {
+  console.error('AETHER_LOOK_STAGE исходный вид');
+  const originalLook = await js(win, 'window.JarvisTheme.getLook()');
+  try {
+    console.error('AETHER_LOOK_STAGE применяем прозрачность');
+    await js(win, `window.JarvisTheme.setLook({ winAlpha: '35', winRadius: '28' })`);
+    for (const [w, h] of [[1200, 720], [864, 520]]) {
+      await setViewport(win, w, h);
+      console.error(`AETHER_LOOK_STAGE захват ${w}x${h}`);
+      const image = await win.webContents.capturePage();
+      console.error(`AETHER_LOOK_STAGE пиксели ${w}x${h}`);
+      const { width, height } = image.getSize();
+      const pixels = image.toBitmap();
+      const alphaAt = (x, y) => {
+        let alpha = 0;
+        let count = 0;
+        for (let py = y; py < y + 6; py += 1) {
+          for (let px = x; px < x + 6; px += 1) {
+            alpha += pixels[(py * width + px) * 4 + 3];
+            count += 1;
+          }
+        }
+        return Math.round(alpha / count);
+      };
+      const detail = {
+        center: alphaAt(Math.floor(width / 2) - 3, Math.floor(height / 2) - 3),
+        corners: [
+          alphaAt(2, 2), alphaAt(width - 8, 2),
+          alphaAt(2, height - 8), alphaAt(width - 8, height - 8),
+        ],
+        radius: await js(win, `getComputedStyle(document.querySelector('.ae-shell')).borderRadius`),
+      };
+      check(`Настоящая прозрачность и скругление углов ${w}×${h}`,
+        detail.center > 40 && detail.center < 255 && detail.corners.every((alpha) => alpha < 128)
+        && detail.corners[2] <= 8 && detail.corners[3] <= 8 && detail.radius === '28px', detail);
+      screenshots.push(await shot(win, `01b-прозрачность-${w}x${h}.png`));
+    }
+  } finally {
+    console.error('AETHER_LOOK_STAGE возвращаем исходный вид');
+    await js(win, `window.JarvisTheme.setLook(${JSON.stringify(originalLook)})`);
+    await settle(win, 160);
+  }
+}
+
 async function runChatRedesignQa(win) {
   const checks = [];
   const screenshots = [];
@@ -781,6 +833,12 @@ async function runChatRedesignQa(win) {
 
   if (!await waitUntil(() => js(win, 'Boolean(window.__noxAether)'))) throw new Error('Окно чата не загрузилось');
   await js(win, "window.__noxAether.setRoute('chat')");
+  if (LOOK_ONLY) {
+    await checkNativeLook(win, check, screenshots);
+    const fail = checks.filter((c) => !c.ok).length;
+    finish({ ok: fail === 0, pass: checks.length - fail, fail, checks, screenshots }, fail ? 1 : 0);
+    return;
+  }
   await checkDayWidgets(win, check, captureBoth);
   if (WIDGETS_ONLY) {
     const fail = checks.filter((c) => !c.ok).length;
@@ -821,13 +879,18 @@ async function runChatRedesignQa(win) {
     greetings.byHour.join('|') === 'Я рядом|Кофе, чай, что желаете?|Кофе, чай, что желаете?|Я рядом|Я рядом|Добрый вечер.'
     && greetings.voice === 'Слушаю.' && greetings.easterEgg && greetings.restored === 'Добрый вечер.' && !greetings.controls, greetings);
 
-  const measureComposer = async () => js(win, `(() => {
+  const measureComposer = async () => js(win, `(async () => {
     const chat = document.querySelector('#noxChat').getBoundingClientRect();
     const composer = document.querySelector('#aeComposer');
     const bounds = composer.getBoundingClientRect();
     const hero = document.querySelector('.ae-empty-hero').getBoundingClientRect();
     const title = document.querySelector('.ae-empty-title').getBoundingClientRect();
     const context = document.createElement('canvas').getContext('2d');
+    const settleComposer = async () => {
+      // Применяем изменение стилей перед тем, как ждать завершения перехода фона.
+      getComputedStyle(composer).backgroundColor;
+      await Promise.allSettled(composer.getAnimations().map((animation) => animation.finished));
+    };
     const alpha = () => {
       context.clearRect(0, 0, 1, 1);
       context.fillStyle = getComputedStyle(composer).backgroundColor;
@@ -836,11 +899,18 @@ async function runChatRedesignQa(win) {
     };
     const root = document.documentElement;
     const glass = root.dataset.glass;
+    await settleComposer();
     const translucent = alpha();
-    root.dataset.glass = 'off';
-    const opaque = alpha();
-    if (glass === undefined) delete root.dataset.glass;
-    else root.dataset.glass = glass;
+    let opaque;
+    try {
+      root.dataset.glass = 'off';
+      await settleComposer();
+      opaque = alpha();
+    } finally {
+      if (glass === undefined) delete root.dataset.glass;
+      else root.dataset.glass = glass;
+      await settleComposer();
+    }
     return {
       bottom: bounds.bottom,
       inset: chat.bottom - bounds.bottom,
@@ -866,6 +936,7 @@ async function runChatRedesignQa(win) {
       && layout.translucent > 0 && layout.translucent < 180 && layout.opaque === 255, layout);
     screenshots.push(await shot(win, `01-пустой-чат-${w}x${h}.png`));
   }
+  await checkNativeLook(win, check, screenshots);
   // Рейка v2: вставная панель, бренд → «Главная», группы, подписи-пилюли.
   const railProbe = () => js(win, `(() => {
     const rail = document.querySelector('.ae-utility-rail');
@@ -1000,18 +1071,25 @@ async function runChatRedesignQa(win) {
     limitsPill.visible && limitsPill.fits && limitsPill.title && limitsPill.aria
     && accountPill.visible && accountPill.fits && accountPill.title && accountPill.aria,
   { limits: limitsPill, account: accountPill });
+  await js(win, "window.__noxAether.setRoute('chat')");
   const railActions = await js(win, `(() => {
     const rail = document.querySelector('.ae-utility-rail');
     const stage = document.querySelector('#aeOrbStage');
     const toggle = document.querySelector('#aeStageToggle');
+    const quickTrigger = document.querySelector('[aria-controls="aeQuickSettings"]');
+    const quick = document.querySelector('#aeQuickSettings');
     const chat = document.querySelector('#noxChat');
+    quickTrigger.click();
+    const menuVisible = !quick.hidden && toggle.checkVisibility();
     const opened = chat.getBoundingClientRect().width;
     toggle.focus();
     toggle.click();
-    const collapsed = stage.hidden && toggle.getAttribute('aria-expanded') === 'false'
+    const collapsed = menuVisible && stage.hidden && toggle.getAttribute('aria-expanded') === 'false'
       && chat.getBoundingClientRect().width > opened && document.activeElement === toggle;
     toggle.click();
     const restored = !stage.hidden && toggle.getAttribute('aria-expanded') === 'true';
+    toggle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const menuClosed = quick.hidden && document.activeElement === quickTrigger;
     const panels = ['Limits', 'Account'].map((key) => {
       const trigger = document.querySelector('#ae' + key + 'Trigger');
       const panel = document.querySelector('#ae' + key + 'Panel');
@@ -1023,10 +1101,11 @@ async function runChatRedesignQa(win) {
       return position && panel.hidden && document.activeElement === trigger;
     });
     document.activeElement.blur();
-    return { collapsed, restored, panels };
+    return { menuVisible, collapsed, restored, menuClosed, panels };
   })()`);
-  check('Рейка: сворачивание сферы и поповеры лимитов/аккаунта', railActions.collapsed
-    && railActions.restored && railActions.panels.every(Boolean), railActions);
+  check('Рейка: сворачивание сферы и поповеры лимитов/аккаунта', railActions.menuVisible
+    && railActions.collapsed && railActions.restored && railActions.menuClosed
+    && railActions.panels.every(Boolean), railActions);
 
   await sendText(win, 'Открой терминал и VS Code');
   const progress = await waitUntil(async () => {
@@ -1178,6 +1257,45 @@ async function runChatRedesignQa(win) {
   await captureBoth('08-озвучка');
   check('Настройки озвучки', /Выключена \(по умолчанию\)/.test(voice) && /Облачная/.test(voice) &&
     !/Silero|SAPI|Режим задержки|Системный голос/i.test(voice), voice);
+  const readyStyles = await js(win, `(() => {
+    const settings = document.querySelector('#aeSettingsView');
+    settings.querySelector('[data-section="appearance"]').click();
+    const theme = window.JarvisTheme;
+    const lib = window.NoxOrbLibrary;
+    const before = {
+      theme: document.documentElement.dataset.theme,
+      look: theme.getLook(),
+      orb: lib.getSnapshot().activeId,
+      color: lib.getSnapshot().colorMode,
+    };
+    const expected = {
+      studio: 'aether:astrolabe', cabinet: 'aether:horizon', 'classic-nox': 'nox:wire',
+      'day-paper': 'aether:aperture', scandi: 'aether:mercury', 'lavender-day': 'aether:mercury',
+      'liquid-glass': 'aether:horizon', 'frost-day': 'aether:aperture', 'night-oled': 'nox:wire',
+    };
+    const results = [];
+    for (const [id, orb] of Object.entries(expected)) {
+      const button = [...settings.querySelectorAll('.ae-style-preset-card')].find((card) => card.dataset.stylePreset === id);
+      if (!button) {
+        results.push({ id, expected: orb, actual: null });
+        continue;
+      }
+      button.click();
+      results.push({ id, expected: orb, actual: lib.getSnapshot().activeId });
+    }
+    theme.apply(before.theme);
+    theme.setLook(before.look);
+    lib.setActive(before.orb);
+    if (typeof lib.setColorMode === 'function') lib.setColorMode(before.color);
+    localStorage.setItem('jarvis.theme', JSON.stringify(before.theme));
+    document.dispatchEvent(new Event('jarvis:themechange'));
+    return {
+      results,
+      restored: document.documentElement.dataset.theme === before.theme && lib.getSnapshot().activeId === before.orb,
+    };
+  })()`);
+  check('Готовые стили включают свои сферы', readyStyles.restored
+    && readyStyles.results.every((item) => item.actual === item.expected), readyStyles);
   const states = await js(win, `window.__chatStates.filter((s, i, a) => i === 0 || a[i - 1].orb !== s.orb)`);
   check('Состояния сферы и рейки совпадают', states.every((s) => s.orb === s.rail) &&
     ['thinking', 'acting', 'success', 'error'].every((state) => states.some((s) => s.orb === state)), states);
@@ -1704,9 +1822,9 @@ async function runQa(win) {
     const root = document.documentElement;
     const theme = window.JarvisTheme;
     const saved = localStorage.getItem('jarvis.theme') || root.dataset.theme;
-    const card = document.querySelector('[data-theme-id="porcelain"]');
+    const card = document.querySelector('[data-theme-id="paper"]');
     card.click();
-    const lightPalette = root.dataset.theme === 'porcelain' && card.getAttribute('aria-pressed') === 'true' &&
+    const lightPalette = root.dataset.theme === 'paper' && card.getAttribute('aria-pressed') === 'true' &&
       getComputedStyle(root).colorScheme === 'light';
     const hex = document.querySelector('#aeAccentHex');
     const submit = (value) => { hex.value = value; hex.form.requestSubmit(); };
@@ -1749,7 +1867,7 @@ async function runQa(win) {
   })()`);
   push('appearance-custom-background-controls', backgroundApplied && backgroundControls, { backgroundApplied, backgroundControls });
   await settle(win, 120);
-  shots.push(await shot(win, '08c-porcelain-1200x720.png'));
+  shots.push(await shot(win, '08c-paper-1200x720.png'));
   const picker = await js(win, `(() => {
     const select = document.querySelector('#aeThemeSelect');
     select.focus();
@@ -1772,7 +1890,7 @@ async function runQa(win) {
     return el.scrollWidth <= el.clientWidth + 1;
   })()`);
   push('appearance-narrow-no-horizontal-overflow', appearsWithoutOverflow);
-  shots.push(await shot(win, '08d-porcelain-864x520.png'));
+  shots.push(await shot(win, '08d-paper-864x520.png'));
   await setViewport(win, 1200, 720);
   await js(win, `(() => {
     window.JarvisTheme.resetToTheme();
@@ -2348,7 +2466,7 @@ app.on('browser-window-created', (_event, win) => {
     const url = win.webContents.getURL();
     if (!/renderer[\\/]aether[\\/]index\.html/i.test(url)) return;
     mainWin = win;
-    const run = RAIL_THEMES ? runRailThemesQa : CHAT_REDESIGN || WIDGETS_ONLY ? runChatRedesignQa : runQa;
+    const run = RAIL_THEMES ? runRailThemesQa : CHAT_REDESIGN || WIDGETS_ONLY || LOOK_ONLY ? runChatRedesignQa : runQa;
     run(win).catch((err) => {
       finish({ ok: false, error: err && err.stack ? err.stack : String(err), consoleErrors, pageErrors }, 1);
     });

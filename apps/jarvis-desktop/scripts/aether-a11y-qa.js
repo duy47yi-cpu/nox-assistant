@@ -44,8 +44,6 @@ function sleep(ms) {
 const OUT_DIR = path.resolve(arg('out-dir', path.join(os.tmpdir(), 'nox-a11y-qa')));
 const KEEP_TEMP = has('keep-temp');
 const REAL_MODEL = has('real-model');
-// --legacy: классический экран Nox (renderer/index.html, NOX_UI=legacy), не Aether.
-const LEGACY = has('legacy');
 const LABEL = String(arg('label', '')).trim();
 
 // ── Временный профиль и данные (настоящие %APPDATA% и data/ не трогаем) ──
@@ -70,7 +68,7 @@ const dataDir = path.join(tempRoot, 'data');
 const workspaceDir = path.join(tempRoot, 'workspace');
 for (const dir of [profileDir, dataDir, workspaceDir]) fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({
-  uiShell: LEGACY ? 'legacy' : 'aether', mode: 'ask', voice: false, backgroundModelRuns: false, alwaysListen: false,
+  uiShell: 'aether', mode: 'ask', voice: false, backgroundModelRuns: false, alwaysListen: false,
   dictation: false, desktopOverlay: false, alwaysOnTop: false, motion: true, seededBrief: true,
 }, null, 2), 'utf8');
 const nowMs = Date.now();
@@ -94,8 +92,6 @@ fs.writeFileSync(path.join(dataDir, 'conversation.json'), JSON.stringify({
     },
   ],
 }, null, 2), 'utf8');
-if (LEGACY) process.env.NOX_UI = 'legacy';
-
 app.setPath('userData', profileDir);
 app.commandLine.appendSwitch('force-device-scale-factor', '1');
 app.commandLine.appendSwitch('force-color-profile', 'srgb');
@@ -122,6 +118,12 @@ const pageErrors = [];
 const startedAt = Date.now();
 let mainWin = null;
 let finished = false;
+let currentStage = 'запуск';
+
+function stage(name) {
+  currentStage = name;
+  console.error('A11Y_STAGE ' + name);
+}
 
 function check(name, ok, detail) {
   checks.push({ name, ok: Boolean(ok), detail });
@@ -136,6 +138,7 @@ function finish(error) {
   const report = {
     ok: !error && fail === 0,
     error: error || null,
+    stage: currentStage,
     label: LABEL || null,
     elapsedMs: Date.now() - startedAt,
     viewports: [[1200, 720], [864, 520]],
@@ -324,9 +327,18 @@ async function tabSequence(win, max = 70) {
   for (let i = 0; i < max; i += 1) {
     await press(win, 'Tab');
     const info = await focusInfo(win);
+    if (info.tag === 'body' || info.tag === 'html') {
+      // На короткой «Главной» Chromium проходит через body при цикле Tab; принимаем только возврат к бренду.
+      if (steps.length > 8) {
+        await press(win, 'Tab');
+        const wrapped = await focusInfo(win);
+        if (wrapped.id === 'lxLogoBtn') break;
+        steps.push(wrapped);
+      }
+      break;
+    }
     steps.push(info);
     if (i > 8 && steps.slice(0, -1).some((s) => s.tag === info.tag && s.id === info.id && s.classes === info.classes && s.label === info.label)) break;
-    if (info.tag === 'body' || info.tag === 'html') break;
   }
   return steps;
 }
@@ -339,7 +351,7 @@ function hasVisibleIndicator(step) {
 async function iconButtonsWithoutName(win) {
   return js(win, [
     '(() => {',
-    'const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };',
+    'const visible = (el) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });',
     'const label = (el) => (el.getAttribute("aria-label") || el.getAttribute("title") || (el.innerText || "").trim());',
     'return [...document.querySelectorAll("button")].filter(visible).filter((el) => !label(el))',
     '.map((el) => ({ id: el.id || "", classes: String(el.className || "").slice(0, 80), html: el.outerHTML.slice(0, 160) }));',
@@ -348,7 +360,7 @@ async function iconButtonsWithoutName(win) {
 }
 
 // ── Светлые темы, кольцо фокуса и подписи рейки ─────────────────────
-const LIGHT_THEMES = ['paper', 'porcelain', 'light', 'snow'];
+const LIGHT_THEMES = ['paper', 'ceramic', 'light', 'snow'];
 
 async function setStandTheme(win, theme) {
   await js(win, '(() => { const theme = ' + JSON.stringify(theme) + '; const T = window.JarvisTheme; if (T && typeof T.apply === "function") T.apply(theme); else document.documentElement.dataset.theme = theme; return document.documentElement.dataset.theme; })()');
@@ -421,6 +433,7 @@ async function focusRingInfo(win, selector) {
 async function ringContrast(win, selector) {
   const info = await focusRingInfo(win, selector);
   if (!info) return { ok: false, reason: 'элемент не найден', selector: selector };
+  if (!(info.rect.w > 0) || !(info.rect.h > 0)) return { ok: false, reason: 'элемент скрыт', selector: selector, info: info };
   if (!(info.width > 0) || info.style === 'none') return { ok: false, reason: 'нет видимого кольца', selector: selector, info: info };
   await settle(win, 220);
   const image = await win.webContents.capturePage();
@@ -478,7 +491,7 @@ async function checkRailPills(win) {
   const labels = await js(win, '(() => [...document.querySelectorAll(".ae-utility-rail button[data-label]")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => b.dataset.label))()');
   const details = [];
   let ok = labels.length >= 5;
-  for (const theme of ['dark', 'porcelain']) {
+  for (const theme of ['dark', 'paper']) {
     await setStandTheme(win, theme);
     for (const label of labels) {
       await js(win, '(() => { const btn = [...document.querySelectorAll(".ae-utility-rail button[data-label]")].find((b) => b.dataset.label === ' + JSON.stringify(label) + '); if (btn) btn.focus(); return true; })()');
@@ -645,7 +658,9 @@ async function checkModal(win, size) {
   const tag = size[0] + 'x' + size[1];
   await js(win, "window.__noxAether.setRoute('chat')");
   await settle(win, 200);
-  await js(win, 'document.querySelector("#lxAiModalBtn").focus(); document.querySelector("#lxAiModalBtn").click()');
+  await js(win, 'document.querySelector("#aeQuickBtn").focus(); document.querySelector("#aeQuickBtn").click()');
+  await waitUntil(() => js(win, '!document.querySelector("#aeQuickSettings").hidden'));
+  await js(win, 'document.querySelector("#lxAiModalBtn").click()');
   const opened = await waitUntil(() => js(win, '!document.querySelector("#lxAiModalBackdrop").hidden'));
   await settle(win, 200);
   const inside = await focusInfo(win);
@@ -680,7 +695,7 @@ async function checkModal(win, size) {
   const released = await js(win, 'Boolean(!document.querySelector("#aeMain").inert && !document.querySelector("#aeTopbar").inert)');
   const stops = await js(win, 'window.__a11yStopCount || 0');
   check('модалка ' + tag + ': Esc закрывает, возвращает фокус и снимает inert',
-    closed && after.id === 'lxAiModalBtn' && released && stops === 0,
+    closed && after.id === 'aeQuickBtn' && released && stops === 0,
     { closed: closed, focus: after.id, released: released, stops: stops });
 }
 
@@ -754,9 +769,12 @@ async function checkComposerKeyboard(win, size) {
   await js(win, 'document.querySelector("[aria-controls=aeQuickSettings]").focus(); document.querySelector("[aria-controls=aeQuickSettings]").click()');
   await settle(win, 160);
   let left = false;
-  for (let i = 0; i < 12 && !left; i += 1) {
+  const tabPath = [];
+  for (let i = 0; i < 40 && !left; i += 1) {
     await press(win, 'Tab');
-    left = await js(win, '!document.querySelector("#aeQuickSettings").contains(document.activeElement)');
+    const step = await focusInfo(win);
+    tabPath.push({ id: step.id, label: step.label.slice(0, 50), inPanel: Boolean(step.inDialog && step.dialogId === 'aeQuickSettings') });
+    left = !await js(win, 'document.querySelector("#aeQuickSettings").contains(document.activeElement)');
   }
   const quickClosedByTab = await js(win, 'Boolean(document.querySelector("#aeQuickSettings").hidden)');
   await js(win, 'document.querySelector("[aria-controls=aeQuickSettings]").focus(); document.querySelector("[aria-controls=aeQuickSettings]").click()');
@@ -767,7 +785,7 @@ async function checkComposerKeyboard(win, size) {
   const quickClosed = await js(win, 'Boolean(document.querySelector("#aeQuickSettings").hidden)');
   check('быстрые настройки ' + tag + ': Tab уходит — закрываются; Esc возвращает фокус',
     left && quickClosedByTab && quickClosed && quickFocusOk,
-    { left: left, closedByTab: quickClosedByTab, closedByEsc: quickClosed, focusBack: quickFocusOk });
+    { left: left, closedByTab: quickClosedByTab, closedByEsc: quickClosed, focusBack: quickFocusOk, tabPath });
 }
 
 async function checkApprovalKeyboard(win, size) {
@@ -966,181 +984,6 @@ async function checkLiveRegions(win) {
   await shot(win, 'live-regions-1200x720.png');
 }
 
-// ── Классический экран Nox (NOX_UI=legacy) ───────────────────────────
-const KEEP_BANNER = has('keep-banner');
-const LEGACY_SECTIONS = [
-  { nav: 'nox', view: 'nox', name: 'Чат', target: 'chatInput' },
-  { nav: 'commands', view: 'commands', name: 'Команды', target: 'cmdSearch' },
-  { nav: 'journal', view: 'journal', name: 'Журнал', target: 'histSearch' },
-  { nav: 'mcp', view: 'mcp', name: 'Подключения', target: 'mcpSearch' },
-  { nav: 'settings', view: 'settings', name: 'Настройки', target: 'setSearch' },
-];
-
-async function legacyOpenSection(win, nav) {
-  await js(win, '(() => { const b = document.querySelector("[data-nav=' + nav + ']"); if (b) b.click(); return true; })()');
-  await settle(win, 260);
-  return js(win, 'document.body.dataset.view');
-}
-
-async function legacyVisibleWindowButtons(win) {
-  return js(win, [
-    '(() => [...document.querySelectorAll("#noxTopbar [data-act], .win-controls [data-act]")]',
-    '.filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0; })',
-    '.map((b) => ({ act: b.dataset.act, label: b.getAttribute("aria-label") || "", title: b.title || "" })))()',
-  ].join(' '));
-}
-
-async function legacyRailInfo(win) {
-  return js(win, [
-    '(() => [...document.querySelectorAll(".rail-item")].map((b) => { const r = b.getBoundingClientRect(); const s = getComputedStyle(b);',
-    'return { nav: b.dataset.nav, label: b.getAttribute("aria-label") || "", current: b.getAttribute("aria-current"),',
-    'rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },',
-    'display: s.display, visibility: s.visibility, opacity: s.opacity, parentHidden: b.closest("li") ? b.closest("li").hidden : null }; }))()',
-  ].join(' '));
-}
-
-async function checkLegacyTabOrder(win, size) {
-  const tag = size[0] + 'x' + size[1];
-  for (const section of LEGACY_SECTIONS) {
-    const view = await legacyOpenSection(win, section.nav);
-    const sequence = await tabSequence(win, 90);
-    tabSequences['legacy-' + section.nav + '-' + tag] = sequence;
-    const short = sequence.map((s) => ({ zone: s.zone, id: s.id, nav: s.nav, act: s.act, label: s.label.slice(0, 40), view: s.view, visible: s.visible, outline: s.outlineVisible }));
-    check('классический ' + section.name + ' ' + tag + ': Tab начинается с шапки (настройки)', Boolean(sequence[0] && sequence[0].nav === 'settings'), short.slice(0, 4));
-    check('классический ' + section.name + ' ' + tag + ': Tab заходит в рейку разделов', sequence.some((s) => s.zone === 'rail'), short.filter((s) => s.zone === 'rail').slice(0, 8));
-    const inSection = sequence.filter((s) => s.sectionOpen && s.view === section.view);
-    check('классический ' + section.name + ' ' + tag + ': Tab заходит в раздел', view === section.view && inSection.length > 0, { view: view, sample: inSection.slice(0, 6) });
-    check('классический ' + section.name + ' ' + tag + ': Tab не попадает в скрытые разделы', !sequence.some((s) => s.inHiddenView), sequence.filter((s) => s.inHiddenView).slice(0, 5));
-    check('классический ' + section.name + ' ' + tag + ': Tab доходит до главного поля раздела',
-      sequence.some((s) => s.id === section.target), { target: section.target, tail: sequence.slice(-8).map((s) => s.id || s.classes) });
-    check('классический ' + section.name + ' ' + tag + ': фокус не улетает на body', !sequence.some((s) => s.tag === 'body' || s.tag === 'html'), sequence.filter((s) => s.tag === 'body' || s.tag === 'html'));
-    check('классический ' + section.name + ' ' + tag + ': все остановки Tab видимы', sequence.every((s) => s.visible), sequence.filter((s) => !s.visible).slice(0, 5));
-    const noIndicator = sequence.filter((s) => ['topbar', 'rail', 'chat'].includes(s.zone) && !hasVisibleIndicator(s));
-    check('классический ' + section.name + ' ' + tag + ': виден фокус в шапке, рейке и чате', noIndicator.length === 0, noIndicator.slice(0, 6));
-
-    const rail = (await legacyRailInfo(win)).filter((item) => item.rect.w > 0 && item.rect.h > 0);
-    const activeNav = await js(win, [
-      '(() => [...document.querySelectorAll("[data-nav]")]',
-      '.filter((b) => b.getAttribute("aria-current") === "page")',
-      '.filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0; })',
-      '.map((b) => ({ nav: b.dataset.nav, label: b.getAttribute("aria-label") || "" })))()',
-    ].join(' '));
-    check('классический ' + section.name + ' ' + tag + ': рейка разделов названа',
-      rail.length >= 4 && rail.every((item) => item.label.length > 0), rail);
-    check('классический ' + section.name + ' ' + tag + ': выбранный раздел отмечен aria-current ровно один',
-      activeNav.length === 1 && activeNav[0].nav === section.nav, { activeNav: activeNav, expected: section.nav });
-    const winNames = await legacyVisibleWindowButtons(win);
-    check('классический ' + section.name + ' ' + tag + ': у кнопок окна понятные имена',
-      winNames.length === 3 && winNames.every((b) => /окно/i.test(b.label) && /окно/i.test(b.title)),
-      winNames);
-
-    // Снимок фокуса: шапка, рейка и первый элемент раздела.
-    await js(win, 'document.querySelector("#noxTopbar [data-nav=settings]").focus()');
-    await shot(win, 'legacy-focus-topbar-' + section.nav + '-' + tag + '.png');
-    if (section.nav === 'settings') {
-      await js(win, 'document.querySelector("#noxTopbar [data-nav=settings]").focus()');
-    } else {
-      await js(win, 'document.querySelector(".rail-item[data-nav=' + section.nav + ']").focus()');
-    }
-    await shot(win, 'legacy-focus-rail-' + section.nav + '-' + tag + '.png');
-    await js(win, '(() => { const view = document.querySelector(".view:not([hidden])"); const first = view && [...view.querySelectorAll("button, input, select, textarea, summary, [tabindex]")].find((el) => el.getAttribute("tabindex") !== "-1"); if (first) first.focus(); return true; })()');
-    await shot(win, 'legacy-focus-content-' + section.nav + '-' + tag + '.png');
-  }
-}
-
-async function checkLegacyActivation(win, size) {
-  const tag = size[0] + 'x' + size[1];
-  await legacyOpenSection(win, 'nox');
-  // Enter по видимой вкладке рейки «Команды».
-  await js(win, 'document.querySelector(".rail-item[data-nav=commands]").focus()');
-  await press(win, 'Return');
-  await settle(win, 260);
-  const enter = await js(win, '(() => ({ view: document.body.dataset.view, nav: document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.nav : "", label: document.activeElement ? document.activeElement.getAttribute("aria-label") : "" }))()');
-  check('классический ' + tag + ': Enter на вкладке рейки открывает раздел и не теряет фокус',
-    enter.view === 'commands' && enter.nav === 'commands', enter);
-
-  // Space по видимой кнопке «Настройки» в шапке (в рейке этот пункт скрыт по устройству оболочки).
-  await js(win, 'document.querySelector("#noxTopbar [data-nav=settings]").focus()');
-  await press(win, 'Space');
-  await settle(win, 300);
-  const space = await js(win, '(() => ({ view: document.body.dataset.view, nav: document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.nav : "" }))()');
-  check('классический ' + tag + ': Space на кнопке «Настройки» в шапке открывает раздел и не теряет фокус',
-    space.view === 'settings' && space.nav === 'settings', space);
-
-  // Enter по «Новый чат»: кнопка с обычным текстом, фокус остаётся в шапке истории или уходит в поле ввода.
-  await legacyOpenSection(win, 'nox');
-  await js(win, 'document.querySelector("#noxNewChat").focus()');
-  await press(win, 'Return');
-  await settle(win, 300);
-  const newChat = await js(win, '(() => ({ view: document.body.dataset.view, active: document.activeElement ? (document.activeElement.id || document.activeElement.className) : "" }))()');
-  check('классический ' + tag + ': Enter на «Новый чат» срабатывает и не выбрасывает фокус', newChat.view === 'nox' && newChat.active !== 'body' && newChat.active !== '', newChat);
-}
-
-async function checkLegacyHistory(win, size) {
-  const tag = size[0] + 'x' + size[1];
-  const narrow = size[0] < 1000;
-  await legacyOpenSection(win, 'nox');
-  if (narrow) {
-    // Узкое окно: история выезжает, Esc закрывает и возвращает фокус.
-    const before = await js(win, '(() => ({ hidden: document.querySelector("#noxHistOpen").hidden, label: document.querySelector("#noxHistOpen").getAttribute("aria-label") }))()');
-    await js(win, 'document.querySelector("#noxHistOpen").focus()');
-    await press(win, 'Return');
-    await settle(win, 260);
-    const opened = await js(win, '(() => ({ drawer: document.querySelector("#noxGrid").classList.contains("hist-drawer"), expanded: document.querySelector("#noxHistOpen").getAttribute("aria-expanded"), focusInside: Boolean(document.activeElement && document.activeElement.closest("#noxHistory")), focusLabel: document.activeElement ? document.activeElement.getAttribute("aria-label") : "" }))()');
-    await shot(win, 'legacy-history-drawer-' + tag + '.png');
-    await press(win, 'Escape');
-    await settle(win, 280);
-    const closed = await js(win, '(() => ({ drawer: document.querySelector("#noxGrid").classList.contains("hist-drawer"), expanded: document.querySelector("#noxHistOpen").getAttribute("aria-expanded"), focusLabel: document.activeElement ? document.activeElement.getAttribute("aria-label") : "", view: document.body.dataset.view }))()');
-    check('классический ' + tag + ': Enter открывает выезжающую историю, Esc закрывает её и возвращает фокус',
-      before.hidden === false && opened.drawer && opened.expanded === 'true' && opened.focusInside
-        && !closed.drawer && closed.expanded === 'false' && /Показать историю/.test(closed.focusLabel || '') && closed.view === 'nox',
-      { before: before, opened: opened, closed: closed });
-
-    // Клик мимо выезжающей истории тоже закрывает её и не теряет фокус на body.
-    await js(win, 'document.querySelector("#noxHistOpen").focus()');
-    await press(win, 'Return');
-    await settle(win, 260);
-    await js(win, '(() => { const first = document.querySelector("#noxHistSections .nox-hist-open"); if (first) first.focus(); return true; })()');
-    const focusInDrawer = await js(win, 'Boolean(document.activeElement && document.activeElement.closest("#noxHistory"))');
-    await clickAt(win, size[0] - 40, 300);
-    await settle(win, 240);
-    const afterClick = await js(win, '(() => ({ drawer: document.querySelector("#noxGrid").classList.contains("hist-drawer"), focusLabel: document.activeElement ? document.activeElement.getAttribute("aria-label") : "", focusId: document.activeElement ? document.activeElement.id : "" }))()');
-    check('классический ' + tag + ': клик мимо истории закрывает её и возвращает фокус на кнопку',
-      focusInDrawer && !afterClick.drawer && afterClick.focusId === 'noxHistOpen', { focusInDrawer: focusInDrawer, afterClick: afterClick });
-  } else {
-    // Широкое окно: Enter на кнопке сворачивает историю, имя кнопки и фокус остаются осмысленными.
-    const initial = await js(win, '(() => ({ openHidden: document.querySelector("#noxHistOpen").hidden, toggleLabel: document.querySelector("#noxHistToggle").getAttribute("aria-label") }))()');
-    await js(win, 'document.querySelector("#noxHistToggle").focus()');
-    await press(win, 'Return');
-    await settle(win, 280);
-    const collapsed = await js(win, '(() => ({ off: document.querySelector("#noxGrid").classList.contains("hist-off"), openHidden: document.querySelector("#noxHistOpen").hidden, openLabel: document.querySelector("#noxHistOpen").getAttribute("aria-label"), toggleLabel: document.querySelector("#noxHistToggle").getAttribute("aria-label"), focusLabel: document.activeElement ? document.activeElement.getAttribute("aria-label") : "" }))()');
-    check('классический ' + tag + ': Enter сворачивает историю, кнопки называют действие',
-      initial.openHidden === true && collapsed.off && collapsed.openHidden === false
-        && /Показать историю/.test(collapsed.openLabel || '') && /Показать историю|Свернуть историю/.test(collapsed.focusLabel || ''),
-      { initial: initial, collapsed: collapsed });
-    // Возвращаем историю и проверяем, что она открывается той же кнопкой.
-    await js(win, 'document.querySelector("#noxHistOpen").focus()');
-    await press(win, 'Return');
-    await settle(win, 260);
-    const restored = await js(win, '(() => ({ off: document.querySelector("#noxGrid").classList.contains("hist-off"), openHidden: document.querySelector("#noxHistOpen").hidden }))()');
-    check('классический ' + tag + ': история открывается обратно с клавиатуры', !restored.off && restored.openHidden === true, restored);
-  }
-}
-
-async function checkLegacyNames(win, size) {
-  const tag = size[0] + 'x' + size[1];
-  const anonymous = await js(win, [
-    '(() => {',
-    'const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };',
-    'const label = (el) => (el.getAttribute("aria-label") || el.getAttribute("title") || (el.innerText || "").trim());',
-    'return [...document.querySelectorAll("button")].filter(visible).filter((el) => !label(el))',
-    '.map((el) => ({ id: el.id || "", classes: String(el.className || "").slice(0, 80) }));',
-    '})()',
-  ].join(' '));
-  check('классический ' + tag + ': у всех видимых кнопок есть доступное имя', anonymous.length === 0, anonymous.slice(0, 8));
-}
-
-
 // MCP-карточка: Tab/Enter/Esc и кнопка «Инструкция» с клавиатуры.
 async function checkMcpCardKeyboard(win) {
   await js(win, "window.__noxAether.setRoute('mcp')");
@@ -1215,7 +1058,7 @@ async function checkMcpCardKeyboard(win) {
 
   // Проверяем именно CSS-правило .ae-grid-card:focus-visible (без JS-обводки):
   // на светлой теме снимаем внутренние outline-стили и меряем контраст кольца по кадру.
-  await setStandTheme(win, 'porcelain');
+  await setStandTheme(win, 'paper');
   await focusCard();
   await js(win, '(() => { const card = [...document.querySelectorAll(".ae-grid-card[data-addon]")].find((c) => c.dataset.addon === ' + JSON.stringify(cardInfo.addon) + '); if (card) { card.style.outline = ""; card.style.outlineOffset = ""; } return true; })()');
   await settle(win, 160);
@@ -1271,52 +1114,6 @@ async function checkMcpCardKeyboard(win) {
   await settle(win, 220);
 }
 
-async function runLegacy(win) {
-  await waitUntil(() => js(win, 'Boolean(document.body && document.body.dataset.view === "nox" && document.querySelector("#noxGrid") && document.querySelector("#noxTopbar"))'), 20000);
-  await js(win, 'window.__a11yFocusLog = []; window.__a11yKeyLog = []; true');
-  await js(win, [
-    '(() => {',
-    'document.addEventListener("focusin", (e) => { const a = e.target; window.__a11yFocusLog.push(String(a && (a.id || a.className || a.tagName) || "").slice(0, 60)); if (window.__a11yFocusLog.length > 160) window.__a11yFocusLog.shift(); }, true);',
-    'document.addEventListener("keydown", (e) => { window.__a11yKeyLog.push(String(e.key) + "@" + String(document.activeElement && (document.activeElement.id || document.activeElement.className) || "").slice(0, 50)); if (window.__a11yKeyLog.length > 200) window.__a11yKeyLog.shift(); }, true);',
-    'return true;',
-    '})()',
-  ].join(' '));
-  if (!KEEP_BANNER) {
-    await js(win, '(() => { const banner = document.querySelector("#bannerWrap"); if (banner) banner.hidden = true; return true; })()');
-  }
-  win.show();
-  win.focus();
-  await settle(win, 400);
-
-  for (const size of [[1200, 720], [864, 520]]) {
-    await setViewport(win, size[0], size[1]);
-    win.focus();
-    await settle(win, 200);
-    // Широкое окно: история должна быть развёрнута для стабильного Tab-порядка.
-    if (size[0] >= 1000) {
-      await js(win, '(() => { const grid = document.querySelector("#noxGrid"); if (grid && grid.classList.contains("hist-off")) document.querySelector("#noxHistOpen").click(); return true; })()');
-      await settle(win, 200);
-    }
-    await checkLegacyTabOrder(win, size);
-    await checkLegacyActivation(win, size);
-    await checkLegacyHistory(win, size);
-    await legacyOpenSection(win, 'nox');
-    await checkLegacyNames(win, size);
-    await js(win, 'document.querySelector("#noxTopbar [data-nav=settings]").focus()');
-    await shot(win, 'legacy-final-' + size[0] + 'x' + size[1] + '.png');
-  }
-  await setViewport(win, 1200, 720);
-  await checkLightFocusContrast(win, ['#noxTopbar [data-nav=settings]', '.rail-item[data-nav=nox]', '#noxTopbar [data-act=close]'], 'классический экран');
-  await setStandTheme(win, 'porcelain');
-  await js(win, 'document.querySelector(".rail-item[data-nav=nox]").focus()');
-  await shot(win, 'legacy-light-theme-focus-1200x720.png');
-  await setViewport(win, 864, 520);
-  await js(win, 'document.querySelector(".rail-item[data-nav=nox]").focus()');
-  await shot(win, 'legacy-light-theme-focus-864x520.png');
-  await setStandTheme(win, 'dark');
-  finish(null);
-}
-
 async function run(win) {
   await waitUntil(() => js(win, 'Boolean(window.__noxAether && window.__noxAether.store)'), 15000);
   await js(win, [
@@ -1345,28 +1142,38 @@ async function run(win) {
     await settle(win, 120);
     await checkTabOrder(win, size);
     await checkTabNavigation(win, size);
+    stage('поповеры ' + size[0] + 'x' + size[1]);
     await checkPopoverEscape(win, size);
+    stage('модалка ' + size[0] + 'x' + size[1]);
     await checkModal(win, size);
+    stage('клавиатура композера ' + size[0] + 'x' + size[1]);
     await checkComposerKeyboard(win, size);
+    stage('подтверждение ' + size[0] + 'x' + size[1]);
     await checkApprovalKeyboard(win, size);
+    stage('отправка и стоп ' + size[0] + 'x' + size[1]);
     await checkSendStopFocus(win, size);
+    stage('имена кнопок ' + size[0] + 'x' + size[1]);
     await checkIconNames(win, size);
     await js(win, "window.__noxAether.setRoute('chat')");
     await settle(win, 160);
     await shot(win, 'focus-final-' + size[0] + 'x' + size[1] + '.png');
   }
   await setViewport(win, 1200, 720);
+  stage('живые области');
   await checkLiveRegions(win);
-  await checkLightFocusContrast(win, ['#aeNav_chat', '#lxAiModalBtn', '#aeModePill', '#aeQuickBtn', '#pickTrigger', '#attachBtn', '#agentModeBtn', '#dictationBtn'], 'Aether');
-  await setStandTheme(win, 'porcelain');
-  await js(win, 'document.querySelector("#lxAiModalBtn").focus()');
+  stage('контраст фокуса');
+  await checkLightFocusContrast(win, ['#aeNav_chat', '#aeModePill', '#aeQuickBtn', '#pickTrigger', '#attachBtn', '#regionBtn', '#agentModeBtn', '#dictationBtn'], 'Aether');
+  await setStandTheme(win, 'paper');
+  await js(win, 'document.querySelector("#aeQuickBtn").focus()');
   await shot(win, 'aether-light-theme-focus-1200x720.png');
   await setViewport(win, 864, 520);
-  await js(win, 'document.querySelector("#lxAiModalBtn").focus()');
+  await js(win, 'document.querySelector("#aeQuickBtn").focus()');
   await shot(win, 'aether-light-theme-focus-864x520.png');
   await setViewport(win, 1200, 720);
   await setStandTheme(win, 'dark');
+  stage('рейка');
   await checkRailPills(win);
+  stage('MCP с клавиатуры');
   await checkMcpCardKeyboard(win);
   if (REAL_MODEL) await checkRealModel(win);
   finish(null);
@@ -1387,11 +1194,9 @@ app.on('browser-window-created', (_event, win) => {
   win.webContents.once('did-finish-load', () => {
     if (mainWin) return;
     const url = win.webContents.getURL();
-    const isAether = url.includes('/renderer/aether/index.html');
-    const isClassic = url.endsWith('/renderer/index.html');
-    if (LEGACY ? !isClassic : !isAether) return;
+    if (!url.includes('/renderer/aether/index.html')) return;
     mainWin = win;
-    (LEGACY ? runLegacy : run)(win).catch((err) => finish('run: ' + (err && err.stack ? err.stack : err)));
+    run(win).catch((err) => finish('run: ' + (err && err.stack ? err.stack : err)));
   });
 });
 

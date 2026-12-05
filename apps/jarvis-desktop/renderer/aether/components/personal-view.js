@@ -6,6 +6,18 @@
   const SEED_KEY = 'aether.homeSeeded.v1';
   const ORDER_KEY = 'aether.homeOrder.v1';
   const WIDTH_KEY = 'aether.homeWidths.v1';
+  const HEIGHT_KEY = 'aether.homeHeights.v1';
+  const STAGE_PREFS_KEY = 'aether.homeStagePrefs.v1';
+  const DEFAULT_STAGE_PREFS = {
+    sideWidth: 'medium', // 'narrow' | 'medium' | 'wide'
+    stageHeight: 'normal', // 'compact' | 'normal' | 'tall'
+    showSession: true,
+    showClock: true,
+    showWeather: true,
+    showDialog: true,
+    showHotkeyHint: true,
+    swapped: false,
+  };
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const MODE_LABELS = {
@@ -119,6 +131,7 @@
 
     const sessionStart = Date.now();
     let editMode = false;
+    let stagePrefs = { ...DEFAULT_STAGE_PREFS, ...readJson(STAGE_PREFS_KEY, {}) };
     let deskState = null;
     let fallbackWeather = null;
     let loading = false;
@@ -358,6 +371,9 @@
       editMode = !editMode;
       editBtn.classList.toggle('is-active', editMode);
       editBtn.setAttribute('aria-pressed', String(editMode));
+      stageCustomizer.hidden = !editMode;
+      stage.classList.toggle('is-editing', editMode);
+      renderStageCustomizer();
       renderDeskTabs();
       renderWidgets();
     });
@@ -390,6 +406,118 @@
     compatMotion.setAttribute('aria-hidden', 'true');
     compatMotion.addEventListener('change', () => persistSetting('motion', compatMotion.checked));
 
+    // ── Панель настройки главного экрана (показывается в режиме «Настроить») ──
+    const stageCustomizer = document.createElement('section');
+    stageCustomizer.className = 'ae-stage-customizer';
+    stageCustomizer.hidden = true;
+    stageCustomizer.setAttribute('aria-label', 'Настройки главного экрана');
+
+    function applyStagePrefs() {
+      stage.dataset.sideWidth = stagePrefs.sideWidth || 'medium';
+      stage.dataset.stageHeight = stagePrefs.stageHeight || 'normal';
+      stage.dataset.swapped = stagePrefs.swapped ? '1' : '0';
+
+      sessionCard.hidden = stagePrefs.showSession === false;
+      analogClock.svg.style.display = stagePrefs.showClock === false ? 'none' : '';
+      weatherCard.hidden = stagePrefs.showWeather === false;
+      const leftVisible = !sessionCard.hidden || !weatherCard.hidden;
+      leftCol.hidden = !leftVisible;
+      rightCol.hidden = stagePrefs.showDialog === false;
+      hotkeyHint.hidden = stagePrefs.showHotkeyHint === false;
+      stage.dataset.cols = `${leftVisible ? 1 : 0}-${!rightCol.hidden ? 1 : 0}`;
+    }
+
+    function updateStagePrefs(patch) {
+      stagePrefs = { ...stagePrefs, ...patch };
+      writeJson(STAGE_PREFS_KEY, stagePrefs);
+      applyStagePrefs();
+      renderStageCustomizer();
+      renderWidgets();
+    }
+
+    function renderStageCustomizer() {
+      if (stageCustomizer.hidden) return;
+      stageCustomizer.replaceChildren();
+
+      const head = document.createElement('div');
+      head.className = 'ae-sc-head';
+      const title = document.createElement('strong');
+      title.textContent = 'Настройка главного экрана и размеров виджетов';
+      const hint = document.createElement('span');
+      hint.className = 'ae-item-meta';
+      hint.textContent = 'Тяните за правый нижний угол любого виджета ниже или нажимайте ¼ / ⅓ / ½ и ↕ S / M / L';
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = 'ae-btn ae-btn-ghost ae-btn-xs';
+      resetBtn.textContent = 'Сбросить всё';
+      resetBtn.addEventListener('click', () => {
+        writeJson(WIDTH_KEY, {});
+        writeJson(HEIGHT_KEY, {});
+        updateStagePrefs({ ...DEFAULT_STAGE_PREFS });
+        store.toast('Размеры и раскладка сброшены', 'ok');
+      });
+      head.append(title, hint, resetBtn);
+
+      const row1 = document.createElement('div');
+      row1.className = 'ae-sc-controls';
+
+      const makeSeg = (label, key, opts) => {
+        const grp = document.createElement('div');
+        grp.className = 'ae-sc-group';
+        const lbl = document.createElement('span');
+        lbl.className = 'ae-sc-label';
+        lbl.textContent = label;
+        const pills = document.createElement('div');
+        pills.className = 'ae-sc-pills';
+        for (const [val, txt] of opts) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = stagePrefs[key] === val ? 'ae-sc-pill is-active' : 'ae-sc-pill';
+          b.textContent = txt;
+          b.addEventListener('click', () => updateStagePrefs({ [key]: val }));
+          pills.append(b);
+        }
+        grp.append(lbl, pills);
+        return grp;
+      };
+
+      row1.append(
+        makeSeg('Боковые колонки', 'sideWidth', [['narrow', 'Узкие'], ['medium', 'Средние'], ['wide', 'Широкие']]),
+        makeSeg('Высота сцены', 'stageHeight', [['compact', 'Компактная'], ['normal', 'Средняя'], ['tall', 'Крупная']]),
+      );
+
+      const togglesGrp = document.createElement('div');
+      togglesGrp.className = 'ae-sc-group ae-sc-toggles-group';
+      const tLbl = document.createElement('span');
+      tLbl.className = 'ae-sc-label';
+      tLbl.textContent = 'Блоки сцены';
+      const tRow = document.createElement('div');
+      tRow.className = 'ae-sc-pills';
+      for (const [key, txt] of [
+        ['showSession', 'Сессия'],
+        ['showClock', 'Часы'],
+        ['showWeather', 'Погода'],
+        ['showDialog', 'Диалог'],
+        ['showHotkeyHint', 'Ctrl + Alt'],
+        ['swapped', 'Поменять стороны'],
+      ]) {
+        const on = Boolean(stagePrefs[key]);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = on ? 'ae-sc-pill is-active' : 'ae-sc-pill';
+        b.setAttribute('aria-pressed', String(on));
+        b.textContent = txt;
+        b.addEventListener('click', () => updateStagePrefs({ [key]: !on }));
+        tRow.append(b);
+      }
+      togglesGrp.append(tLbl, tRow);
+      row1.append(togglesGrp);
+
+      stageCustomizer.append(head, row1);
+    }
+
+    applyStagePrefs();
+
     // ── Сетка дополнительных виджетов ниже сцены ───────────────────
     const grid = document.createElement('div');
     grid.id = 'aeHomeWidgetsGrid';
@@ -397,7 +525,7 @@
 
     const content = document.createElement('div');
     content.className = 'ae-personal-body ae-home-body';
-    content.append(stage, approvalHost, dockBar, grid, compatMotion);
+    content.append(stage, approvalHost, dockBar, stageCustomizer, grid, compatMotion);
     root.append(content);
 
     function updateSessionTime() {
@@ -619,6 +747,7 @@
       const orderMap = readJson(ORDER_KEY, {});
       const savedIds = Array.isArray(orderMap[desk.id]) ? orderMap[desk.id] : [];
       const widthMap = readJson(WIDTH_KEY, {});
+      const heightMap = readJson(HEIGHT_KEY, {});
       list.sort((a, b) => {
         const ia = savedIds.indexOf(a.id);
         const ib = savedIds.indexOf(b.id);
@@ -629,7 +758,8 @@
       });
       return list.map((w) => {
         const customW = widthMap[w.id];
-        return customW ? { ...w, w: customW } : w;
+        const customH = heightMap[w.id];
+        return (customW || customH) ? { ...w, ...(customW ? { w: customW } : {}), ...(customH ? { h: customH } : {}) } : w;
       });
     }
 
@@ -640,8 +770,10 @@
       if (!desk || !HW) return;
 
       const allWidgets = orderedWidgets(desk);
-      // В обычном режиме не дублируем карточку погоды, если она уже видна в левой колонке сцены (в режиме настройки видны все).
-      const widgets = editMode ? allWidgets : allWidgets.filter((w) => w.type !== 'weather');
+      // В обычном режиме не дублируем карточку погоды, если «Погода» включена в левой колонке сцены.
+      const widgets = (editMode || stagePrefs.showWeather === false)
+        ? allWidgets
+        : allWidgets.filter((w) => w.type !== 'weather');
       if (!widgets.length) {
         const emp = document.createElement('div');
         emp.className = 'ae-home-empty';
@@ -703,12 +835,15 @@
           store.setDraftText(text);
           openConversation();
         },
-        onResizeWidget: async (widgetId, nextW, h) => {
+        onResizeWidget: async (widgetId, nextW, nextH) => {
           const widthMap = readJson(WIDTH_KEY, {});
-          widthMap[widgetId] = nextW;
+          const heightMap = readJson(HEIGHT_KEY, {});
+          if (nextW) widthMap[widgetId] = nextW;
+          if (nextH) heightMap[widgetId] = nextH;
           writeJson(WIDTH_KEY, widthMap);
+          writeJson(HEIGHT_KEY, heightMap);
           if (bridge.has('desksResizeWidget')) {
-            await bridge.call('desksResizeWidget', desk.id, widgetId, nextW, h).catch(() => {});
+            await bridge.call('desksResizeWidget', desk.id, widgetId, nextW, nextH).catch(() => {});
           }
           renderWidgets();
         },

@@ -3,6 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { parseOffline } = require('../src/shortcuts/offline');
+const { resolveLocalTurnAsync } = require('../src/shortcuts/scenarios');
 const { runCommand } = require('../src/commands/runner');
 const { cannotVerify } = require('../src/agent/effects');
 const modes = require('../src/policy/modes');
@@ -14,6 +15,29 @@ const { Scheduler } = require('../src/schedule/scheduler');
 const { remindersTools } = require('../src/tools/reminders');
 
 const journal = { append() {} };
+
+test('браузер и явный поиск идут одним локальным действием', () => {
+  assert.deepEqual(parseOffline('открой браузер').steps, [{ tool: 'app_open', args: { name: 'браузер' } }]);
+  const [step] = parseOffline('Открой браузер и найди Виды Припяти & ЧАЭС').steps;
+  const url = new URL(step.args.url);
+  assert.equal(step.tool, 'url_open');
+  assert.equal(url.pathname, '/search');
+  assert.equal(url.searchParams.get('q'), 'Виды Припяти & ЧАЭС');
+  assert.equal(parseOffline('найди в браузере погоду и открой Блокнот'), null);
+  assert.equal(parseOffline('найди в браузере код домофона 4821'), null);
+});
+
+test('установленная программа открывается по точному однозначному имени', async () => {
+  const path = 'C:\\Apps\\Steam\\steam.exe';
+  const steam = { name: 'Steam', path };
+  const run = (phrase, listing) => resolveLocalTurnAsync(phrase, { appInventory: { find: () => listing } });
+  const result = await run('Запусти Steam!', [steam, { name: 'Steam Tools', path: 'C:\\Tools\\steam.exe' }]);
+  assert.equal(result.source, 'offline');
+  assert.deepEqual(result.steps, [{ tool: 'app_open', args: { name: path } }]);
+  assert.equal(await run('запусти Stea', [steam]), null);
+  assert.equal(await run('открой Steam', [steam, { ...steam, path: 'C:\\Other\\steam.exe' }]), null);
+  assert.equal(await run('не открывай Steam', [steam]), null);
+});
 
 test('«звук на 10» и «поставь звук 10%» ставят уровень 10, «тише на 10» не трогается', () => {
   for (const phrase of ['звук на 10', 'поставь звук 10', 'сделай громкость на 10%']) {

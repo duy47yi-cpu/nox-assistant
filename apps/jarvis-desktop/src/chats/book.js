@@ -7,6 +7,7 @@ const { randomUUID, createHash } = require('crypto');
 
 const TITLE_MAX = 32;
 const NEW_TITLE = 'Новый чат';
+const DAMAGED_SUFFIX = '.damaged-';
 
 const makeChat = (history = [], updatedAt = Date.now()) => ({ id: randomUUID(), history, updatedAt });
 
@@ -146,29 +147,53 @@ class ChatStorage {
     this.normalizeHistory = normalizeHistory;
     this.serializeHistory = serializeHistory;
     this._persistedIds = new Set();
+    this._unreadableFiles = new Set();
   }
 
   chatFile(id) {
     return safeChatFile(this.chatsDir, id);
   }
 
-  readChatHistory(id) {
+  _readStored(file, decode) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(this.chatFile(id), 'utf8'));
-      const raw = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.history) ? parsed.history : []);
-      return this.normalizeHistory(raw);
-    } catch {
-      return [];
+      const value = decode(JSON.parse(fs.readFileSync(file, 'utf8')));
+      if (value !== null) {
+        this._unreadableFiles.delete(file);
+        return value;
+      }
+    } catch (err) {
+      if (err.code === 'ENOENT') return null;
     }
+    this._unreadableFiles.add(file);
+    return null;
+  }
+
+  _writeStored(file, data) {
+    if (this._unreadableFiles.has(file)) {
+      const backup = `${file}${DAMAGED_SUFFIX}${randomUUID()}`;
+      try {
+        fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL);
+        console.warn(`Повреждённый файл чата сохранён для восстановления: ${path.basename(backup)}`);
+      } catch (err) {
+        if (err.code !== 'ENOENT') throw err;
+      }
+      this._unreadableFiles.delete(file);
+    }
+    writeAtomic(file, JSON.stringify(data));
+  }
+
+  readChatHistory(id) {
+    const history = this._readStored(this.chatFile(id), (data) => {
+      const raw = Array.isArray(data) ? data : data?.history;
+      return Array.isArray(raw) ? this.normalizeHistory(raw) : null;
+    });
+    return history ?? [];
   }
 
   load() {
-    let data = null;
-    try {
-      data = JSON.parse(fs.readFileSync(this.indexFile, 'utf8'));
-    } catch {
-      // нет файла или повреждён: начинаем с пустого чата
-    }
+    const data = this._readStored(this.indexFile, (value) => (
+      Array.isArray(value?.chats) || Array.isArray(value?.history) ? value : null
+    ));
     const isV2 = Boolean(data && data.version === 2 && Array.isArray(data.chats));
     const book = new ChatBook(data, isV2 ? { loadHistory: (id) => this.readChatHistory(id) } : {});
     this._persistedIds.clear();
@@ -187,17 +212,17 @@ class ChatStorage {
     for (const chat of book.chats) {
       if (!this._persistedIds.has(chat.id)) {
         const history = this.serializeHistory(chat.history);
-        writeAtomic(this.chatFile(chat.id), JSON.stringify({ id: chat.id, updatedAt: chat.updatedAt || 0, history }));
+        this._writeStored(this.chatFile(chat.id), { id: chat.id, updatedAt: chat.updatedAt || 0, history });
         this._persistedIds.add(chat.id);
       }
     }
     const target = book.chats.find((c) => c.id === chatId);
     if (target && target._loaded !== false) {
       const history = this.serializeHistory(target.history);
-      writeAtomic(this.chatFile(target.id), JSON.stringify({ id: target.id, updatedAt: target.updatedAt || 0, history }));
+      this._writeStored(this.chatFile(target.id), { id: target.id, updatedAt: target.updatedAt || 0, history });
       this._persistedIds.add(target.id);
     }
-    writeAtomic(this.indexFile, JSON.stringify(book.toCatalog()));
+    this._writeStored(this.indexFile, book.toCatalog());
     for (const id of deletedIds) {
       this._persistedIds.delete(id);
       try { fs.rmSync(this.chatFile(id), { force: true }); } catch { /* уже удалён */ }

@@ -133,10 +133,23 @@ function findSecrets(text, { codes = true } = {}) {
   let block;
   while ((block = KEY_BLOCK_RE.exec(raw)) !== null) pushRange(ranges, block.index, block.index + block[0].length, 'block');
 
+  // Публичные пути URL (до «?», без userinfo) вроде https://en.wikipedia.org/wiki/Blade_Runner_2049
+  // не являются «голыми токенами» — реальные секреты в адресах ловят SECRET_URL_USERINFO, SECRET_URL_PARAM и SECRET_KEY_PREFIX.
+  const publicUrlSpans = [];
+  const urlPathRe = /\bhttps?:\/\/[^/\s?#@]+\/[^\s?#"')\]}>]*/gi;
+  let u;
+  while ((u = urlPathRe.exec(raw)) !== null) {
+    publicUrlSpans.push([u.index, u.index + u[0].length]);
+  }
+  const insidePublicUrl = (s, e) => publicUrlSpans.some(([us, ue]) => s >= us && e <= ue);
+
   TOKEN_RE.lastIndex = 0;
   let token;
   while ((token = TOKEN_RE.exec(raw)) !== null) {
-    if (isBareToken(token[0])) pushRange(ranges, token.index, token.index + token[0].length, 'token');
+    const start = token.index;
+    const end = start + token[0].length;
+    if (insidePublicUrl(start, end) && !SECRET_KEY_PREFIX.test(token[0])) continue;
+    if (isBareToken(token[0])) pushRange(ranges, start, end, 'token');
   }
 
   ranges.sort((a, b) => a.start - b.start || a.end - b.end);
@@ -173,22 +186,34 @@ function looksSecretEgress(text) {
 
 // Строка без секретов. Метка и разделитель остаются, значение заменяется: у токена сохраняется длина
 // («[скрыто, 32 симв.]»), чтобы по журналу было видно, сколько убрано.
+const MASK_URL_USERINFO_RE = /\b(https?:\/\/)[^/\s:@"'`]+:[^/\s@"'`]+@/gi;
+const MASK_URL_SECRET_PARAM_RE = /([?&](?:api[_-]?key|apikey|key|token|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|client[_-]?secret|password|passwd|pwd|auth|authorization|sig|signature|session|sessionid|ticket|jwt)=)[^&#\s"'`]{4,}/gi;
+const MASK_KEY_PREFIX_RE = /\b(?:sk|pk|ghp|gho|ghu|ghs|glpat|xox[abp])[-_][A-Za-z0-9_-]{12,}\b|\b(?:AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35})\b/gi;
+
 function maskSecretText(text) {
   const raw = String(text ?? '');
   if (!raw) return raw;
   const ranges = findSecrets(raw);
-  if (!ranges.length) return raw;
-  let out = '';
-  let at = 0;
-  for (const range of ranges) {
-    if (range.start < at) continue;
-    const hidden = range.kind === 'block'
-      ? '[скрыто: приватный ключ]'
-      : range.kind === 'token' ? `[скрыто, ${Array.from(raw.slice(range.start, range.end)).length} симв.]` : '[скрыто]';
-    out += raw.slice(at, range.start) + hidden;
-    at = range.end;
+  let out;
+  if (!ranges.length) {
+    out = raw;
+  } else {
+    out = '';
+    let at = 0;
+    for (const range of ranges) {
+      if (range.start < at) continue;
+      const hidden = range.kind === 'block'
+        ? '[скрыто: приватный ключ]'
+        : range.kind === 'token' ? `[скрыто, ${Array.from(raw.slice(range.start, range.end)).length} симв.]` : '[скрыто]';
+      out += raw.slice(at, range.start) + hidden;
+      at = range.end;
+    }
+    out += raw.slice(at);
   }
-  return out + raw.slice(at);
+  return out
+    .replace(MASK_URL_USERINFO_RE, '$1[скрыто]@')
+    .replace(MASK_URL_SECRET_PARAM_RE, '$1[скрыто]')
+    .replace(MASK_KEY_PREFIX_RE, (m) => `[скрыто, ${Array.from(m).length} симв.]`);
 }
 
 // Имена полей, значение которых целиком секрет (журнал, маскировка объектов по ключу).

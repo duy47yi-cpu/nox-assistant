@@ -395,7 +395,7 @@ function installPackageOf(command) {
 }
 
 // Инструменты, которыми уходит сообщение: почта и ввод или клик в окне мессенджера, почты, браузера.
-const MESSAGE_TOOLS = new Set(['mail_send', 'ui_type', 'ui_keys', 'ui_click', 'desktop_type', 'desktop_click', 'browser_type', 'browser_click', 'mouse_click']);
+const MESSAGE_TOOLS = new Set(['mail_send', 'telegram_send_desktop', 'ui_type', 'ui_keys', 'ui_click', 'desktop_type', 'desktop_click', 'browser_type', 'browser_click', 'mouse_click']);
 function isMessageTool(name) {
   return MESSAGE_TOOLS.has(String(name || '')) || /(^|_)(send|message|reply)(_|$)/i.test(toolWords(name));
 }
@@ -464,6 +464,11 @@ function ownerAskedMail(ownerText, args) {
 // Почему действие ограничено: показываем владельцу и в вопросе, и в отказе.
 function describe({ name, args } = {}) {
   if (name === 'browser_pay') return 'Подтвердите списание суммы за показанный заказ';
+  if (name === 'telegram_send_desktop') {
+    const who = String(args?.handle || args?.recipient || 'не указан').slice(0, 64);
+    const body = String(args?.text || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+    return `Отправить в Telegram Desktop получателю «${who}»: «${body}»`;
+  }
   if (isPayment({ name, args })) return 'оплату делает владелец сам';
   if (dangerousDeletion(name, args)) return 'Это действие может повредить Windows, программы или данные на диске';
   if (isDeletion({ name, args })) return 'Удаление может быть необратимым';
@@ -505,7 +510,7 @@ function isSensitive({ name, args } = {}) {
 // Секрет в исходящем: письмо, команда, ввод в браузере, ссылка или буфер. Спрашиваем даже в «Полном доступе»:
 // пароль и ключ не должны уйти наружу по невнимательности. Это вопрос, а не отказ: владелец подтвердит.
 const SECRET_EGRESS_TOOLS = new Set([
-  'mail_send', 'shell_run', 'terminal_exec', 'terminal_start', 'terminal_write',
+  'mail_send', 'telegram_send_desktop', 'shell_run', 'terminal_exec', 'terminal_start', 'terminal_write',
   'browser_type', 'browser_open', 'url_open', 'web_fetch', 'clipboard_set', 'ui_type', 'desktop_type',
 ]);
 function hasSecretEgress({ name, args, source } = {}) {
@@ -519,13 +524,45 @@ function hasSecretEgress({ name, args, source } = {}) {
   }
 }
 
+// Утверждённый владельцем (Phase IV) узкий список безопасных бытовых FAST-команд в режиме «Авто»:
+// действует ТОЛЬКО для прямых быстрых фраз владельца (localFast === true), никогда для модели,
+// фоновых задач, заражённого контекста, удаления файлов, закрытия окон, отправки сообщений, покупок или shell.
+const SAFE_LOCAL_FAST_TOOLS = Object.freeze(new Set([
+  'media_control',
+  'volume_set',
+  'screen_brightness',
+  'windows_minimize_all',
+]));
+
+const UNSAFE_APP_OPEN_NAME_RE = /\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|regedit|reg|diskpart|format|shutdown|bcdedit|netsh|schtasks|msiexec|rundll32|certutil|bitsadmin|taskkill|wmic|conhost)\b/i;
+const UNSAFE_APP_OPEN_EXT_RE = /\.(?:ps1|psm1|psd1|bat|cmd|vbs|vbe|js|jse|wsf|wsh|hta|msc|msi|reg|scr|com|pif|cpl|inf)$/i;
+const UNSAFE_APP_OPEN_CHARS_RE = /[;&|`$<>\r\n]/;
+
+function isSafeLocalFast({ name, args } = {}) {
+  const n = String(name || '');
+  if (SAFE_LOCAL_FAST_TOOLS.has(n)) return true;
+  if (n === 'app_open') {
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
+    if (args.args !== undefined || args.command !== undefined || args.shell !== undefined) return false;
+    const target = typeof args.name === 'string' ? args.name.trim() : '';
+    if (!target || target.length > 260) return false;
+    if (UNSAFE_APP_OPEN_CHARS_RE.test(target)) return false;
+    if (UNSAFE_APP_OPEN_EXT_RE.test(target)) return false;
+    if (UNSAFE_APP_OPEN_NAME_RE.test(target)) return false;
+    return true;
+  }
+  return false;
+}
+
 // Решение политики. Правило владельца:
 // «Полный доступ» — прямые просьбы разрешены; оплата и опасное удаление требуют отдельного решения.
 // «Спрашивать» — как ручной режим Claude Code: чтение и поиск сразу, любое действие, которое что-то меняет,
 // спрашиваем (кроме уже разрешённого «на сессию»).
-// «Авто» — как авторежим Claude Code: чтение и правки внутри рабочей папки сразу, остальное спрашиваем.
-function decide({ mode, name, risk, args, workspace, sessionAllow, hasPathParam = true, source, ownerAllowed = false, ownerText = '', ownerCommand = false, tainted = false, handsTainted = false, browserTainted = false, installEvidence = null, navigationSource = false } = {}) {
+// «Авто» — чтение, правки внутри рабочей папки и узкий список безопасных бытовых FAST-команд сразу, остальное спрашиваем.
+function decide({ mode, name, risk, args, workspace, sessionAllow, hasPathParam = true, source, ownerAllowed = false, ownerText = '', ownerCommand = false, localFast = false, tainted = false, handsTainted = false, browserTainted = false, installEvidence = null, navigationSource = false } = {}) {
   if (name === 'browser_pay') return mode === 'full' && ownerAsked('pay', ownerText) ? 'ask' : 'deny';
+  // Решение владельца (Phase II): отправка через Telegram Desktop всегда требует подтверждения получателя и текста.
+  if (name === 'telegram_send_desktop') return 'ask';
   if (dangerousDeletion(name, args)) {
     const authorized = ownerAsked('delete', ownerText) && (SHELL_COMMAND_TOOLS.has(name)
       ? ownerNamedShellDelete(ownerText, args?.command, workspace)
@@ -595,6 +632,9 @@ function decide({ mode, name, risk, args, workspace, sessionAllow, hasPathParam 
   if (!RISKS.has(risk)) return 'ask';
   if (mode === 'auto') {
     if (risk === 'T0') return 'allow';
+    if (localFast === true && !tainted && !browserTainted && !handsTainted && isSafeLocalFast({ name, args })) {
+      return 'allow';
+    }
     // Лишний аргумент path у инструмента без пути не считается: иначе им открывалось бы что угодно.
     if (risk === 'T1') return hasPathParam && insideWorkspace(args, workspace) ? 'allow' : 'ask';
     return 'ask';
@@ -615,4 +655,4 @@ const POLICY_PATTERNS = Object.freeze({
   HARD_BROWSER_HOST,
 });
 
-module.exports = { decide, insideWorkspace, hardDeny, isSensitive, allowKey, isOneShot, setBrowserHost, setScreenWindowSource, isSecretScreen, setSceneSource, resolveSceneTarget, RISKS, isPayment, isDeletion, isInstall, isPowerOff, isShellDeletion, isShiftDelete, hasSecretEgress, describe, POLICY_PATTERNS, BROWSER_TAINT_WRITES, CREDENTIAL_WINDOW_RE };
+module.exports = { decide, insideWorkspace, hardDeny, isSensitive, allowKey, isOneShot, setBrowserHost, setScreenWindowSource, isSecretScreen, setSceneSource, resolveSceneTarget, RISKS, isPayment, isDeletion, isInstall, isPowerOff, isShellDeletion, isShiftDelete, hasSecretEgress, describe, isSafeLocalFast, SAFE_LOCAL_FAST_TOOLS, POLICY_PATTERNS, BROWSER_TAINT_WRITES, CREDENTIAL_WINDOW_RE };

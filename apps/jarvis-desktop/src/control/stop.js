@@ -1,5 +1,8 @@
 'use strict';
 
+const path = require('node:path');
+const { fileURLToPath, pathToFileURL } = require('node:url');
+
 // Аварийный стоп: один выключатель на весь процесс. Пока он включён, новые действия не начинаются:
 // ни шаги чата, ни шаги команд, ни фоновые задачи. Выполненное не отменяется.
 // Сброс — только явным действием владельца (пункт «Возобновить» в трее).
@@ -82,7 +85,7 @@ async function runHotkey({ isBusy, setBusy, run, report }) {
 
 // Защита окон Electron (Hermes Agent window-open-policy + window-renderer-lifecycle):
 // 1) запрет всплывающих окон (setWindowOpenHandler -> deny) с безопасным описанием URL без query/hash;
-// 2) блокировка навигации окна со страницы интерфейса на внешние адреса (will-navigate);
+// 2) другие документы загружает только главный процесс через loadFile;
 // 3) ограниченный перезапуск упавшего рендерера (не более maxCrashes за windowMs, чтобы не уйти в бесконечный цикл).
 function describeDeniedUrl(rawUrl) {
   try {
@@ -98,6 +101,27 @@ function createWindowOpenHandler(log = console.warn) {
     log(`[window-guard] blocked window.open to ${describeDeniedUrl(url)}`);
     return { action: 'deny' };
   };
+}
+
+function isTrustedWindowDocument(url, page) {
+  if (typeof url !== 'string' || typeof page !== 'string' || !page) return false;
+  const base = url.split('#', 1)[0];
+  if (base === pathToFileURL(page).href) return true;
+  if (process.platform !== 'win32') return false;
+  try {
+    const parsed = new URL(base);
+    if (parsed.protocol !== 'file:' || parsed.search) return false;
+    return path.resolve(fileURLToPath(parsed)).toLowerCase() === path.resolve(page).toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+function isTrustedWindowFrame(event, win, page) {
+  if (!event || !win || win.isDestroyed()) return false;
+  const { sender, senderFrame } = event;
+  return sender === win.webContents && !!senderFrame && senderFrame === sender.mainFrame
+    && isTrustedWindowDocument(senderFrame.url, page);
 }
 
 const RECOVERABLE_CRASH_REASONS = new Set(['crashed', 'oom', 'killed']);
@@ -125,13 +149,12 @@ function attachWindowGuards(win, { log = console.warn, maxCrashes = 3, windowMs 
     wc.setWindowOpenHandler(createWindowOpenHandler(log));
   }
   if (typeof wc.on === 'function') {
-    wc.on('will-navigate', (event, url) => {
-      const target = String(url || '');
-      if (!target.startsWith('file://')) {
-        if (event && typeof event.preventDefault === 'function') event.preventDefault();
-        log(`[window-guard] blocked navigation to ${describeDeniedUrl(target)}`);
-      }
-    });
+    const blockNavigation = (event) => {
+      event.preventDefault();
+      log(`[window-guard] blocked navigation to ${describeDeniedUrl(event.url)}`);
+    };
+    wc.on('will-frame-navigate', blockNavigation);
+    wc.on('will-redirect', blockNavigation);
     const crashGuard = createCrashLoopGuard({ maxCrashes, windowMs, now });
     wc.on('render-process-gone', (_event, details) => {
       const reason = details && details.reason;
@@ -153,6 +176,8 @@ module.exports = {
   BUSY_TEXT,
   describeDeniedUrl,
   createWindowOpenHandler,
+  isTrustedWindowDocument,
+  isTrustedWindowFrame,
   createCrashLoopGuard,
   attachWindowGuards,
 };

@@ -105,10 +105,10 @@ function toolsFor(space, commonTools, renderPdf, scopedTools, skills, ocrPdf) {
 }
 
 class WorkspaceChat {
-  constructor({ book, brain, commonTools = [], scopedTools = null, renderPdf, ocrPdf = null, builtinSkillsDir = null, systemPrompt = '', policy, approvals, journal, emit, mode = 'ask', stop, clock, turnsLog, memoryAuto = () => true, turnDeadlineMs = 0, plans = null } = {}) {
+  constructor({ book, brain, commonTools = [], scopedTools = null, renderPdf, ocrPdf = null, builtinSkillsDir = null, systemPrompt = '', policy, approvals, journal, emit, mode = 'ask', stop, clock, turnsLog, memoryAuto = () => true, turnDeadlineMs = 0, plans = null, illustrator = null } = {}) {
     if (!book || !brain) throw new Error('нужны реестр пространств и модель');
     this.book = book;
-    this.options = { brain, commonTools, scopedTools, renderPdf, ocrPdf, builtinSkillsDir, systemPrompt, policy, approvals, journal, emit, mode, stop, clock, turnsLog, memoryAuto, turnDeadlineMs, plans };
+    this.options = { brain, commonTools, scopedTools, renderPdf, ocrPdf, builtinSkillsDir, systemPrompt, policy, approvals, journal, emit, mode, stop, clock, turnsLog, memoryAuto, turnDeadlineMs, plans, illustrator };
     this.busy = false;
     this.session = this._open(book.current().id);
   }
@@ -134,7 +134,7 @@ class WorkspaceChat {
       emit: this.options.emit, mode: this.options.mode, stop: this.options.stop,
       workspace: space.root, history: chats.active().history, systemPrompt: prompt,
       clock: this.options.clock, turnsLog: this.options.turnsLog, maxSteps: 24, stream: true, turnDeadlineMs: this.options.turnDeadlineMs || 0,
-      plans: this.options.plans, chatReplies: true,
+      plans: this.options.plans, chatReplies: true, illustrator: this.options.illustrator,
       // План пространства: активный чат этой сессии и само пространство. Чат может смениться — берём текущий.
       chatId: () => this.session.chats.list().activeId,
       workspaceId: space.id,

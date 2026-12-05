@@ -5,6 +5,7 @@ const path = require('path');
 const os = require('os');
 const fs = require('fs');
 const crypto = require('crypto');
+const { setTimeout: delay } = require('node:timers/promises');
 const { cannotVerify } = require('../agent/effects');
 
 const MAX_OUTPUT = 8000;
@@ -27,7 +28,89 @@ const BROWSER_CANDIDATES = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
 ];
 
-function findBrowserExe(exists = require('fs').existsSync) {
+const DEFAULT_BROWSER_CACHE_MS = 60 * 1000;
+let defaultBrowserCache = { at: 0, path: null, checked: false };
+
+function clearBrowserCache() {
+  defaultBrowserCache = { at: 0, path: null, checked: false };
+}
+
+function queryRegSync(key, valueName = null) {
+  if (process.platform !== 'win32') return '';
+  try {
+    const args = valueName ? ['query', key, '/v', valueName] : ['query', key, '/ve'];
+    return childProcess.execFileSync('reg.exe', args, {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 1500,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return '';
+  }
+}
+
+function parseRegValue(output) {
+  const m = /REG_(?:EXPAND_)?SZ\s+(.+)/i.exec(String(output || ''));
+  return m ? m[1].trim() : '';
+}
+
+function extractExeFromCommand(cmd) {
+  const raw = String(cmd || '').trim();
+  if (!raw) return null;
+  const quoted = /^"([^"]+\.exe)"/i.exec(raw);
+  if (quoted) return quoted[1];
+  const bare = /^(\S+\.exe)(?=\s|$)/i.exec(raw);
+  return bare ? bare[1] : null;
+}
+
+function browserKeyFromProgId(progId) {
+  const id = String(progId || '').trim().toLowerCase();
+  if (!id) return null;
+  if (id.startsWith('msedge')) return 'edge';
+  if (id.startsWith('chrome')) return 'chrome';
+  if (id.startsWith('firefox')) return 'firefox';
+  if (id.startsWith('librewolf')) return 'librewolf';
+  if (id.startsWith('brave')) return 'brave';
+  if (id.startsWith('yandex')) return 'yandex';
+  if (id.startsWith('opera')) return 'opera';
+  return null;
+}
+
+// Определение системного браузера по умолчанию в Windows (UserChoice → ProgId → путь exe).
+function detectDefaultBrowserExe({ exists = fs.existsSync, queryReg = queryRegSync, bypassCache = false } = {}) {
+  const useCache = exists === fs.existsSync && queryReg === queryRegSync && !bypassCache;
+  if (useCache && defaultBrowserCache.checked && Date.now() - defaultBrowserCache.at < DEFAULT_BROWSER_CACHE_MS) {
+    return defaultBrowserCache.path && exists(defaultBrowserCache.path) ? defaultBrowserCache.path : null;
+  }
+  let resolved = null;
+  const progId = parseRegValue(
+    queryReg('HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice', 'ProgId')
+  );
+  if (progId) {
+    const cmdRaw = parseRegValue(queryReg(`HKCR\\${progId}\\shell\\open\\command`))
+      || parseRegValue(queryReg(`HKCU\\Software\\Classes\\${progId}\\shell\\open\\command`))
+      || parseRegValue(queryReg(`HKLM\\Software\\Classes\\${progId}\\shell\\open\\command`));
+    const fromCmd = extractExeFromCommand(cmdRaw);
+    if (fromCmd && exists(fromCmd)) resolved = fromCmd;
+    if (!resolved) {
+      const key = browserKeyFromProgId(progId);
+      if (key && BROWSER_PATHS[key]) {
+        resolved = BROWSER_PATHS[key].find((p) => exists(p)) || null;
+      }
+    }
+  }
+  if (useCache) {
+    defaultBrowserCache = { at: Date.now(), path: resolved, checked: true };
+  }
+  return resolved;
+}
+
+function findBrowserExe(exists = fs.existsSync) {
+  if (exists === fs.existsSync && process.platform === 'win32') {
+    const winDefault = detectDefaultBrowserExe({ exists });
+    if (winDefault) return winDefault;
+  }
   return BROWSER_CANDIDATES.find((p) => exists(p)) || null;
 }
 
@@ -129,10 +212,12 @@ function runPowerShell(script, env, { timeoutMs = 30000, signal, cwd, maxOutput 
     let stdout = '';
     let stderr = '';
     let finished = false;
+    const onAbort = () => child.kill();
     const finish = (result) => {
       if (finished) return;
       finished = true;
       clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
       cleanup();
       resolve(result);
     };
@@ -140,7 +225,7 @@ function runPowerShell(script, env, { timeoutMs = 30000, signal, cwd, maxOutput 
       child.kill();
       finish({ ok: false, summary: `таймаут ${timeoutMs} мс`, data: { stdout, stderr } });
     }, timeoutMs);
-    if (signal) signal.addEventListener('abort', () => child.kill(), { once: true });
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
     child.stdout.on('data', (d) => { stdout += d; });
     child.stderr.on('data', (d) => { stderr += d; });
     child.on('error', (err) => finish({ ok: false, summary: err.message, data: {} }));
@@ -159,11 +244,17 @@ function runPowerShell(script, env, { timeoutMs = 30000, signal, cwd, maxOutput 
 // Проверка результата запуска: опрос до срока. Срок истёк — это не провал (лаунчеры, Store-программы
 // и браузер с уже открытым окном не всегда дают признак сразу), поэтому вызывающий берёт «не проверено».
 async function pollUntil(check, { timeoutMs, stepMs = 250, signal } = {}) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (signal && signal.aborted) return false;
-    if (await check()) return true;
-    await new Promise((resolve) => setTimeout(resolve, stepMs));
+  const deadline = performance.now() + timeoutMs;
+  while (!signal?.aborted && performance.now() < deadline) {
+    if (await check()) return !signal?.aborted;
+    const remaining = deadline - performance.now();
+    if (remaining <= 0 || signal?.aborted) break;
+    try {
+      await delay(Math.min(stepMs, remaining), undefined, { signal });
+    } catch (err) {
+      if (signal?.aborted) return false;
+      throw err;
+    }
   }
   return false;
 }
@@ -202,7 +293,6 @@ async function probeBrowserWindow(brand, { signal, browserExe: targetBrowser, ru
       '$names = $env:JARVIS_PROCS -split ","',
       '$waitMs = [int]$env:JARVIS_WINDOW_WAIT_MS',
       '$url = $env:JARVIS_WINDOW_URL',
-      'if ($url) { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes -ErrorAction SilentlyContinue }',
       'function Test-Address($process) {',
       '  if (!$url -or !$process.MainWindowHandle) { return $false }',
       '  try {',
@@ -229,12 +319,17 @@ async function probeBrowserWindow(brand, { signal, browserExe: targetBrowser, ru
       '  return $false',
       '}',
       '$timer = [Diagnostics.Stopwatch]::StartNew()',
+      '$uiaLoaded = $false',
       'do {',
       '  $windows = @(Get-Process -Name $names -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero })',
-      '  foreach ($process in $windows) { if (Test-Address $process) { "address"; return } }',
+      // Быстрая проверка по заголовку окна (~9 мс) до загрузки тяжёлого UIAutomationClient.
       '  if ($env:JARVIS_BRAND -and ($windows | Where-Object { ([string]$_.MainWindowTitle).IndexOf($env:JARVIS_BRAND, [StringComparison]::OrdinalIgnoreCase) -ge 0 })) { "title"; return }',
+      '  if ($url -and $windows.Count -gt 0) {',
+      '    if (-not $uiaLoaded) { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes -ErrorAction SilentlyContinue; $uiaLoaded = $true }',
+      '    foreach ($process in $windows) { if (Test-Address $process) { "address"; return } }',
+      '  }',
       '  if ($timer.ElapsedMilliseconds -ge $waitMs) { break }',
-      '  Start-Sleep -Milliseconds 150',
+      '  Start-Sleep -Milliseconds 120',
       '} while ($true)',
       '""',
     ].join('\n'),
@@ -285,35 +380,63 @@ const OPEN_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   "$ProgressPreference = 'SilentlyContinue'",
   '[Console]::OutputEncoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false',
-  "Add-Type -Namespace JarvisOpen -Name W -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool EnumWindows(EnumProc f, IntPtr l); public delegate bool EnumProc(IntPtr h, IntPtr l); [DllImport(\"user32.dll\")] public static extern bool IsWindowVisible(IntPtr h); [DllImport(\"user32.dll\", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow();'",
+  "if (-not ('JarvisOpen.W2' -as [type])) { Add-Type -Namespace JarvisOpen -Name W2 -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool EnumWindows(EnumProc f, IntPtr l); public delegate bool EnumProc(IntPtr h, IntPtr l); [DllImport(\"user32.dll\")] public static extern bool IsWindowVisible(IntPtr h); [DllImport(\"user32.dll\")] public static extern bool IsIconic(IntPtr h); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int cmd); [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport(\"user32.dll\", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow();' }",
   '$self = 0; [void][int]::TryParse([string]$env:JARVIS_SELF_PID, [ref]$self)',
+  '$expectedProc = ([string]$env:JARVIS_EXPECTED_PROC).Trim().ToLowerInvariant()',
   'function Tops {',
   '  $script:T = @{}',
-  '  $cb = [JarvisOpen.W+EnumProc]{ param($h, $l)',
-  '    if ([JarvisOpen.W]::IsWindowVisible($h)) {',
-  '      $p = [uint32]0; [void][JarvisOpen.W]::GetWindowThreadProcessId($h, [ref]$p)',
-  '      $b = New-Object System.Text.StringBuilder 256; [void][JarvisOpen.W]::GetWindowText($h, $b, 256)',
+  '  $cb = [JarvisOpen.W2+EnumProc]{ param($h, $l)',
+  '    if ([JarvisOpen.W2]::IsWindowVisible($h)) {',
+  '      $p = [uint32]0; [void][JarvisOpen.W2]::GetWindowThreadProcessId($h, [ref]$p)',
+  '      $b = New-Object System.Text.StringBuilder 256; [void][JarvisOpen.W2]::GetWindowText($h, $b, 256)',
   '      if ($b.Length -gt 0 -and [int]$p -ne $self) { $script:T[[int64]$h] = $b.ToString() }',
   '    }',
   '    return $true',
   '  }',
-  '  [void][JarvisOpen.W]::EnumWindows($cb, [IntPtr]::Zero)',
+  '  [void][JarvisOpen.W2]::EnumWindows($cb, [IntPtr]::Zero)',
   '  return $script:T',
   '}',
+  'function Find-ExistingWindow($procName) {',
+  '  if (-not $procName) { return [IntPtr]::Zero }',
+  '  $procs = @(Get-Process -Name $procName -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and -not [string]::IsNullOrWhiteSpace($_.MainWindowTitle) })',
+  '  if ($procs.Count -gt 0) { return $procs[0].MainWindowHandle }',
+  '  return [IntPtr]::Zero',
+  '}',
   '$before = Tops',
-  '$fg0 = [int64][JarvisOpen.W]::GetForegroundWindow()',
+  '$fg0 = [int64][JarvisOpen.W2]::GetForegroundWindow()',
+  '$sw = [Diagnostics.Stopwatch]::StartNew()',
   '$sp = Start-Process -FilePath $env:JARVIS_APP -PassThru',
   '$startedPid = 0',
   'if ($sp) { try { $startedPid = [int]$sp.Id } catch { $startedPid = 0 } }',
   '$deadline = (Get-Date).AddMilliseconds(3000)',
   '$new = @()',
-  // Программы Магазина (Калькулятор, Параметры) показывают уже существующее скрытое окно: тогда признак — новое активное окно.
-  'do { Start-Sleep -Milliseconds 200; $now = Tops; $new = @($now.Keys | Where-Object { -not $before.ContainsKey($_) }); $fg = [int64][JarvisOpen.W]::GetForegroundWindow(); if ($new.Count -eq 0 -and $fg -ne $fg0 -and $now.ContainsKey($fg)) { $new = @($fg) } } while ($new.Count -eq 0 -and (Get-Date) -lt $deadline)',
+  // Программы Магазина показывают скрытое окно; single-instance программы (Edge, Chrome, Telegram) часто
+  // передают управление существующему окну и завершают стартовый процесс без нового HWND — не ждём лишние 3 с.
+  'do {',
+  '  $now = Tops; $new = @($now.Keys | Where-Object { -not $before.ContainsKey($_) })',
+  '  $fg = [int64][JarvisOpen.W2]::GetForegroundWindow()',
+  '  if ($new.Count -eq 0 -and $fg -ne $fg0 -and $now.ContainsKey($fg)) { $new = @($fg) }',
+  '  if ($new.Count -eq 0 -and $expectedProc -and $sw.ElapsedMilliseconds -ge 180) {',
+  '    $spExited = $false; if ($sp) { try { $spExited = [bool]$sp.HasExited } catch { $spExited = $false } }',
+  '    if ($spExited) {',
+  '      $existing = Find-ExistingWindow $expectedProc',
+  '      if ($existing -ne [IntPtr]::Zero) {',
+  '        if ([JarvisOpen.W2]::IsIconic($existing)) { [void][JarvisOpen.W2]::ShowWindow($existing, 9) }',
+  '        [void][JarvisOpen.W2]::SetForegroundWindow($existing)',
+  '        $hKey = [int64]$existing',
+  '        if (-not $now.ContainsKey($hKey)) { $b = New-Object System.Text.StringBuilder 256; [void][JarvisOpen.W2]::GetWindowText($existing, $b, 256); $now[$hKey] = $b.ToString() }',
+  '        $new = @($hKey)',
+  '      }',
+  '    }',
+  '  }',
+  '  if ($new.Count -gt 0 -or (Get-Date) -ge $deadline) { break }',
+  '  Start-Sleep -Milliseconds 50',
+  '} while ($true)',
   "$t = ''; $wpid = 0; $wname = ''; $wpath = ''",
   'if ($new.Count -gt 0) {',
   '  $h = [IntPtr][int64]$new[0]',
   '  $t = [string]$now[$new[0]]',
-  '  $wp = [uint32]0; [void][JarvisOpen.W]::GetWindowThreadProcessId($h, [ref]$wp); $wpid = [int]$wp',
+  '  $wp = [uint32]0; [void][JarvisOpen.W2]::GetWindowThreadProcessId($h, [ref]$wp); $wpid = [int]$wp',
   '  $gp = Get-Process -Id $wpid -ErrorAction SilentlyContinue',
   '  if ($gp) { $wname = [string]$gp.ProcessName; try { $wpath = [string]$gp.Path } catch { $wpath = "" } }',
   '}',
@@ -456,7 +579,7 @@ function coreAudioScript(body) {
 function coreAudioGetScript() {
   return coreAudioScript([
     'try {',
-    '  Add-Type -TypeDefinition $src -Language CSharp -ErrorAction Stop',
+    "  if (-not ('NoxVolume.Core' -as [type])) { Add-Type -TypeDefinition $src -Language CSharp -ErrorAction Stop }",
     '  $percent = [NoxVolume.Core]::GetPercent()',
     '  $mute = [NoxVolume.Core]::GetMute()',
     "  ConvertTo-Json -Compress -InputObject @{ ok = $true; mode = 'coreaudio'; percent = [int]$percent; mute = [bool]$mute }",
@@ -475,7 +598,7 @@ function coreAudioSetScript(percent) {
     '$available = $false',
     "$errorText = ''",
     'try {',
-    '  Add-Type -TypeDefinition $src -Language CSharp -ErrorAction Stop',
+    "  if (-not ('NoxVolume.Core' -as [type])) { Add-Type -TypeDefinition $src -Language CSharp -ErrorAction Stop }",
     '  $before = [NoxVolume.Core]::GetPercent()',
     '  $available = $true',
     '} catch {',
@@ -484,8 +607,11 @@ function coreAudioSetScript(percent) {
     'if ($available) {',
     '  try {',
     '    [NoxVolume.Core]::SetPercent($target)',
-    '    Start-Sleep -Milliseconds 120',
     '    $after = [NoxVolume.Core]::GetPercent()',
+    '    if ([Math]::Abs($after - $target) -gt 2) {',
+    '      Start-Sleep -Milliseconds 120',
+    '      $after = [NoxVolume.Core]::GetPercent()',
+    '    }',
     '    $mute = [NoxVolume.Core]::GetMute()',
     "    ConvertTo-Json -Compress -InputObject @{ ok = $true; mode = 'coreaudio'; percent = [int]$target; before = [int]$before; after = [int]$after; mute = [bool]$mute }",
     '  } catch {',
@@ -545,6 +671,8 @@ function resolveAppTarget(getAppResolver, name, exists = fs.existsSync) {
 // Фабрика инструментов первой очереди: в тестах позволяет подменить runner, spawn и настройки без запуска реальных программ.
 function systemToolsFactory({
   runner = runPowerShell,
+  isolatedRunner = runner,
+  hasSharedRunner = () => runner !== isolatedRunner,
   spawn = childProcess.spawn,
   getAppResolver = () => appResolver,
   getBrowserExe = () => browserExe,
@@ -670,8 +798,16 @@ function systemToolsFactory({
     async run(args, ctx = {}) {
       const name = String(args.name || '').trim();
       if (!name) return { ok: false, summary: 'пустое имя', data: {} };
-      const target = resolveAppTarget(getAppResolver, name);
-      const res = await runner(OPEN_SCRIPT, { JARVIS_APP: target, JARVIS_SELF_PID: String(process.pid) }, { signal: ctx.signal, timeoutMs: 15000 });
+      const target = /^(браузер|browser)$/i.test(name)
+        ? getBrowserExe?.() || findBrowserExe(fsImpl.existsSync?.bind(fsImpl))
+        : resolveAppTarget(getAppResolver, name);
+      if (!target) return { ok: false, summary: 'браузер не найден на компьютере', data: {} };
+      const expectedProc = path.basename(target).replace(/\.exe$/i, '');
+      const res = await runner(
+        OPEN_SCRIPT,
+        { JARVIS_APP: target, JARVIS_SELF_PID: String(process.pid), JARVIS_EXPECTED_PROC: expectedProc },
+        { signal: ctx.signal, timeoutMs: 15000 }
+      );
       const open = parseOpenOutput(res.data && res.data.stdout);
       const newWindow = typeof open.title === 'string' ? open.title : '';
       // Папка открывается в Проводнике: проверяем окно с её именем в заголовке, а не процесс.
@@ -761,7 +897,7 @@ function systemToolsFactory({
       if (/https?:\/\/|Invoke-(Web|Rest)Request|explorer(\.exe)?\s+https?/i.test(command)) {
         return { ok: false, summary: 'для ссылок и интернета используй url_open, web_search или web_fetch', data: {} };
       }
-      const res = await runner(command, {}, { signal: ctx.signal, timeoutMs: 30000, cwd: ctx.workspace });
+      const res = await isolatedRunner(command, {}, { signal: ctx.signal, timeoutMs: 30000, cwd: ctx.workspace });
       return { ...res, summary: res.ok ? 'команда выполнена' : res.summary };
     },
     verify: cannotVerify('известен только код выхода, эффект команды не проверялся'),
@@ -851,7 +987,13 @@ function systemToolsFactory({
           return Boolean(seen);
         }, { timeoutMs: waitMs, stepMs: 250, signal: ctx.signal });
       } else {
-        seen = await probeBrowserWindow(brand.length >= 3 ? brand : '', { signal: ctx.signal, browserExe: activeBrowser, runner, waitMs, url });
+        const probeBrand = brand.length >= 3 ? brand : '';
+        const options = { signal: ctx.signal, browserExe: activeBrowser, url };
+        // Если вкладка ещё грузится, длинная проверка не занимает общий процесс Windows.
+        if (hasSharedRunner()) seen = await probeBrowserWindow(probeBrand, { ...options, runner });
+        if (!seen && !ctx.signal?.aborted) {
+          seen = await probeBrowserWindow(probeBrand, { ...options, runner: isolatedRunner, waitMs });
+        }
       }
       if (seen === 'address') return { status: 'confirmed', evidence: `Адрес ${host} подтверждён в окне браузера` };
       if (seen === 'title' || seen === 'True') return { status: 'confirmed', evidence: `окно браузера со страницей ${host} найдено по заголовку («${brand}»)` };
@@ -862,6 +1004,16 @@ function systemToolsFactory({
   return [volumeSet, volumeGet, appOpen, shellRun, urlOpen];
 }
 
-const systemTools = systemToolsFactory();
+let systemRunner = runPowerShell;
 
-module.exports = { systemTools, systemToolsFactory, runPowerShell, probeProcess, probeProcessWindow, probeBrowserTitle, probeFolderWindow, brandOf, pollUntil, setBrowserExe, findBrowserExe, resolveBrowserExe, setAppResolver, setAppLaunchHook, parseOpenOutput, windowMatches, MAX_ENCODED };
+function setSystemRunner(runner) {
+  systemRunner = runner || runPowerShell;
+}
+
+const systemTools = systemToolsFactory({
+  runner: (script, env, options) => systemRunner(script, env, options),
+  isolatedRunner: runPowerShell,
+  hasSharedRunner: () => systemRunner !== runPowerShell,
+});
+
+module.exports = { systemTools, systemToolsFactory, setSystemRunner, runPowerShell, probeProcess, probeProcessWindow, probeBrowserTitle, probeFolderWindow, brandOf, pollUntil, setBrowserExe, findBrowserExe, detectDefaultBrowserExe, clearBrowserCache, resolveBrowserExe, setAppResolver, setAppLaunchHook, parseOpenOutput, windowMatches, MAX_ENCODED };

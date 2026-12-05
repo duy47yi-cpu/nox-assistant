@@ -2,6 +2,7 @@
 
 const { MAX_TEXT } = require('../schedule/store');
 const { MAX_MINUTES } = require('../tools/reminders');
+const { looksSecretEgress } = require('../memory/secrets');
 
 // Короткие фразы без модели: «громкость 50», «окна свернуть», «таймер 5 минут», «открой ютуб».
 // Разбор только по точным шаблонам (вся фраза целиком). Всё остальное, включая опасные слова,
@@ -24,7 +25,12 @@ const SITES = {
 const PROGRAMS = {
   блокнот: 'notepad',
   калькулятор: 'calc',
+  браузер: 'браузер',
 };
+
+// Явный поиск в браузере. Его запрос сохраняет регистр и передаётся только как значение q.
+const BROWSER_SEARCH = /^(?:(?:джарвис|нокс)[ ,]+)?(?:найди в браузере|поищи в браузере|открой браузер и найди) +([^\r\n]+)$/iu;
+const SEARCH_FOLLOW_UP = /(?:, *|\s+)(?:и|затем|потом|после этого)\s+(?:открой|закрой|запусти|включи|выключи|введи|напиши|найди|покажи|отправь|нажми|скачай|установи|сделай|добавь)(?=\s|[,.!?]|$)/iu;
 
 // Страховка: такие слова никогда не разбираются здесь, даже если шаблон подошёл бы.
 const DANGER = /удал|выключ|перезагруз|отправ|оплат|плат|перевед|купи|продай|пароль/;
@@ -103,6 +109,10 @@ const readSelection = {
 const readPause = { title: 'пауза чтения', steps: [{ tool: 'read_clipboard_aloud', args: { action: 'pause' } }] };
 const readResume = { title: 'продолжить чтение', steps: [{ tool: 'read_clipboard_aloud', args: { action: 'resume' } }] };
 const readStop = { title: 'остановить чтение', steps: [{ tool: 'read_clipboard_aloud', args: { action: 'stop' } }] };
+const mediaPause = { title: 'пауза плеера', steps: [{ tool: 'media_control', args: { action: 'pause', allowNoSession: true } }] };
+const mediaPlay = { title: 'продолжить плеер', steps: [{ tool: 'media_control', args: { action: 'play' } }] };
+const mediaNext = { title: 'следующий трек', steps: [{ tool: 'media_control', args: { action: 'next' } }] };
+const mediaPrev = { title: 'предыдущий трек', steps: [{ tool: 'media_control', args: { action: 'previous' } }] };
 const screenOff = { title: 'выключить экран', steps: [{ tool: 'monitor_off', args: {} }] };
 const weather = { title: 'погода', steps: [{ tool: 'weather_now', args: {} }] };
 const louder = { title: 'громче', steps: [{ tool: 'ui_keys', args: { keys: VOLUME_STEP_KEYS } }] };
@@ -140,9 +150,15 @@ const FREQUENT = {
   'прочитай вслух': readAloud,
   'прочитай буфер вслух': readAloud,
   'прочитай выделенное': readSelection,
-  'пауза': readPause,
-  'поставь на паузу': readPause,
   'пауза чтения': readPause,
+  'поставь музыку на паузу': mediaPause,
+  'музыку на паузу': mediaPause,
+  'пауза музыки': mediaPause,
+  'останови музыку': mediaPause,
+  'следующий трек': mediaNext,
+  'следующая песня': mediaNext,
+  'предыдущий трек': mediaPrev,
+  'предыдущая песня': mediaPrev,
   'продолжай читать': readResume,
   'продолжи чтение': readResume,
   'продолжай чтение': readResume,
@@ -157,9 +173,25 @@ const FREQUENT = {
 };
 
 // Возвращает {title, steps: [{tool, args}]} или null.
-function parseOffline(text) {
+// ctx.readingAloud === true: «пауза» и «поставь на паузу» ставят на паузу чтение вслух.
+// ctx.readingAloud === false: «пауза» ставит на паузу активный медиаплеер через SMTC.
+function parseOffline(text, ctx = {}) {
   const p = normalizePhrase(text);
   if (!p) return null;
+
+  // Контекстная пауза: если читалка не активна, «поставь на паузу» / «пауза» управляют медиаплеером.
+  if (p === 'поставь на паузу' || p === 'поставь паузу') {
+    const target = ctx && ctx.readingAloud === true ? readPause : mediaPause;
+    return JSON.parse(JSON.stringify(target));
+  }
+  if (p === 'пауза') {
+    const target = ctx && ctx.readingAloud === false ? mediaPause : readPause;
+    return JSON.parse(JSON.stringify(target));
+  }
+  if (p === 'сними с паузы' || p === 'продолжи воспроизведение') {
+    const target = ctx && ctx.readingAloud === true ? readResume : mediaPlay;
+    return JSON.parse(JSON.stringify(target));
+  }
 
   // Текст после времени только сохраняется как напоминание, не исполняется.
   // Сохраняем исходный регистр и пунктуацию, чтобы не изменить смысл просьбы.
@@ -186,6 +218,15 @@ function parseOffline(text) {
   if (frequent) return JSON.parse(JSON.stringify(frequent));
 
   if (DANGER.test(p)) return null;
+
+  const browserSearch = !guarded && raw.match(BROWSER_SEARCH);
+  if (browserSearch) {
+    const query = browserSearch[1].replace(/[.!?]+$/, '').trim();
+    if (!query || query.length > 160 || SEARCH_FOLLOW_UP.test(query) || looksSecretEgress(query)) return null;
+    const url = new URL('/search', SITES.google);
+    url.searchParams.set('q', query);
+    return { title: 'поиск в браузере', steps: [{ tool: 'url_open', args: { url: url.href } }] };
+  }
 
   // Яркость встроенного экрана: только целые от 0 до 100. «яркость 150» — не распознано.
   const bright = p.match(/^(?:(?:джарвис|нокс) )?(?:пожалуйста )?(?:(?:поставь|сделай|выставь|установи) )?яркост(?:ь|и)(?: экрана| монитора)?(?: (?:поставь|сделай|выставь|установи))?(?: на)? (\d{1,3}|[а-я]+(?: [а-я]+)?)(?: ?%| процент(?:а|ов)?)?$/);
@@ -255,7 +296,7 @@ function parseOffline(text) {
     }
   }
 
-  const open = p.match(/^(открой|открыть|открывай) (.+)$/);
+  const open = p.match(/^(открой|открыть|открывай|запусти) (.+)$/);
   if (open) {
     const target = open[2].replace(/^сайт /, '');
     if (SITES[target]) {

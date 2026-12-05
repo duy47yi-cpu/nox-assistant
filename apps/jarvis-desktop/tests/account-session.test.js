@@ -29,6 +29,46 @@ test('аккаунт: зависший сервер не держит вход, 
   assert.equal(fs.existsSync(file), false);
 });
 
+test('аккаунт: вход ждёт тело ответа только до таймаута, перенаправления запрещены', async (t) => {
+  const seen = [];
+  const s = new AccountSession({
+    file: tempFile(t),
+    serverUrl: 'https://nox.example',
+    timeoutMs: 20,
+    fetchImpl: async (url, { signal, redirect }) => {
+      seen.push({ url, redirect });
+      return {
+        ok: true,
+        json: () => new Promise((resolve, reject) => {
+          const timer = setTimeout(() => resolve({ token: 'fixture', account: {} }), 200);
+          signal.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new Error('aborted'));
+          }, { once: true });
+        }),
+      };
+    },
+  });
+  const r = await s.login('a@b.co', 'password1');
+  assert.equal(r.ok, false);
+  assert.equal(r.offline, true);
+  assert.equal(s.token, '');
+  assert.deepEqual(seen, [{ url: 'https://nox.example/v1/auth/login', redirect: 'error' }]);
+});
+
+test('аккаунт: неполный ответ об успешном входе не меняет активный пропуск', async (t) => {
+  const s = new AccountSession({
+    file: tempFile(t),
+    serverUrl: 'https://nox.example',
+    fetchImpl: async () => Response.json({ account: { email: 'a@b.co' } }),
+  });
+  s.token = 'nox_fixture';
+  const r = await s.login('a@b.co', 'password1');
+  assert.equal(r.ok, false);
+  assert.match(r.error, /неполный ответ/);
+  assert.equal(s.token, 'nox_fixture');
+});
+
 test('аккаунт: отказ сервера показывается как есть, без секретов', async (t) => {
   const file = tempFile(t);
   const body = JSON.stringify({ error: { code: 'too_many', message: 'слишком много попыток, подождите 15 минут' } });

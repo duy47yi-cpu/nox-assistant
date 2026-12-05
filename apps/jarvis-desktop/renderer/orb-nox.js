@@ -349,6 +349,8 @@
       document.removeEventListener('visibilitychange', this._onVis);
       document.removeEventListener('jarvis:themechange', this._onTheme);
       window.removeEventListener('resize', this._onWinResize);
+      window.removeEventListener('blur', this._onBlur);
+      window.removeEventListener('focus', this._onFocus);
       if (reduceQuery && reduceQuery.removeEventListener) reduceQuery.removeEventListener('change', this._onReduce);
       if (this._ro) this._ro.disconnect();
       if (this._io) this._io.disconnect();
@@ -367,7 +369,10 @@
     // ── События, движение, часы ──────────────────────────────────────────
 
     _bind() {
+      this._blurred = false;
       this._onVis = () => this._sync();
+      this._onBlur = () => { this._blurred = true; this._sync(); };
+      this._onFocus = () => { this._blurred = false; this._sync(); };
       this._onWinResize = () => this._resize();
       this._onReduce = () => this._sync();
       this._onMotionAttr = () => this._sync();
@@ -376,6 +381,8 @@
       document.addEventListener('visibilitychange', this._onVis);
       document.addEventListener('jarvis:themechange', this._onTheme);
       window.addEventListener('resize', this._onWinResize);
+      window.addEventListener('blur', this._onBlur);
+      window.addEventListener('focus', this._onFocus);
       if (reduceQuery && reduceQuery.addEventListener) reduceQuery.addEventListener('change', this._onReduce);
       this._ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this._resize()) : null;
       if (this._ro) this._ro.observe(this.canvas);
@@ -412,7 +419,8 @@
     }
 
     _sync() {
-      const run = !this._still() && !document.hidden && this._visible && this.w > 1 && this.h > 1;
+      const idleBlurPause = this._blurred === true && this.state === 'idle';
+      const run = !this._still() && !document.hidden && !idleBlurPause && this._visible && this.w > 1 && this.h > 1;
       if (run && !this._raf) {
         this._last = performance.now();
         this._statAt = this._last;

@@ -174,6 +174,7 @@ async function runStep(cmd, step, deps) {
       workspace,
       ownerText: typeof deps.ownerText === 'string' ? deps.ownerText : '',
       ownerCommand: (deps.forceOwnerFalse === true || Boolean(cmd && (cmd.origin === 'ai' || cmd.origin === 'model'))) ? false : deps.ownerCommand === true,
+      localFast: (deps.forceOwnerFalse === true || Boolean(cmd && (cmd.origin === 'ai' || cmd.origin === 'model'))) ? false : deps.localFast === true,
       source: tool.source,
       ownerAllowed: typeof tool.ownerAllowed === 'function' && tool.ownerAllowed(args) === true,
       sessionAllow: new Set(),

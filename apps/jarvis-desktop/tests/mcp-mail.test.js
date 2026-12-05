@@ -140,6 +140,43 @@ test('http: ошибка сервера понятна', async () => {
   await assert.rejects(client.connect(), /ошибкой 500/);
 });
 
+test('http: сообщения MCP отправляются только на настроенный адрес', async () => {
+  const url = 'https://mcp.example/mcp';
+  const requests = [];
+  const client = new McpClient({ url, fetchImpl: async (target, init) => {
+    const { id, method } = JSON.parse(init.body);
+    requests.push({ target, redirect: init.redirect });
+    if (method === 'initialize') {
+      return Response.json({ jsonrpc: '2.0', id, result: { protocolVersion: '2025-06-18', capabilities: {} } });
+    }
+    return new Response(null, { status: 202 });
+  } });
+
+  await client.connect();
+  assert.deepEqual(requests, [{ target: url, redirect: 'error' }, { target: url, redirect: 'error' }]);
+});
+
+test('http: выключение MCP прерывает ожидающий запрос', async () => {
+  let signal;
+  const client = new McpClient({
+    url: 'https://mcp.example/mcp',
+    fetchImpl: async (_url, init) => {
+      signal = init.signal;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(new Response(null, { status: 503 })), 200);
+        signal.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(signal.reason);
+        }, { once: true });
+      });
+    },
+  });
+  const pending = client.request('tools/list', {});
+  client.close('сервис отключён');
+  await assert.rejects(pending, /сервис отключён/);
+  assert.equal(signal.aborted, true);
+});
+
 // ── почта
 
 const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'nox-mail-')), 'gmail.bin');

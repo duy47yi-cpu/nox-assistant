@@ -43,7 +43,7 @@ const PROTECTED_PROCS = new Set([
   'lsass', 'winlogon', 'fontdrvhost', 'dwm', 'memory compression', 'svchost',
 ]);
 
-const SECRET_ENV_RE = /^(?:NOX_|JARVIS_|DEEPSEEK_|TELEGRAM_|FISH_|OPENAI_|ANTHROPIC_|GEMINI_|CLAUDE_)/i;
+const SECRET_ENV_RE = /^(?:NOX_|JARVIS_|DEEPSEEK_|TELEGRAM_|FISH_|OPENAI_|ANTHROPIC_|GEMINI_|CLAUDE_|BRAVE_)/i;
 
 // Чистое окружение для терминальных команд: убираем ключи и секреты приложения.
 function safeChildEnv(baseEnv = process.env) {

@@ -188,6 +188,7 @@
 .lx-cmd-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 14px;
   flex: 1 1 auto;
   min-height: 0;
@@ -706,10 +707,197 @@
   padding-top: 6px;
 }
 
+.ae-cmd-trigger-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--lx-r-card);
+  background: var(--lx-bg-2);
+}
+
+.ae-cmd-trigger-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ae-cmd-trigger-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--lx-text-2);
+  font-size: 12px;
+}
+
+.ae-cmd-trigger-row input,
+.ae-cmd-trigger-row select {
+  min-width: 0;
+}
+
+.ae-cmd-trigger-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--lx-accent);
+}
+
+.lx-launch-panel {
+  gap: 12px;
+}
+
+.lx-launch-panel > * {
+  flex: 0 0 auto;
+}
+
+.lx-launch-controls,
+.lx-launch-event-bar {
+  align-items: center;
+}
+
+.lx-launch-controls .lx-cmd-select,
+.lx-launch-event-bar .lx-cmd-select {
+  width: auto;
+  min-width: 150px;
+}
+
+.lx-launch-event-bar .lx-cmd-input {
+  width: 190px;
+}
+
+.lx-launch-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lx-launch-stats > span {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--lx-r-pill);
+  background: var(--lx-bg-2);
+  color: var(--lx-text-2);
+  font-size: 12px;
+}
+
+.lx-launch-stats > span.is-warn {
+  border-color: rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+}
+
+.lx-launch-matrix {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 10px;
+}
+
+.lx-launch-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--lx-r-card);
+  background: var(--lx-card);
+}
+
+.lx-launch-card.is-disabled {
+  opacity: 0.62;
+}
+
+.lx-launch-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lx-launch-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  color: var(--lx-text-3);
+  font-size: 12px;
+}
+
+.lx-launch-name {
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--lx-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lx-launch-name:hover {
+  color: var(--lx-accent-glow);
+}
+
+.lx-launch-methods {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lx-launch-method {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--lx-r-input);
+  background: var(--lx-bg-2);
+}
+
+.lx-launch-method.is-active {
+  border-color: var(--lx-accent-glow);
+}
+
+.lx-launch-method-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.lx-launch-method .lx-cmd-check-item {
+  gap: 5px;
+  font-size: 11.5px;
+}
+
+.lx-launch-method input[type="checkbox"] {
+  flex: 0 0 auto;
+  accent-color: var(--lx-accent);
+}
+
+.lx-launch-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  color: var(--lx-text-3);
+  font-size: 11.5px;
+}
+
 .lx-launch-table {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  max-height: 280px;
   overflow-y: auto;
   padding-right: 6px;
 }
@@ -771,6 +959,15 @@
   .lx-cmd-workspace.has-inspector {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(150px, 1fr) minmax(180px, 1.1fr);
+  }
+
+  .ae-cmd-trigger-fields,
+  .lx-launch-matrix {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lx-launch-card-head {
+    flex-direction: column;
   }
 
   .lx-launch-row {

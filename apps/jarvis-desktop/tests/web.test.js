@@ -73,6 +73,7 @@ test('web_search: парсит результаты, uddg-редирект и с
   ]);
   assert.equal(calls[0].url, `https://html.duckduckgo.com/html/?q=${encodeURIComponent('кошки')}`);
   assert.equal(calls[0].options.headers['User-Agent'], UA);
+  assert.equal(calls.length, 1);
 });
 
 test('web_search: не больше 5 результатов; пустая выдача — ok:true с пустым списком', async () => {
@@ -119,6 +120,29 @@ test('web_search: пока основной поиск ограничен, сл�
   assert.equal((await search.run({ query: 'словарь терминов' })).ok, true);
   assert.equal(calls.length, 3);
   assert.match(calls[2].url, /bing\.com\/search/);
+});
+
+test('web_search: медленная выдача не держит резерв до своего таймаута', async () => {
+  let primaryCancelled = false;
+  let backupBeforeTimeout = false;
+  const { fetchImpl } = recordingFetch((url, { signal }) => {
+    if (url.includes('duckduckgo')) {
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          primaryCancelled = true;
+          reject(signal.reason);
+        }, { once: true });
+      });
+    }
+    backupBeforeTimeout = !primaryCancelled;
+    return response({ body: RSS_NEWS });
+  });
+  const search = toolByName(webTools({ fetchImpl, timeoutMs: 1500 }), 'web_search');
+  const result = await search.run({ query: 'тест задержки' });
+  assert.equal(result.ok, true);
+  assert.equal(result.data.results[0].url, 'https://example.org/article');
+  assert.equal(backupBeforeTimeout, true);
+  assert.equal(primaryCancelled, true);
 });
 
 test('web_search: блокировка и сбой резерва не выдаются за пустую выдачу', async () => {

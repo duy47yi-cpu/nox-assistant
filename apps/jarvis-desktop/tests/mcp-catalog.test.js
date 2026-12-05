@@ -329,28 +329,14 @@ test('FEATURED: окно «Популярные» берёт записи кат
   assertNoSecrets(JSON.stringify(FEATURED), 'витрина');
 });
 
-test('окно «Популярные» сверено с каталогом: id, команда и аргументы не разошлись, секретов нет', () => {
-  const source = fs.readFileSync(path.join(APP, 'renderer', 'connections.js'), 'utf8');
-  // Список размечен комментариями, чтобы тест не читал чужие данные окна.
-  const block = source.match(/\/\/ ── начало списка популярных([\s\S]*?)\/\/ ── конец списка популярных/);
-  assert.ok(block, 'в renderer/connections.js нет размеченного списка популярных');
-  const items = [...block[1].matchAll(/\{\s*id:\s*'([^']+)',\s*title:\s*'([^']+)',\s*hint:\s*'[^']*',\s*target:\s*'([^']+)',\s*args:\s*'([^']*)'\s*\}/g)]
-    .map((match) => ({ id: match[1], title: match[2], target: match[3], args: match[4] }));
-  assert.ok(items.length > 0, 'список популярных пуст');
-  assert.equal(new Set(items.map((item) => item.id)).size, items.length, 'в популярных повторяются id');
-  for (const item of items) {
-    const entry = getCatalogEntry(item.id);
-    assert.ok(entry, 'в популярных есть «' + item.id + '», которого нет в каталоге');
-    assert.ok(item.title.trim(), item.id + ': пустая подпись');
-    // Кнопка «Добавить» не должна подставлять ключи: в популярные попадают только записи без env.
-    assert.equal(entry.envKeys.length, 0, item.id + ': сервис с ключами не место в популярных');
-    assert.equal(entry.verified, true, item.id + ': непроверенный сервис не место в популярных');
-    const config = toServerConfig(entry);
-    assert.equal(config.command, item.target, item.id + ': команда в окне разошлась с каталогом');
-    assert.equal(config.args.join(' '), item.args, item.id + ': аргументы в окне разошлись с каталогом');
-  }
-  assert.match(source, /api\.mcpAdd\(/, 'кнопка «Добавить» должна вызывать mcpAdd');
-  assert.ok(source.includes('Популярные'), 'нет подписи раздела «Популярные»');
+test('Aether: витрина «Популярные» приходит из mcpState и подключается через mcpAdd', () => {
+  assert.match(VIEW_TEXT, /bridge\.call\('mcpState'\)/, 'витрина должна приходить через мост mcpState');
+  assert.match(VIEW_TEXT, /mcpRes\.catalog/, 'ответ mcpState должен заполнять витрину');
+  assert.match(VIEW_TEXT, /featuredCatalog/, 'компонент должен хранить полученную витрину');
+  assert.match(VIEW_TEXT, /connectService\(item\.id, target, argsText\)/, 'витрина должна использовать общий mcpAdd');
+  assert.match(VIEW_TEXT, /bridge\.call\('mcpAdd', name, target, argsText/, 'подключение идёт через mcpAdd');
+  assert.match(VIEW_TEXT, /Внешние сервисы/, 'нет подписи витрины');
+  assertNoSecrets(VIEW_TEXT, 'renderer/aether/components/mcp-view.js');
 });
 
 test('значки: mcp-logos.js — снимок всех 75 сервисов, лицензия CC0 и наши монограммы', () => {

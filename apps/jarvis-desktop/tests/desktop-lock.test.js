@@ -148,7 +148,7 @@ test('составные руки desktop_click и desktop_type тоже под 
   assert.ok(onAction.includes('desktop_click') && onAction.includes('desktop_type'), `хук Esc: ${onAction.join(', ')}`);
 });
 
-test('защита окон Electron: запрет window.open, блокировка внешней навигации и предохранитель цикла падений', () => {
+test('защита окон Electron: запрет window.open, переходов между документами и предохранитель цикла падений', () => {
   const { describeDeniedUrl, createWindowOpenHandler, createCrashLoopGuard, attachWindowGuards } = require('../src/control/stop');
 
   assert.equal(describeDeniedUrl('https://evil.example/secret?token=123#frag'), 'https://evil.example/secret');
@@ -190,15 +190,45 @@ test('защита окон Electron: запрет window.open, блокиров
   attachWindowGuards(fakeWin, { log: (m) => logs.push(m) });
   assert.deepEqual(handlers.windowOpen({ url: 'https://evil.example/' }), { action: 'deny' });
 
-  let prevented = false;
-  handlers['will-navigate']({ preventDefault: () => { prevented = true; } }, 'https://evil.example/phish');
-  assert.equal(prevented, true, 'внешняя навигация блокируется');
-
-  let filePrevented = false;
-  handlers['will-navigate']({ preventDefault: () => { filePrevented = true; } }, 'file:///D:/nox-release/renderer/index.html');
-  assert.equal(filePrevented, false, 'локальный file:// разрешён');
+  for (const [event, url] of [
+    ['will-frame-navigate', 'https://example.com/page'],
+    ['will-frame-navigate', 'file:///tmp/example.html'],
+    ['will-redirect', 'https://example.com/redirect'],
+  ]) {
+    let prevented = false;
+    handlers[event]({ url, preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, true, `${event} блокирует ${url}`);
+  }
 
   handlers['render-process-gone']({}, { reason: 'crashed', exitCode: 1 });
   assert.equal(reloaded, 1, 'первое падение перезагружает окно');
+});
+
+test('IPC окна Electron принимает только его собственный основной документ', () => {
+  const path = require('node:path');
+  const { pathToFileURL } = require('node:url');
+  const { isTrustedWindowFrame } = require('../src/control/stop');
+  const page = path.resolve('renderer', 'test page.html');
+  const url = pathToFileURL(page).href;
+  const mainFrame = { url: `${url}#section` };
+  const contents = { mainFrame };
+  const win = { webContents: contents, isDestroyed: () => false };
+  const send = (sender = contents, senderFrame = mainFrame) => ({ sender, senderFrame });
+
+  assert.equal(isTrustedWindowFrame(send(), win, page), true);
+  assert.equal(isTrustedWindowFrame(send({ mainFrame }), win, page), false);
+  assert.equal(isTrustedWindowFrame(send(contents, { url }), win, page), false);
+  assert.equal(isTrustedWindowFrame(send(contents, null), win, page), false);
+  assert.equal(isTrustedWindowFrame(send(), { ...win, isDestroyed: () => true }, page), false);
+  mainFrame.url = pathToFileURL(path.resolve('renderer', 'another.html')).href;
+  assert.equal(isTrustedWindowFrame(send(), win, page), false);
+  if (process.platform === 'win32') {
+    const lowerDrivePage = page.replace(/^[A-Z]:/, (drive) => drive.toLowerCase());
+    const upperDriveUrl = url.replace(/^file:\/\/\/([a-z]):/i, (_, d) => `file:///${d.toUpperCase()}:`);
+    mainFrame.url = `${upperDriveUrl}#chat`;
+    assert.equal(isTrustedWindowFrame(send(), win, lowerDrivePage), true);
+    mainFrame.url = `${upperDriveUrl}?evil=1`;
+    assert.equal(isTrustedWindowFrame(send(), win, lowerDrivePage), false);
+  }
 });
 

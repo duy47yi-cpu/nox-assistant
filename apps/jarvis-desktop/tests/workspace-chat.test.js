@@ -63,6 +63,22 @@ test('проверка перед контрольной планируется 
   assert.equal(examReminderText(reminder, file, Date.parse(reminder.studyExam.at)), '');
 });
 
+test('учёба сохраняет частичный ответ без подсказки и не закрывает упражнение', (t) => {
+  const { opts } = setup(t);
+  const tool = studyTool(path.join(opts.dataDir, 'study.json'));
+  const start = tool.run({ action: 'start', topic: 'Английский', exercise: 'Заполни пять пропусков подходящими глаголами.' }, { runId: 'start', ownerText: 'Давай упражнение' });
+  const ownerText = '1. get\n2. use\n3. не знаю\nдавай пока эти три';
+  const args = { action: 'review', exerciseId: start.data.id, attempt: ownerText, outcome: 'correct', feedback: 'Первый ответ верный.' };
+  const first = tool.run(args, { runId: 'first', ownerText });
+  assert.equal(first.ok, true, first.summary);
+  assert.equal(first.data.latest.outcome, 'incomplete');
+  assert.equal(first.data.latest.hint, '');
+  assert.equal(tool.verify(args, first).status, 'confirmed');
+  const next = tool.run({ ...args, outcome: 'incorrect', hint: 'Проверь сочетание слов. '.repeat(30) }, { runId: 'second', ownerText });
+  assert.equal(next.ok, true, next.summary);
+  assert.equal(next.data.latest.hint, '');
+});
+
 test('учебный прогресс по темам различает помощь, закрывает ошибку независимой проверкой и предлагает усложнение', (t) => {
   const { opts } = setup(t);
   const file = path.join(opts.dataDir, 'study.json');

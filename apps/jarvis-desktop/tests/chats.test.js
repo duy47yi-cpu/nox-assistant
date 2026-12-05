@@ -172,3 +172,32 @@ test('ChatStorage: миграция v1 → v2, запись только акт�
   storage3.save(book3, { deletedIds: ['old-0'] });
   assert.equal(fs.existsSync(inactiveFile), false, 'файл закрытого чата удалён');
 });
+
+test('ChatStorage сохраняет исходные байты повреждённого файла перед первой заменой', (t) => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { ChatStorage } = require('../src/chats/book');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nox-chat-damaged-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  for (const scope of ['catalog', 'history']) {
+    const storage = new ChatStorage(path.join(root, scope, 'conversation.json'));
+    const first = storage.load();
+    first.active().history.push(said('Сообщение до сбоя'));
+    storage.save(first);
+    const damagedFile = scope === 'catalog' ? storage.indexFile : storage.chatFile(first.activeId);
+    const original = Buffer.from('{"history":[{"content":"Запись до сбоя"}');
+    fs.writeFileSync(damagedFile, original);
+
+    const reopened = storage.load();
+    reopened.active().history.push(said('Новое сообщение'));
+    storage.save(reopened);
+    storage.save(reopened);
+    const dir = path.dirname(damagedFile);
+    const copies = fs.readdirSync(dir).filter((name) => name.startsWith(`${path.basename(damagedFile)}.damaged-`));
+    assert.equal(copies.length, 1, scope);
+    assert.deepEqual(fs.readFileSync(path.join(dir, copies[0])), original);
+    assert.deepEqual(storage.load().active().history, [said('Новое сообщение')]);
+  }
+});

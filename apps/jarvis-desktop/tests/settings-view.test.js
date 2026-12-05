@@ -1,134 +1,49 @@
 'use strict';
 
-// «Настройки» без Electron: навигация/поиск/чипы (settings-nav.js), карточки модели и сферы
-// (nox-settings.js) в песочнице с маленьким DOM, плюс статические контракты разметки:
-// ни одна прежняя настройка не потеряна, новые поля ядра на месте.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { normalizeQuickHotkey } = require('../src/control/quick-hotkey');
 
-const RENDERER = path.join(__dirname, '..', 'renderer');
-const read = (file) => fs.readFileSync(path.join(RENDERER, file), 'utf8');
-const NAV_SOURCE = read('settings-nav.js');
-const SETTINGS_SOURCE = read('nox-settings.js');
+const APP = path.join(__dirname, '..');
+const SETTINGS_SOURCE = fs.readFileSync(path.join(APP, 'renderer/aether/components/settings-view.js'), 'utf8');
+const AI_MODAL_SOURCE = fs.readFileSync(path.join(APP, 'renderer/aether/components/ai-modal.js'), 'utf8');
 
-// ── крошечный DOM: только то, что используют два модуля ─────────────────────
-
-const kebab = (key) => String(key).replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
-
-function parseCompound(text) {
-  const out = { tag: null, id: null, classes: [], attrs: [] };
-  let rest = String(text || '').trim();
-  const tag = /^[a-zA-Z][\w-]*/.exec(rest);
-  if (tag) {
-    out.tag = tag[0].toLowerCase();
-    rest = rest.slice(tag[0].length);
-  }
-  const re = /(?:\.([\w-]+))|(?:#([\w-]+))|(?:\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]+)))?\])/g;
-  let m;
-  while ((m = re.exec(rest))) {
-    if (m[1]) out.classes.push(m[1]);
-    else if (m[2]) out.id = m[2];
-    else out.attrs.push([m[3], m[4] !== undefined ? m[4] : m[5] !== undefined ? m[5] : m[6]]);
-  }
-  return out;
+function descendants(root) {
+  return (root.children || []).filter((child) => child instanceof FakeNode).flatMap((child) => [child, ...descendants(child)]);
 }
 
-function matchCompound(node, compound) {
-  if (!node || typeof node === 'string') return false;
-  if (compound.tag && node.tagName.toLowerCase() !== compound.tag) return false;
-  if (compound.id && node.getAttribute('id') !== compound.id) return false;
-  for (const name of compound.classes) if (!node.classList.contains(name)) return false;
-  for (const [name, expected] of compound.attrs) {
-    const actual = node.getAttribute(name);
-    if (actual === null) return false;
-    if (expected !== undefined && actual !== expected) return false;
+function matches(node, selector) {
+  const parts = selector.trim().split(/\s+/);
+  const simple = (el, part) => {
+    if (!(el instanceof FakeNode)) return false;
+    if (part.startsWith('.')) return el.classList.contains(part.slice(1));
+    if (part.startsWith('#')) return el.id === part.slice(1);
+    return el.tagName.toLowerCase() === part.toLowerCase();
+  };
+  if (!simple(node, parts.at(-1))) return false;
+  let current = node.parent;
+  for (let i = parts.length - 2; i >= 0; i -= 1) {
+    while (current && !simple(current, parts[i])) current = current.parent;
+    if (!current) return false;
+    current = current.parent;
   }
   return true;
 }
 
-function descendants(root, out = []) {
-  for (const kid of root.children || []) {
-    if (!kid || typeof kid === 'string') continue;
-    out.push(kid);
-    descendants(kid, out);
-  }
-  return out;
-}
-
-function splitGroups(selector) {
-  return String(selector).split(',').map((part) => part.trim()).filter(Boolean);
-}
-
-function queryAll(root, selector) {
-  const found = [];
-  const seen = new Set();
-  const push = (node) => {
-    if (!node || seen.has(node)) return;
-    seen.add(node);
-    found.push(node);
-  };
-  for (const group of splitGroups(selector)) {
-    const direct = /^:scope\s*>\s*/.test(group);
-    const body = direct ? group.replace(/^:scope\s*>\s*/, '') : group;
-    const parts = body.split(/\s+/).filter(Boolean).map(parseCompound);
-    if (!parts.length) continue;
-    if (direct) {
-      for (const kid of root.children || []) {
-        if (matchCompound(kid, parts[0])) push(kid);
-      }
-      continue;
-    }
-    for (const node of descendants(root)) {
-      // Последняя часть — сам узел, предыдущие — ближайшие предки в порядке селектора.
-      if (!matchCompound(node, parts[parts.length - 1])) continue;
-      let current = node.parent || null;
-      let ok = true;
-      for (let i = parts.length - 2; i >= 0; i -= 1) {
-        let ancestor = current;
-        while (ancestor && !matchCompound(ancestor, parts[i])) ancestor = ancestor.parent || null;
-        if (!ancestor) { ok = false; break; }
-        current = ancestor.parent || null;
-      }
-      if (ok) push(node);
-    }
-  }
-  return found;
-}
-
 class FakeClassList {
   constructor(node) { this.node = node; }
-
-  _items() {
-    return String(this.node.getAttribute('class') || '').split(/\s+/).filter(Boolean);
-  }
-
-  _write(items) {
-    this.node.setAttribute('class', items.join(' '));
-  }
-
-  add(...names) {
-    const items = this._items();
-    for (const name of names) if (!items.includes(name)) items.push(name);
-    this._write(items);
-  }
-
-  remove(...names) {
-    this._write(this._items().filter((item) => !names.includes(item)));
-  }
-
-  contains(name) {
-    return this._items().includes(name);
-  }
-
+  values() { return String(this.node.attributes.class || '').split(/\s+/).filter(Boolean); }
+  add(...names) { this.node.attributes.class = [...new Set([...this.values(), ...names])].join(' '); }
+  remove(...names) { this.node.attributes.class = this.values().filter((name) => !names.includes(name)).join(' '); }
+  contains(name) { return this.values().includes(name); }
   toggle(name, force) {
-    const has = this.contains(name);
-    const want = force === undefined ? !has : Boolean(force);
-    if (want && !has) this.add(name);
-    if (!want && has) this.remove(name);
-    return want;
+    const next = force === undefined ? !this.contains(name) : Boolean(force);
+    if (next) this.add(name);
+    else this.remove(name);
+    return next;
   }
 }
 
@@ -136,649 +51,473 @@ class FakeNode {
   constructor(tag) {
     this.tagName = String(tag).toUpperCase();
     this.children = [];
+    this.parent = null;
     this.attributes = {};
-    this.listeners = {};
-    this.textContent = '';
+    this.listeners = new Map();
+    this.classList = new FakeClassList(this);
+    this.dataset = new Proxy({}, {
+      get: (_target, key) => this.getAttribute(`data-${String(key).replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`) ?? undefined,
+      set: (_target, key, value) => { this.setAttribute(`data-${String(key).replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, value); return true; },
+    });
+    this.style = {};
     this.hidden = false;
     this.disabled = false;
     this.checked = false;
+    this.selected = false;
     this.value = '';
     this.type = '';
     this.title = '';
-    this.open = false;
-    this.parent = null;
-    this.style = {};
+    this.placeholder = '';
     this.scrollTop = 0;
-    this.focusCount = 0;
-    this._top = 1000;
-    this.classList = new FakeClassList(this);
-    this.dataset = new Proxy({}, {
-      get: (_target, key) => {
-        const value = this.getAttribute('data-' + kebab(String(key)));
-        return value === null ? undefined : value;
-      },
-      set: (_target, key, value) => {
-        this.setAttribute('data-' + kebab(String(key)), String(value));
-        return true;
-      },
-      deleteProperty: (_target, key) => {
-        this.removeAttribute('data-' + kebab(String(key)));
-        return true;
-      },
-    });
+    this.options = [];
+    this._text = '';
+    this.isConnected = false;
   }
-
-  get id() { return this.getAttribute('id') || ''; }
-
-  set id(value) { this.setAttribute('id', String(value)); }
-
-  get className() { return this.getAttribute('class') || ''; }
-
-  set className(value) { this.setAttribute('class', String(value)); }
-
-  setAttribute(name, value) {
-    this.attributes[name] = String(value);
-  }
-
-  getAttribute(name) {
-    return name in this.attributes ? this.attributes[name] : null;
-  }
-
-  removeAttribute(name) {
-    delete this.attributes[name];
-  }
-
-  hasAttribute(name) {
-    return name in this.attributes;
-  }
-
-  append(...kids) {
-    for (const kid of kids) {
-      if (kid === undefined || kid === null) continue;
-      if (typeof kid === 'object' && kid.parent) {
-        kid.parent.children = kid.parent.children.filter((item) => item !== kid);
+  get value() { return this._value ?? ''; }
+  set value(value) { this._value = String(value ?? ''); }
+  get id() { return this.attributes.id || ''; }
+  set id(value) { this.attributes.id = String(value); }
+  get className() { return this.attributes.class || ''; }
+  set className(value) { this.attributes.class = String(value); }
+  get childElementCount() { return this.children.filter((child) => child instanceof FakeNode).length; }
+  get firstElementChild() { return this.children.find((child) => child instanceof FakeNode) || null; }
+  get textContent() { return this._text + this.children.map((child) => child.textContent).join(''); }
+  set textContent(value) { this.children = []; this._text = String(value ?? ''); }
+  append(...nodes) {
+    for (const node of nodes) {
+      if (node == null) continue;
+      if (typeof node === 'string') this._text += node;
+      else {
+        node.remove();
+        node.parent = this;
+        this.children.push(node);
       }
-      if (typeof kid === 'object') kid.parent = this;
-      this.children.push(kid);
     }
   }
-
-  appendChild(kid) {
-    this.append(kid);
-    return kid;
+  add(node) {
+    this.options.push(node);
+    this.append(node);
+    if (node.selected) this._value = node.value;
+    return node;
   }
-
-  replaceChildren(...kids) {
-    for (const kid of this.children) if (kid && typeof kid === 'object') kid.parent = null;
+  replaceChildren(...nodes) {
+    for (const child of this.children) child.parent = null;
     this.children = [];
-    this.append(...kids);
+    this.options = [];
+    this._text = '';
+    this.append(...nodes);
   }
-
   remove() {
     if (!this.parent) return;
-    this.parent.children = this.parent.children.filter((item) => item !== this);
+    this.parent.removeChild(this);
     this.parent = null;
   }
-
+  removeChild(node) {
+    this.children = this.children.filter((child) => child !== node);
+    this.options = this.options.filter((item) => item !== node);
+  }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return Object.hasOwn(this.attributes, name) ? this.attributes[name] : null; }
+  hasAttribute(name) { return Object.hasOwn(this.attributes, name); }
+  removeAttribute(name) { delete this.attributes[name]; }
   addEventListener(type, fn) {
-    (this.listeners[type] = this.listeners[type] || []).push(fn);
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(fn);
   }
-
   fire(type, event = {}) {
-    for (const fn of [...(this.listeners[type] || [])]) fn(event);
+    return [...(this.listeners.get(type) || [])].map((fn) => fn({ target: this, preventDefault() {}, stopPropagation() {}, ...event }));
   }
-
-  querySelector(selector) {
-    return queryAll(this, selector)[0] || null;
+  click() { if (!this.disabled) this.fire('click'); }
+  focus() { this.focused = true; }
+  querySelectorAll(selector) { return descendants(this).filter((node) => matches(node, selector)); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  contains(node) {
+    for (let current = node; current; current = current.parent) if (current === this) return true;
+    return false;
   }
-
-  querySelectorAll(selector) {
-    return queryAll(this, selector);
-  }
-
-  closest(selector) {
-    const groups = splitGroups(selector).map(parseCompound);
-    let node = this;
-    while (node) {
-      if (groups.some((compound) => matchCompound(node, compound))) return node;
-      node = node.parent || null;
-    }
-    return null;
-  }
-
-  focus() { this.focusCount += 1; }
-
-  blur() {}
-
-  scrollTo({ top } = {}) { this.scrollTop = Number(top) || 0; }
-
-  getBoundingClientRect() {
-    return { top: this._top, left: 0, width: 0, height: 0 };
-  }
-}
-
-function findById(root, id) {
-  for (const node of [root, ...descendants(root)]) {
-    if (node.getAttribute && node.getAttribute('id') === id) return node;
-  }
-  return null;
+  getBoundingClientRect() { return { width: 800, height: 600, left: 0, top: 0 }; }
 }
 
 function makeDocument() {
-  const html = new FakeNode('html');
-  const body = new FakeNode('body');
-  html.append(body);
-  const listeners = {};
-  const document = {
-    readyState: 'complete',
-    documentElement: html,
-    body,
-    head: { append() {} },
+  const doc = {
+    documentElement: new FakeNode('html'),
+    body: new FakeNode('body'),
+    activeElement: null,
+    listeners: new Map(),
     createElement: (tag) => new FakeNode(tag),
-    getElementById: (id) => findById(html, id),
-    querySelector: (selector) => queryAll(html, selector)[0] || null,
-    querySelectorAll: (selector) => queryAll(html, selector),
+    createElementNS: (_ns, tag) => new FakeNode(tag),
+    createTextNode: (text) => { const node = new FakeNode('#text'); node.textContent = text; return node; },
+    getElementById(id) { return [doc.documentElement, ...descendants(doc.documentElement)].find((node) => node.id === id) || null; },
+    querySelector(selector) { return matches(doc.documentElement, selector) ? doc.documentElement : descendants(doc.documentElement).find((node) => matches(node, selector)) || null; },
+    querySelectorAll(selector) { return descendants(doc.documentElement).filter((node) => matches(node, selector)); },
     addEventListener(type, fn) {
-      (listeners[type] = listeners[type] || []).push(fn);
+      if (!doc.listeners.has(type)) doc.listeners.set(type, []);
+      doc.listeners.get(type).push(fn);
     },
-    removeEventListener(type, fn) {
-      listeners[type] = (listeners[type] || []).filter((item) => item !== fn);
-    },
-    dispatchEvent(event) {
-      for (const fn of listeners[event.type] || []) fn(event);
+    removeEventListener(type, fn) { doc.listeners.set(type, (doc.listeners.get(type) || []).filter((item) => item !== fn)); },
+    dispatchEvent(event) { for (const fn of doc.listeners.get(event.type) || []) fn(event); },
+  };
+  doc.documentElement.dataset.theme = 'dark';
+  doc.documentElement.dataset.animations = 'on';
+  doc.body.parent = doc.documentElement;
+  doc.documentElement.children.push(doc.body);
+  return doc;
+}
+
+function setup({ settings = {}, tier = 'fast', tierResult = true, tierError = '' } = {}) {
+  const document = makeDocument();
+  const calls = [];
+  const toasts = [];
+  const saved = new Map();
+  const look = {};
+  const orbConfigs = new Map([
+    ['nox:wire', { speed: 0.5 }],
+    ['nox:nox', { speed: 0.3 }],
+    ['aether:astrolabe', { speed: 0.5 }],
+    ['aether:horizon', { speed: 0.5 }],
+    ['aether:aperture', { speed: 0.5 }],
+    ['aether:mercury', { speed: 0.5 }],
+  ]);
+  const snapshot = {
+    activeId: 'nox:wire',
+    colorMode: 'theme',
+    activeSpec: { name: 'Проволока', systemLabel: 'Nox', fields: [{ key: 'speed', label: 'Скорость', kind: 'range', min: 0, max: 1, step: 0.05 }], presets: {} },
+    activeSettings: orbConfigs.get('nox:wire'),
+    orbs: [
+      { id: 'nox:wire', name: 'Проволока', systemLabel: 'Nox', variant: 'wire', subtitle: 'Тонкая сетка' },
+      { id: 'nox:nox', name: 'Точки', systemLabel: 'Nox', variant: 'nox', subtitle: 'Точечная сфера' },
+    ],
+  };
+  class Option {
+    constructor(text, value) { this.text = String(text); this.value = String(value); this.selected = false; this.parent = null; }
+    remove() { if (this.parent) this.parent.options = this.parent.options.filter((item) => item !== this); this.parent = null; }
+    get textContent() { return this.text; }
+  }
+  class Event {
+    constructor(type) { this.type = type; }
+  }
+  const theme = {
+    ALL_IDS: ['dark', 'light', 'paper'],
+    LIGHT_THEMES: ['light', 'paper'],
+    ACCENTS: [{ id: 'theme', name: 'По теме', light: '#14203B', dark: '#14203B' }],
+    FXS: { stars: ['Звёзды'] },
+    ART_BGS: {},
+    BGS: { theme: ['По теме'], solid: ['Плотный'] },
+    BLURS: {}, PANELS: {}, ROUNDS: {}, WIN_RADII: {}, BG_BLURS: {},
+    FONTS: { ui: {}, head: {}, reply: {}, mono: {} },
+    SIZES: { m: ['Средний'] },
+    FONT_PAIRS: [],
+    getAccent: () => 'theme',
+    getAccentInfo: () => ({ applied: '', adjusted: false }),
+    getLook: () => ({ ...look }),
+    setLook: (patch) => Object.assign(look, patch),
+    apply: (id) => { document.documentElement.dataset.theme = id; saved.set('theme', id); },
+    setAccent: (id) => saved.set('accent', id),
+    normHex: (value) => value,
+    sanitizeLook: (value) => value,
+    resetAppearance() {}, resetToTheme() {},
+  };
+  const library = {
+    COLOR_MODES: [],
+    getSnapshot: () => snapshot,
+    subscribe: () => () => {},
+    setActive(id) {
+      if (!orbConfigs.has(id)) return false;
+      snapshot.activeId = id;
+      snapshot.activeSpec = { ...snapshot.activeSpec, name: id === 'nox:nox' ? 'Точки' : 'Проволока' };
+      snapshot.activeSettings = orbConfigs.get(id);
+      saved.set('orb', id);
       return true;
     },
+    setColorMode(id) { snapshot.colorMode = id; saved.set('orbColor', id); },
+    applyPreset() {}, resetOrb() {},
+    updateSettings(id, patch) { Object.assign(orbConfigs.get(id), patch); saved.set(`${id}:settings`, { ...orbConfigs.get(id) }); },
+    mount: () => ({ destroy() {}, applySettings() {}, setState() {}, setVoice() {}, pulse() {} }),
   };
-  return { document, html, body, listeners };
-}
-
-const node = (tag, attrs = {}, ...children) => {
-  const result = new FakeNode(tag);
-  for (const [name, value] of Object.entries(attrs)) {
-    if (value !== undefined && value !== null) result.setAttribute(name, String(value));
-  }
-  if (Object.prototype.hasOwnProperty.call(attrs, 'hidden') && attrs.hidden !== undefined) result.hidden = true;
-  for (const child of children.flat()) result.append(child);
-  return result;
-};
-
-const textOf = (value) => {
-  if (!value) return '';
-  if (typeof value === 'string') return value;
-  let out = value.textContent ? value.textContent : '';
-  for (const kid of value.children || []) out += textOf(kid);
-  return out;
-};
-
-const withId = (tag, id, attrs = {}) => node(tag, { ...attrs, id });
-const withText = (nodeValue, text) => {
-  nodeValue.textContent = text;
-  return nodeValue;
-};
-
-// ── settings-nav.js: навигация, поиск и чипы ───────────────────────────────
-
-const NAV_SECTIONS = [
-  ['settings-ai', 'ai', 'ИИ и провайдеры', ['Модель', 'Мышление']],
-  ['settings-mode', 'security', 'Режим доступа', ['Полный доступ']],
-  ['mailSettings', 'security', 'Почта Gmail', ['Подключение']],
-  ['answers', 'voice', 'Ответы', ['Громкость голоса', 'Скорость речи']],
-  ['window', 'general', 'Окно и уведомления', ['Тихий режим']],
-  ['memorySettings', 'voice', 'Память', ['Что Джарвис помнит о вас и о работе.']],
-  ['remindersSettings', 'voice', 'Напоминания', ['Ближайшие напоминания этого пространства.']],
-  ['extensionsSettings', 'security', 'Расширения', ['История буфера']],
-  ['look', 'look', 'Вид', ['Тема', 'Шрифт интерфейса']],
-  ['settings-sphere', 'sphere', 'Сфера Nox — предпросмотр', ['Вид сферы', 'Размер']],
-  ['folder', 'general', 'Рабочая папка', ['Подключённые папки']],
-  ['settings-model', 'ai', 'Модель и связь', ['Проверить снова']],
-  ['chat', 'general', 'Разговор', ['Очистить переписку']],
-];
-
-function makeNavDom() {
-  const { document, body } = makeDocument();
-  const view = node('section', { class: 'view view-settings' });
-  const nav = withId('aside', 'setNav');
-  const searchWrap = node('div');
-  const search = withId('input', 'setSearch');
-  searchWrap.append(search);
-  const chips = withId('div', 'setChips', { role: 'group' });
-  const chipsButtons = [['all', 'Все'], ['ai', 'ИИ'], ['look', 'Вид'], ['voice', 'Голос']].map(([id, text]) => {
-    const button = node('button', { class: 'nox-chip-filter', 'data-set-chip': id });
-    button.textContent = text;
-    chips.append(button);
-    return button;
-  });
-  const list = withId('ul', 'setNavList');
-  nav.append(searchWrap, chips, withId('p', 'setNavHead'), list);
-  const main = withId('div', 'setMain');
-  main._top = 0;
-  const page = withId('div', 'settingsPage', { class: 'page settings' });
-  const noMatches = withId('p', 'setNoMatches', { class: 'nox-set-empty is-hidden' });
-  main.append(page, noMatches);
-  view.append(nav, main);
-  body.append(view);
-
-  const sections = NAV_SECTIONS.map(([id, cat, title, rows]) => {
-    const section = node('section', { class: 'set-section', id, 'data-cat': cat });
-    section.append(withText(node('h2', { class: 'set-title' }), title));
-    for (const rowText of rows) {
-      const row = node('label', { class: 'set-row' });
-      row.append(withText(node('span', { class: 'set-name' }), rowText));
-      section.append(row);
-    }
-    page.append(section);
-    return section;
-  });
-  return { document, body, view, nav, search, chips, chipsButtons, list, main, page, noMatches, sections };
-}
-
-function runNav(dom) {
-  const window = { matchMedia: () => ({ matches: false }) };
-  const sandbox = {
-    document: dom.document,
-    window,
-    requestAnimationFrame: (fn) => { fn(); return 1; },
-    console: { warn() {} },
-  };
-  vm.runInNewContext(NAV_SOURCE, sandbox, { filename: 'settings-nav.js' });
-  return window.NoxSettingsNav;
-}
-
-const catOfPage = (page) => page.children.map((section) => section.dataset.cat);
-const visibleSections = (dom) => dom.sections.filter((section) => !section.classList.contains('set-cat-hidden'));
-const navButtons = (dom) => dom.list.children.map((li) => li.children[0]);
-
-test('навигация: шесть категорий в утверждённом порядке, первая активна', () => {
-  const dom = makeNavDom();
-  const api = runNav(dom);
-  const buttons = navButtons(dom);
-  assert.deepEqual(buttons.map((b) => b.dataset.cat), ['general', 'ai', 'voice', 'look', 'sphere', 'security']);
-  assert.deepEqual(buttons.map((b) => textOf(b)), ['Общие', 'ИИ и провайдеры', 'Голос и память', 'Внешний вид', 'Сфера Nox', 'Безопасность']);
-  assert.equal(buttons[0].getAttribute('aria-current'), 'true');
-  assert.equal(buttons.slice(1).some((b) => b.getAttribute('aria-current') === 'true'), false);
-  // Карточки разложены по порядку категорий, внутри категории — как были.
-  const cats = catOfPage(dom.page);
-  assert.deepEqual(cats, ['general', 'general', 'general', 'ai', 'ai', 'voice', 'voice', 'voice', 'look', 'sphere', 'security', 'security', 'security']);
-  assert.equal(api.getState().q, '');
-  assert.equal(api.getState().chip, 'all');
-});
-
-test('поиск: прячет неподходящие карточки и строки, «ничего не найдено» честно', () => {
-  const dom = makeNavDom();
-  runNav(dom);
-  dom.search.value = 'громкость';
-  dom.search.fire('input');
-  const answers = dom.sections.find((section) => section.querySelector('.set-title').textContent === 'Ответы');
-  assert.equal(answers.classList.contains('set-cat-hidden'), false, 'карточка со совпадением видна');
-  const rows = answers.children.filter((child) => child.classList.contains('set-row'));
-  assert.equal(rows[0].classList.contains('set-filtered'), false, 'строка «Громкость голоса» видна');
-  assert.equal(rows[1].classList.contains('set-filtered'), true, 'строка «Скорость речи» отфильтрована');
-  const look = dom.sections.find((section) => section.dataset.cat === 'look');
-  assert.equal(look.classList.contains('set-cat-hidden'), true);
-  assert.equal(dom.noMatches.classList.contains('is-hidden'), true);
-
-  dom.search.value = '';
-  dom.search.fire('input');
-  assert.equal(visibleSections(dom).length, 13, 'пустой запрос возвращает все карточки');
-  assert.equal(dom.page.querySelectorAll('.set-filtered').length, 0);
-});
-
-test('поиск: без совпадений показывает пустое состояние', () => {
-  const dom = makeNavDom();
-  runNav(dom);
-  dom.search.value = 'такого-слова-точно-нет';
-  dom.search.fire('input');
-  assert.equal(visibleSections(dom).length, 0);
-  assert.equal(dom.noMatches.classList.contains('is-hidden'), false);
-});
-
-test('чипы: ИИ, Вид (вид+сфера), Голос и Все', () => {
-  const dom = makeNavDom();
-  runNav(dom);
-  const click = (chip) => dom.chips.fire('click', { target: chip });
-  const chipOf = (id) => dom.chipsButtons.find((button) => button.dataset.setChip === id);
-
-  click(chipOf('ai'));
-  assert.deepEqual(visibleSections(dom).map((section) => section.dataset.cat), ['ai', 'ai']);
-  assert.equal(chipOf('ai').getAttribute('aria-pressed'), 'true');
-  assert.equal(chipOf('all').getAttribute('aria-pressed'), 'false');
-
-  click(chipOf('look'));
-  assert.deepEqual(visibleSections(dom).map((section) => section.dataset.cat), ['look', 'sphere']);
-
-  click(chipOf('voice'));
-  assert.deepEqual(visibleSections(dom).map((section) => section.dataset.cat), ['voice', 'voice', 'voice']);
-
-  click(chipOf('all'));
-  assert.equal(visibleSections(dom).length, 13);
-  assert.equal(dom.noMatches.classList.contains('is-hidden'), true);
-});
-
-test('Escape очищает поиск, клик по категории сбрасывает фильтры', () => {
-  const dom = makeNavDom();
-  runNav(dom);
-  dom.search.value = 'громкость';
-  dom.search.fire('input');
-  dom.search.fire('keydown', { key: 'Escape', preventDefault() {}, stopPropagation() {} });
-  assert.equal(dom.search.value, '');
-  assert.equal(visibleSections(dom).length, 13);
-  assert.equal(dom.noMatches.classList.contains('is-hidden'), true);
-
-  // Клик по категории сбрасывает поиск и подсвечивает категорию.
-  dom.search.value = 'громкость';
-  dom.search.fire('input');
-  const voiceButton = navButtons(dom).find((b) => b.dataset.cat === 'voice');
-  voiceButton.fire('click');
-  assert.equal(dom.search.value, '');
-  assert.equal(voiceButton.getAttribute('aria-current'), 'true');
-  assert.equal(typeof dom.main.scrollTop, 'number');
-});
-
-// ── nox-settings.js: карточки модели и сферы ──────────────────────────────
-
-function makeSettingsDom({ bridge, withScreen = true, getSettings, setTimeoutImpl } = {}) {
-  const { document, body } = makeDocument();
-  const view = node('section', { class: 'view view-settings' });
-  const header = node('header', { class: 'nox-set-head' });
-  const controls = node('div', { class: 'nox-win-controls' });
-  const winButtons = ['minimize', 'maximize', 'close'].map((act) => {
-    const button = node('button', { class: 'nox-win-btn', 'data-act': act });
-    controls.append(button);
-    return button;
-  });
-  header.append(withId('div', 'setStatus', { class: 'nox-set-status' }), controls);
-  const main = withId('div', 'setMain');
-  const errorBox = withId('p', 'setError', { hidden: '' });
-  errorBox.append(withId('span', 'setErrorText'));
-  main.append(errorBox);
-
-  const tier = withId('select', 'setModelTier');
-  tier.append(node('option', { value: 'fast' }), node('option', { value: 'smart' }));
-  tier.value = 'fast';
-  const thinking = withId('select', 'setThinking');
-  thinking.append(node('option', { value: 'low' }), node('option', { value: 'medium' }), node('option', { value: 'high' }));
-  thinking.value = 'low';
-  const page = withId('div', 'settingsPage', { class: 'page settings' });
-  page.append(
-    node('section', { class: 'set-section', 'data-cat': 'ai' },
-      node('div', { class: 'set-row' },
-        withText(withId('span', 'setModelHint', { class: 'set-hint' }), 'Отвечает сразу. Подходит для команд и коротких вопросов.'),
-        tier),
-      node('div', { class: 'set-row' },
-        withText(withId('span', 'setThinkingHint', { class: 'set-hint' }), 'Обычный расход лимита.'),
-        thinking)),
-  );
-
-  const variantGroup = withId('div', 'sphereVariant', { role: 'radiogroup' });
-  const wire = node('button', { class: 'seg-btn', role: 'radio', 'data-sphere-variant': 'wire', 'aria-checked': 'false' });
-  const nox = node('button', { class: 'seg-btn', role: 'radio', 'data-sphere-variant': 'nox', 'aria-checked': 'true' });
-  variantGroup.append(wire, nox);
-  const size = withId('input', 'sphereSize', { type: 'range', min: '70', max: '120', step: '5', value: '100' });
-  const glow = withId('input', 'sphereGlow', { type: 'range', min: '40', max: '160', step: '5', value: '100' });
-  const sizeValue = withText(withId('span', 'sphereSizeValue'), '100 %');
-  const glowValue = withText(withId('span', 'sphereGlowValue'), '100 %');
-  const reset = withId('button', 'sphereReset');
-  const apply = withId('button', 'sphereApply');
-  apply.disabled = true;
-  const canvas = withId('canvas', 'spherePreview');
-  page.append(
-    node('section', { class: 'set-section', 'data-cat': 'sphere' },
-      node('div', { class: 'set-sphere-controls' },
-        node('div', { class: 'set-row' }, variantGroup),
-        node('div', { class: 'set-row' }, sizeValue, size),
-        node('div', { class: 'set-row' }, glowValue, glow)),
-      node('div', { class: 'set-sphere-foot' }, reset, apply),
-      canvas),
-  );
-  main.append(page);
-  view.append(header, main);
-  body.append(view);
-  body.dataset.view = 'settings';
-
-  const storage = new Map();
-  const calls = { model: [], thinking: [], window: [], variant: [], orbScales: [] };
-  const tierEvents = [];
-  const finalBridge = bridge || {
-    getSettings: async () => (getSettings ? getSettings() : { modelTier: 'fast', thinking: 'low' }),
-    setModelTier: async (tierValue) => { calls.model.push(tierValue); return { ok: true, tier: tierValue }; },
-    setThinking: async (level) => { calls.thinking.push(level); return { ok: true, level }; },
-    windowControl: async (action) => { calls.window.push(action); return { ok: true }; },
-  };
-  const window = {
-    jarvis: finalBridge,
-    matchMedia: () => ({ matches: false }),
-    devicePixelRatio: 1,
-    NoxOrb: class {
-      constructor(target, options) { this.options = options; this.scales = []; }
-      setVariant(value) { this.variant = value; }
-      setScale(value) { calls.orbScales.push(value); }
-      destroy() {}
+  const store = {
+    state: {
+      route: 'chat', tier, thinking: 'medium', dictation: { mode: 'off' },
+      settings: { voiceOutput: 'off', terseReplies: true, memoryAuto: true, motion: true, keepAwake: 'off', ...settings },
     },
-  };
-  if (withScreen) {
-    window.NoxScreen = {
-      getVariant: () => 'nox',
-      setVariant: (value) => { calls.variant.push(value); return value; },
-    };
-  }
-  class CustomEvent {
-    constructor(type, options = {}) {
-      this.type = type;
-      this.detail = options.detail;
-    }
-  }
-  const documentWithEvents = {
-    ...document,
-    addEventListener(type, fn) {
-      if (!documentListeners[type]) documentListeners[type] = [];
-      documentListeners[type].push(fn);
-    },
-    dispatchEvent(event) {
-      for (const fn of documentListeners[event.type] || []) fn(event);
+    notify() {},
+    setRoute(route) { this.state.route = route; },
+    setSetting: async (key, value) => { calls.push(['setSetting', key, value]); store.state.settings[key] = value; return true; },
+    refreshSettings: async () => true,
+    refreshDictation: async () => true,
+    setTier: async (next) => {
+      calls.push(['setModelTier', next]);
+      if (tierError) throw new Error(tierError);
+      if (!tierResult) return false;
+      store.state.tier = next;
+      store.state.settings.modelTier = next;
       return true;
     },
-    getElementById: (id) => findById(body.parent || document.documentElement, id) || document.getElementById(id),
+    toast: (text, tone = '') => toasts.push([text, tone]),
   };
-  const documentListeners = {};
-  const sandbox = {
-    document: documentWithEvents,
-    window,
-    localStorage: {
-      getItem: (key) => (storage.has(key) ? storage.get(key) : null),
-      setItem: (key, value) => storage.set(key, String(value)),
-      removeItem: (key) => storage.delete(key),
+  const bridge = {
+    has: (name) => !['installPack'].includes(name),
+    call: async (name, ...args) => {
+      calls.push([name, ...args]);
+      if (name === 'quickHotkey') return { key: 'Control+Alt+Space', configured: 'Control+Alt+Space', registered: true };
+      if (name === 'voiceMicrophones') return [];
+      if (name === 'memoryList' || name === 'remindersList') return [];
+      if (name === 'calendarState') return null;
+      if (name === 'setModelTier') return { ok: true, tier: args[0] };
+      return { ok: true };
     },
-    CustomEvent,
-    Promise,
-    setTimeout: setTimeoutImpl || setTimeout,
-    clearTimeout,
-    console: { warn() {}, error() {} },
+    errText: (err) => err?.message || String(err || 'Ошибка'),
   };
-  vm.runInNewContext(SETTINGS_SOURCE, sandbox, { filename: 'nox-settings.js' });
-  return { document: documentWithEvents, body, view, main, page, tier, thinking, variantGroup, wire, nox, size, glow, sizeValue, glowValue, reset, apply, canvas, wireCanvas: canvas, winButtons, storage, calls, tierEvents, sandbox, window };
+  const ctx = vm.createContext({
+    document, window: null, console, Option, Event, Map, Set, Array, Object, String, Number, Boolean, Date, Math, JSON, Promise, Error, RegExp,
+    localStorage: { getItem: (key) => saved.has(key) ? saved.get(key) : null, setItem: (key, value) => saved.set(key, String(value)) },
+    getComputedStyle: () => ({ getPropertyValue: () => '#14203B' }),
+    requestAnimationFrame: (fn) => fn(), clearTimeout() {}, setTimeout: () => 0,
+    HTMLElement: FakeNode,
+  });
+  ctx.window = ctx;
+  ctx.NoxAetherIcons = { icon: () => { const svg = document.createElementNS('', 'svg'); return svg; } };
+  ctx.NoxOrbLibrary = library;
+  ctx.JarvisTheme = theme;
+  vm.runInContext(SETTINGS_SOURCE, ctx, { filename: 'settings-view.js' });
+  vm.runInContext(AI_MODAL_SOURCE, ctx, { filename: 'ai-modal.js' });
+  const view = ctx.NoxAetherSettingsView.createSettingsView({ store, bridge });
+  document.body.append(view.el);
+  return { ctx, document, view, store, bridge, calls, toasts, saved, snapshot, orbConfigs, library, theme };
 }
 
-const wait = () => new Promise((resolve) => setTimeout(resolve, 0));
+function sectionButton(env, id) {
+  return env.view.el.querySelectorAll('.ae-settings-nav-btn').find((node) => node.dataset.section === id);
+}
 
-test('карточка ИИ: значения из ядра, модель и мышление сохраняются через мост', async () => {
-  const env = makeSettingsDom();
-  env.document.addEventListener('jarvis:tier', (event) => env.tierEvents.push(event.detail));
-  await wait();
-  assert.equal(env.tier.value, 'fast');
-  assert.equal(env.thinking.value, 'low');
-  assert.match(env.document.getElementById('setModelHint').textContent, /Отвечает сразу/);
-  assert.match(env.document.getElementById('setThinkingHint').textContent, /Обычный расход/);
-  assert.equal(env.document.getElementById('setStatus').textContent, '');
-  assert.equal(env.main.getAttribute('data-loading'), null, 'загрузка снята');
+function search(env, value) {
+  const input = env.view.el.querySelector('.ae-search-wide');
+  input.value = value;
+  input.fire('input');
+}
 
-  env.tier.value = 'smart';
-  env.tier.fire('change');
-  await wait();
-  assert.deepEqual(env.calls.model, ['smart']);
-  assert.match(env.document.getElementById('setModelHint').textContent, /Сильнее/);
-  assert.equal(env.tierEvents.at(-1).tier, 'smart');
-  assert.equal(env.tierEvents.at(-1).level, 'low');
+function toggleByTitle(env, title) {
+  const label = descendants(env.view.el).find((node) => node.tagName === 'LABEL' && node.querySelector('strong')?.textContent === title);
+  assert.ok(label, `Есть переключатель «${title}»`);
+  return label.querySelector('input');
+}
 
-  env.thinking.value = 'high';
-  env.thinking.fire('change');
-  await wait();
-  assert.deepEqual(env.calls.thinking, ['high']);
-  assert.match(env.document.getElementById('setThinkingHint').textContent, /2,5/);
-  assert.equal(env.tierEvents.at(-1).tier, 'smart');
-  assert.equal(env.tierEvents.at(-1).level, 'high');
+function selectByLabel(env, label) {
+  const field = descendants(env.view.el).find((node) => node.tagName === 'LABEL' && node.textContent.startsWith(label) && node.querySelector('select'));
+  assert.ok(field, `Есть список «${label}»`);
+  return field.querySelector('select');
+}
+
+test('Aether: семь разделов настроек и открытие нужного раздела', () => {
+  const env = setup();
+  const labels = env.view.el.querySelectorAll('.ae-settings-nav-btn').map((node) => node.textContent);
+  assert.deepEqual(labels, ['Сфера', 'Окно и чат', 'Оформление', 'Основные и доступ', 'Память и планы', 'Голосовой ввод', 'Озвучка']);
+  env.view.openSection('general');
+  assert.equal(env.store.state.route, 'settings');
+  assert.equal(env.view.el.hidden, false);
+  assert.equal(sectionButton(env, 'general').getAttribute('aria-current'), 'page');
+  assert.match(env.view.el.textContent, /Поведение и стиль ответов/);
 });
 
-test('карточка ИИ: отказ ядра виден строкой ошибки, поле снова активно', async () => {
-  const bridge = {
-    getSettings: async () => ({ modelTier: 'fast', thinking: 'low' }),
-    setModelTier: async () => ({ ok: false, error: 'нельзя' }),
-    setThinking: async () => ({ ok: true, level: 'high' }),
-    windowControl: async () => ({ ok: true }),
+test('Aether: поиск проходит через разделы, нормализует ё и очищается выбором раздела', () => {
+  const env = setup();
+  env.view.openSection('general');
+  search(env, 'краткие ответы');
+  assert.match(env.view.el.textContent, /Краткие ответы по умолчанию/);
+  assert.equal(env.view.el.querySelectorAll('.ae-settings-nav-btn.is-active').length, 0);
+  search(env, 'теплый');
+  assert.match(env.view.el.textContent, /Тёплый кабинет/);
+  search(env, 'совершенно отсутствующая настройка');
+  assert.match(env.view.el.textContent, /Настройки не найдены/);
+  sectionButton(env, 'voice').click();
+  assert.equal(env.view.el.querySelector('.ae-search-wide').value, '');
+  assert.match(env.view.el.textContent, /Голосовой ввод/);
+});
+
+test('Aether: настройки поведения, микрофона и озвучки сохраняют прежние ключи', async () => {
+  const env = setup({ settings: { desktopOverlay: false, memoryAuto: false, alwaysListen: false } });
+  env.view.openSection('general');
+  const overlay = toggleByTitle(env, 'Мини-оверлей поверх других программ');
+  assert.equal(overlay.checked, false);
+  overlay.checked = true;
+  await Promise.all(overlay.fire('change'));
+  const memory = toggleByTitle(env, 'Автоматически запоминать важное');
+  assert.equal(memory.checked, false);
+  memory.checked = true;
+  await Promise.all(memory.fire('change'));
+  env.view.openSection('voice');
+  const mic = toggleByTitle(env, 'Автовключение микрофона');
+  mic.checked = true;
+  await Promise.all(mic.fire('change'));
+  env.view.openSection('speech');
+  const voice = selectByLabel(env, 'Режим озвучки');
+  assert.equal(voice.value, 'off');
+  voice.value = 'cloud';
+  await Promise.all(voice.fire('change'));
+  assert.deepEqual(env.calls.filter(([name]) => name === 'setSetting'), [
+    ['setSetting', 'desktopOverlay', true],
+    ['setSetting', 'memoryAuto', true],
+    ['setSetting', 'alwaysListen', true],
+    ['setSetting', 'voiceOutput', 'cloud'],
+  ]);
+});
+
+test('Aether: режим «Не спать» сохраняет все три значения', async () => {
+  const env = setup({ settings: { keepAwake: 'while-working' } });
+  env.view.openSection('general');
+  const select = selectByLabel(env, 'Режим «Не спать»');
+  assert.equal(select.value, 'while-working');
+  assert.deepEqual(select.options.map((option) => option.value), ['off', 'while-working', 'always']);
+  select.value = 'always';
+  await Promise.all(select.fire('change'));
+  assert.deepEqual(env.calls.at(-1), ['setSetting', 'keepAwake', 'always']);
+});
+
+test('Aether: занятое сочетание быстрого чата можно заменить пресетом или своим сочетанием', async () => {
+  const env = setup();
+  const call = env.bridge.call;
+  let key = null;
+  env.bridge.call = async (name, ...args) => {
+    if (name === 'quickHotkey') return { key, configured: key || 'Control+Alt+Space', registered: key !== null };
+    if (name === 'setQuickHotkey') {
+      const next = normalizeQuickHotkey(args[0]);
+      if (next === 'Control+Alt+X') return { ok: false, key, error: 'Сочетание недоступно' };
+      key = next;
+      return { ok: true, key };
+    }
+    return call(name, ...args);
   };
-  const env = makeSettingsDom({ bridge });
-  await wait();
-  env.tier.value = 'smart';
-  env.tier.fire('change');
-  await wait();
-  assert.equal(env.tier.disabled, false, 'после отказа select снова активен');
-  assert.equal(env.document.getElementById('setError').hidden, false);
-  assert.match(env.document.getElementById('setErrorText').textContent, /Модель не сохранена/);
+  env.view.openSection('general');
+  await new Promise(setImmediate);
+  const input = env.view.el.querySelector('#quickHotkeyInput');
+  const status = env.view.el.querySelector('#quickHotkeyStatus');
+  assert.equal(input.value, 'Ctrl+Alt+Space');
+  assert.match(status.textContent, /занято/);
+
+  const preset = env.view.el.querySelectorAll('.ae-subtab').find((button) => button.textContent === 'Ctrl+Shift+Space');
+  await Promise.all(preset.fire('click'));
+  assert.equal(input.value, 'Ctrl+Shift+Space');
+  assert.match(status.textContent, /работает/);
+
+  input.value = 'Ctrl+Alt+X';
+  await Promise.all(input.parent.fire('submit'));
+  assert.equal(key, 'Control+Shift+Space');
+  assert.match(status.textContent, /недоступно/);
+  input.value = 'Ctrl+Alt+F8';
+  await Promise.all(input.parent.fire('submit'));
+  assert.equal(key, 'Control+Alt+F8');
+  assert.match(status.textContent, /работает/);
 });
 
-test('карточка сферы: вариант Wire настоящий, ползунки — только превью', async () => {
-  const env = makeSettingsDom();
-  await wait();
-  env.variantGroup.fire('click', { target: env.wire });
-  assert.deepEqual(env.calls.variant, ['wire'], 'реальный вариант применён через NoxScreen');
-  assert.equal(env.wire.getAttribute('aria-checked'), 'true');
-  assert.equal(env.nox.getAttribute('aria-checked'), 'false');
-
-  env.size.value = '80';
-  env.size.fire('input');
-  assert.equal(env.sizeValue.textContent, '80 %');
-  assert.equal(env.apply.disabled, true, '«Применить» остаётся недоступной: превью не применяется');
-  assert.deepEqual(JSON.parse(env.storage.get('jarvis.spherePreview')), { size: 80, glow: 100 });
-  const lastScale = env.calls.orbScales.at(-1);
-  assert.ok(Math.abs(lastScale - 0.62 * 0.8) < 1e-9, `масштаб превью ${lastScale}`);
-
-  env.reset.fire('click');
-  assert.equal(env.size.value, '100');
-  assert.equal(env.sizeValue.textContent, '100 %');
-  assert.deepEqual(JSON.parse(env.storage.get('jarvis.spherePreview')), { size: 100, glow: 100 });
+test('Aether: библиотека сфер переключает вид и сохраняет настройки каждой сферы отдельно', async () => {
+  const env = setup();
+  env.view.openSection('workshop');
+  const points = env.view.el.querySelector('#aeOrbCard_nox_nox');
+  assert.ok(points);
+  points.click();
+  assert.equal(env.snapshot.activeId, 'nox:nox');
+  const slider = descendants(env.view.el).find((node) => node.type === 'range');
+  slider.value = '0.75';
+  await Promise.all(slider.fire('input'));
+  assert.equal(env.orbConfigs.get('nox:nox').speed, 0.75);
+  assert.equal(env.orbConfigs.get('nox:wire').speed, 0.5);
 });
 
-test('карточка сферы: без NoxScreen вариант всё равно запоминается в localStorage', async () => {
-  const env = makeSettingsDom({ withScreen: false });
-  await wait();
-  env.variantGroup.fire('click', { target: env.wire });
-  assert.equal(env.storage.get('noxOrb'), 'wire');
-});
-
-test('чтение настроек: ошибка ядра видна строкой, а не молчанием', async () => {
-  const bridge = {
-    getSettings: async () => { throw new Error('ядро не ответило'); },
-    setModelTier: async () => ({ ok: true }),
-    setThinking: async () => ({ ok: true }),
-    windowControl: async () => ({ ok: true }),
+test('Aether: готовые стили переключают зарегистрированные сферы', () => {
+  const env = setup();
+  env.view.openSection('appearance');
+  const expected = {
+    studio: 'aether:astrolabe',
+    cabinet: 'aether:horizon',
+    'classic-nox': 'nox:wire',
+    'day-paper': 'aether:aperture',
+    scandi: 'aether:mercury',
+    'lavender-day': 'aether:mercury',
+    'liquid-glass': 'aether:horizon',
+    'frost-day': 'aether:aperture',
+    'night-oled': 'nox:wire',
   };
-  const env = makeSettingsDom({ bridge });
-  await wait();
-  assert.equal(env.document.getElementById('setStatus').textContent, 'Не удалось прочитать настройки');
-  assert.equal(env.document.getElementById('setError').hidden, false);
-  assert.match(env.document.getElementById('setErrorText').textContent, /Настройки не прочитаны: ядро не ответило/);
-});
-
-test('зависшее чтение настроек снимает загрузку по таймауту', async () => {
-  const env = makeSettingsDom({
-    getSettings: () => new Promise(() => {}),
-    setTimeoutImpl: (fn) => { fn(); return 1; },
-  });
-  await wait();
-  await wait();
-  assert.equal(env.main.getAttribute('data-loading'), null);
-  assert.equal(env.document.getElementById('setStatus').textContent, 'Не удалось прочитать настройки');
-  assert.match(env.document.getElementById('setErrorText').textContent, /не ответило вовремя/);
-});
-
-test('загрузка не блокирует нажатия в остальных карточках настроек', () => {
-  const css = read('nox-settings.css');
-  assert.doesNotMatch(css, /#setMain\[data-loading="true"\]\s*\{[^}]*pointer-events:\s*none/);
-});
-
-// ── статические контракты: ничего из прежних настроек не потеряно ─────────
-
-test('app.js и main.js: новые ключи terseReplies и keepAwake на месте', () => {
-  const app = read('app.js');
-  const keys = /const SETTING_KEYS = \[([^\]]+)\]/.exec(app);
-  assert.ok(keys, 'SETTING_KEYS не найден');
-  assert.match(keys[1], /'terseReplies'/, 'тумблер «Тише озвучивать очевидное» сохраняется');
-  assert.match(app, /terseReplies: true/, 'включён по умолчанию, как в ядре');
-
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  const start = main.indexOf("ipcMain.handle('settings:get'");
-  const end = main.indexOf("ipcMain.handle('settings:set'", start);
-  assert.ok(start >= 0 && end > start, 'обработчики settings:get/set не найдены');
-  assert.match(main.slice(start, end), /keepAwake:/, 'окно получает режим сна из настроек');
-});
-
-test('model-pick.js слушает смену модели из Настроек', () => {
-  assert.match(read('model-pick.js'), /addEventListener\('jarvis:tier'/);
-  assert.match(read('nox-settings.js'), /dispatchEvent\(new CustomEvent\('jarvis:tier'/);
-});
-
-test('index.html: 15 карточек с категориями, новые карточки и прежние id на месте', () => {
-  const html = read('index.html');
-  const start = html.indexOf('class="view view-settings"');
-  const end = html.indexOf('<!-- Подтверждение действия', start);
-  assert.ok(start >= 0 && end > start, 'раздел настроек не найден');
-  const view = html.slice(start, end);
-
-  const sections = [...view.matchAll(/<section class="set-section"([^>]*)>/g)].map((match) => match[1]);
-  assert.equal(sections.length, 15, 'карточек настроек');
-  const cats = sections.map((attrs) => /data-cat="([a-z]+)"/.exec(attrs));
-  assert.equal(cats.every(Boolean), true, 'у каждой карточки есть data-cat');
-  const counts = {};
-  for (const match of cats) counts[match[1]] = (counts[match[1]] || 0) + 1;
-  assert.deepEqual(counts, { ai: 2, security: 3, voice: 4, general: 4, look: 1, sphere: 1 });
-  assert.match(view, /<section[^>]+data-cat="voice"[^>]+id="notificationVoiceSettings"/);
-  assert.match(view, /<section[^>]+data-cat="general"[^>]+id="restSettings"/);
-  assert.equal((view.match(/class="set-title"/g) || []).length, 15, 'у каждой карточки есть заголовок');
-
-  for (const id of ['setNav', 'setSearch', 'setChips', 'setNavList', 'setMain', 'settingsPage', 'setNoMatches', 'setStatus', 'setError', 'settings-ai', 'settings-sphere', 'setModelTier', 'setThinking', 'setModelHint', 'setThinkingHint', 'sphereVariant', 'sphereSize', 'sphereGlow', 'sphereReset', 'sphereApply', 'spherePreview']) {
-    assert.ok(view.includes(`id="${id}"`), `id="${id}" потерян`);
+  for (const [presetId, orbId] of Object.entries(expected)) {
+    const button = env.view.el.querySelectorAll('.ae-style-preset-card').find((card) => card.dataset.stylePreset === presetId);
+    assert.ok(button, `Есть готовый стиль «${presetId}»`);
+    button.click();
+    assert.equal(env.snapshot.activeId, orbId, `Стиль «${presetId}» включает свою сферу`);
+    assert.equal(env.saved.get('orb'), orbId);
   }
-  assert.equal((view.match(/data-preview-only="true"/g) || []).length, 3, 'превью помечено честно');
-  assert.match(view, /id="sphereApply"[^>]*disabled/, '«Применить» недоступна');
-  assert.equal((view.match(/data-sphere-variant="/g) || []).length, 2);
-  const configuredThemes = [...read('theme-boot.js').match(/const IDS = \[([^\]]+)\]/)[1].matchAll(/'([a-z-]+)'/g)].map((match) => match[1]);
-  const themeOptions = [...view.matchAll(/data-theme-opt="([a-z-]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(themeOptions.sort(), configuredThemes.sort(), 'все темы на месте');
-  assert.equal((view.match(/data-orb-opt="/g) || []).length, 3, 'все виды шара на месте');
+});
 
-  // Прежняя разметка — регрессионный страж «не удали настройку».
-  const legacyIds = [
-    'settings-mode', 'modeOptions', 'mailSettings', 'mailStatus', 'mailRead', 'mailConnect', 'mailDisconnect', 'mailDisconnectRow',
-    'setAnswersTitle', 'voiceTest', 'voiceVolume', 'voiceVolumeHint', 'voiceOutput',
-    'voiceOptionsNote', 'setDictation', 'orbAnimHint', 'setKeepAwake',
-    'memorySettings', 'memoryList', 'memoryCount', 'memoryEmpty', 'memoryNote', 'memoryReload', 'memoryClear',
-    'remindersSettings', 'remindersList', 'remindersCount', 'remindersEmpty', 'remindersNote', 'remindersReload',
-    'extensionsSettings', 'clipEnabled', 'clipTtl', 'clipPause', 'clipReload', 'clipClear', 'clipList', 'clipNote', 'clipEmpty',
-    'snipForm', 'snipTrigger', 'snipText', 'snipSave', 'snipList', 'snipError', 'snipEmpty', 'dlAnalyze', 'dlRemove', 'dlNote', 'dlList',
-    'setLookTitle', 'themeSeg', 'themeLabel', 'orbPick', 'orbPickLabel', 'openClassic',
-    'setFolderTitle', 'workspacePath', 'workspaceOpen', 'folderAdd', 'folderList',
-    'settings-model', 'brainState', 'brainStateText', 'brainModel', 'coreState', 'brainRecheck', 'brainHint',
-    'setChatTitle', 'chatClear', 'chatClearText',
-  ];
-  const lost = legacyIds.filter((id) => !view.includes(`id="${id}"`));
-  assert.deepEqual(lost, [], 'потерянные id настроек');
+test('Aether: выбор темы сохраняется в формате theme-boot и не теряет применённый вид', async () => {
+  const env = setup();
+  env.view.openSection('appearance');
+  const select = env.view.el.querySelector('#aeThemeSelect');
+  select.value = 'light';
+  await Promise.all(select.fire('change'));
+  assert.equal(env.saved.get('theme'), 'light');
+  assert.equal(env.document.documentElement.dataset.theme, 'light');
+});
 
-  const settings = [...view.matchAll(/data-setting="([a-zA-Z]+)"/g)].map((match) => match[1]).sort();
-  assert.deepEqual(settings, ['alwaysListen', 'alwaysOnTop', 'autoStart', 'desktopOverlay', 'dictation', 'memoryAuto', 'motion', 'quiet', 'restEnabled', 'screenAuto', 'terseReplies'].sort());
-  assert.match(view, /<option value="off">Выключена \(по умолчанию\)<\/option>\s+<option value="cloud">Облачная<\/option>/u);
-  assert.doesNotMatch(view, /id="voice(?:Speaker|List|Persona|Rate)"/u);
-  assert.ok(view.includes('data-local="orbAnim"'), 'настройка анимации шара на месте');
+test('Aether: переключатель движения объясняет настройку Windows и сохраняется', async () => {
+  const env = setup();
+  env.view.openSection('window');
+  const motion = toggleByTitle(env, 'Плавные анимации интерфейса и сфер');
+  assert.match(motion.parent.textContent, /Настройка Windows «Уменьшение движения» действует всегда/);
+  motion.checked = false;
+  await Promise.all(motion.fire('change'));
+  assert.deepEqual(env.calls.at(-1), ['setSetting', 'motion', false]);
+});
 
-  assert.match(html, /href="nox-settings\.css"/, 'стиль Nox-настроек подключён');
-  assert.match(html, /src="nox-settings\.js"/, 'модуль Nox-настроек подключён');
-  assert.match(html, /src="settings-nav\.js"/, 'навигация настроек подключена');
+test('Nox AI: в модалке только «Быстрая» и «Умная», сохранение идёт одним вызовом', async () => {
+  const env = setup();
+  const modal = env.ctx.NoxAetherAiModal.createAiModal({ store: env.store, bridge: env.bridge });
+  env.document.body.append(modal.el);
+  modal.open();
+  const cards = modal.el.querySelectorAll('.lx-tier-card');
+  assert.deepEqual(cards.map((card) => card.querySelector('.lx-tier-card-title').textContent), ['Быстрая', 'Умная']);
+  cards.find((card) => card.dataset.tier === 'smart').click();
+  assert.equal(cards.find((card) => card.dataset.tier === 'smart').getAttribute('aria-checked'), 'true');
+  await Promise.all(modal.el.querySelector('#lxAiSaveBtn').fire('click'));
+  assert.deepEqual(env.calls.filter(([name]) => name === 'setModelTier'), [['setModelTier', 'smart']]);
+  assert.equal(env.calls.some(([name, key]) => name === 'setSetting' && key === 'tier'), false);
+  assert.equal(env.store.state.tier, 'smart');
+  assert.equal(modal.isOpen(), false);
+  assert.deepEqual(env.toasts.at(-1), ['Настройки Nox AI сохранены', 'ok']);
+});
+
+test('Nox AI: отказ сохранения не показывает успех и оставляет окно открытым', async () => {
+  const env = setup({ tierResult: false });
+  const modal = env.ctx.NoxAetherAiModal.createAiModal({ store: env.store, bridge: env.bridge });
+  env.document.body.append(modal.el);
+  modal.open();
+  descendants(modal.el).find((node) => node.dataset.tier === 'smart').click();
+  const save = modal.el.querySelector('#lxAiSaveBtn');
+  const firstClick = save.fire('click')[0];
+  save.click();
+  await firstClick;
+  assert.equal(modal.isOpen(), true);
+  assert.equal(env.store.state.tier, 'fast');
+  assert.deepEqual(env.calls.filter(([name]) => name === 'setModelTier'), [['setModelTier', 'smart']]);
+  assert.equal(env.toasts.some(([, tone]) => tone === 'ok'), false);
+  assert.equal(env.toasts.at(-1)[1], 'error');
+});
+
+test('Nox AI: сбой связи не закрывает окно с сообщением об успехе', async () => {
+  const env = setup({ tierError: 'Связь потеряна' });
+  const modal = env.ctx.NoxAetherAiModal.createAiModal({ store: env.store, bridge: env.bridge });
+  env.document.body.append(modal.el);
+  modal.open();
+  descendants(modal.el).find((node) => node.dataset.tier === 'smart').click();
+  await Promise.all(modal.el.querySelector('#lxAiSaveBtn').fire('click'));
+  assert.equal(modal.isOpen(), true);
+  assert.equal(env.toasts.some(([, tone]) => tone === 'ok'), false);
+  assert.equal(env.toasts.at(-1)[1], 'error');
+});
+
+test('Aether: внешний подбор иллюстраций Wikimedia выключен по умолчанию и раскрывает отправку темы', async () => {
+  const env = setup();
+  env.view.openSection('general');
+  const toggle = toggleByTitle(env, 'Подбирать иллюстрации из Wikimedia Commons');
+  assert.equal(toggle.checked, false);
+  assert.match(toggle.parent.textContent, /commons\.wikimedia\.org/);
+  toggle.checked = true;
+  await Promise.all(toggle.fire('change'));
+  assert.deepEqual(env.calls.at(-1), ['setSetting', 'chatIllustrations', true]);
 });

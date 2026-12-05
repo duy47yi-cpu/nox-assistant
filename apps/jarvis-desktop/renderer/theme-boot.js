@@ -283,7 +283,7 @@
     applyFx();
     if (look.glow === false) r.dataset.glow = 'off'; else delete r.dataset.glow;
     // Прозрачность окна: --win-alpha — доля прозрачности 0..0.6 (0 — как сейчас, фон непрозрачный).
-    // Радиус окна: --win-radius в пикселях, 0 — прямые углы. Читает presence.css; текст не трогается.
+    // Радиус окна: --win-radius в пикселях, 0 — прямые углы. Читает aether.css; текст не трогается.
     const winPercent = (WIN_ALPHAS[look.winAlpha] || WIN_ALPHAS['0'])[1];
     const winRadius = (WIN_RADII[look.winRadius] || WIN_RADII['0'])[1];
     r.style.setProperty('--win-alpha', String(winPercent / 100));

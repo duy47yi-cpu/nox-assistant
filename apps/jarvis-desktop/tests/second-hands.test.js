@@ -371,30 +371,37 @@ test('во время хода отвечают «что повисло» и «�
   assert.equal(isStopPhrase('стоп машина'), false);
 });
 
-test('main.js: разбор во время хода стоит раньше ответа busy, окно умеет показать ответ', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+test('main.js: разбор во время хода стоит раньше ответа busy, Aether показывает короткий ответ', () => {
+  const appDir = path.join(__dirname, '..');
+  const main = fs.readFileSync(path.join(appDir, 'main.js'), 'utf8');
   const block = main.slice(main.indexOf("ipcMain.handle('chat:send'"), main.indexOf('busy = true;', main.indexOf("ipcMain.handle('chat:send'")));
   assert.match(block, /if \(busy\) return routeBusy\(text\)/);
   assert.doesNotMatch(block, /error: 'busy'/);
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
-  assert.match(app, /side\.reply/);
+  const store = fs.readFileSync(path.join(appDir, 'renderer', 'aether', 'store.js'), 'utf8');
+  assert.match(store, /await bridge\.call\('side', text\)/);
+  assert.match(store, /scrub\(reply\)/);
+  const composer = fs.readFileSync(path.join(appDir, 'renderer', 'aether', 'components', 'composer.js'), 'utf8');
+  const trigger = composer.slice(composer.indexOf('async function triggerSend'), composer.indexOf('sendBtn.addEventListener'));
+  assert.doesNotMatch(trigger, /if \(st\.trackerBusy\) return/);
 });
 
-test('фон окна: только проверенный цвет из настроек, прозрачный режим отдельным маркером', () => {
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  // Окно прозрачное: фон рисует страница (тема, прозрачность и радиус из «Вид»).
+test('фон окна: прозрачность и радиус Aether сохраняют проверенную нативную подложку', () => {
+  const appDir = path.join(__dirname, '..');
+  const main = fs.readFileSync(path.join(appDir, 'main.js'), 'utf8');
   assert.match(main, /transparent: true/);
   assert.match(main, /backgroundColor: '#00000000'/);
-  // Непрозрачный цвет по-прежнему проверяется регулярным выражением, прозрачный маркер — отдельно.
   assert.match(main, /value === '#00000000'/);
   assert.match(main, /!WINDOW_BG\.test\(value\)/);
   assert.match(main, /WINDOW_BG = \/\^#\[0-9a-f\]\{6\}\$\/i/);
-  const app = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'app.js'), 'utf8');
-  assert.match(app, /setWindowBackground/);
-  // При включённой прозрачности или радиусе страница отдаёт подложке прозрачный маркер.
-  assert.match(app, /'#00000000'/);
-  assert.match(app, /winAlpha/);
-  assert.match(app, /winRadius/);
+  const boot = fs.readFileSync(path.join(appDir, 'renderer', 'theme-boot.js'), 'utf8');
+  assert.match(boot, /--win-alpha/);
+  assert.match(boot, /--win-radius/);
+  assert.match(boot, /dataset\.winAlpha/);
+  assert.match(boot, /dataset\.winRadius/);
+  const css = fs.readFileSync(path.join(appDir, 'renderer', 'aether', 'aether.css'), 'utf8');
+  assert.match(css, /html\[data-aether\]\[data-win-alpha\][\s\S]*?background: transparent/);
+  assert.match(css, /html\[data-aether\]:is\(\[data-win-alpha\], \[data-win-radius\]\) \.ae-shell/);
+  assert.match(css, /border-radius: var\(--win-radius, 0px\)/);
 });
 
 // --- 5. Аварийный стоп ----------------------------------------------------

@@ -313,6 +313,32 @@ test('ui_keys win+l: скрипт использует LockWorkStation до self
   assert.deepEqual(winRes.data.keys, ['win+l']);
 });
 
+test('готовое окно проверяется общим процессом, ожидание и произвольные скрипты идут отдельно', async () => {
+  const runs = [];
+  let ready = false;
+  const tools = systemToolsFactory({
+    runner: async (_script, env) => {
+      runs.push(['shared', env.JARVIS_WINDOW_WAIT_MS]);
+      return { ok: true, data: { stdout: ready ? 'address' : '' } };
+    },
+    isolatedRunner: async (script, env, options) => {
+      runs.push(['isolated', env.JARVIS_WINDOW_WAIT_MS ?? script, options.cwd]);
+      return { ok: true, data: { stdout: 'address' } };
+    },
+  });
+  const browser = tools.find((tool) => tool.name === 'url_open');
+  const url = 'https://example.com/some-page';
+  const result = { data: { host: 'example.com', url } };
+  assert.equal((await browser.verify({ url }, result)).status, 'confirmed');
+  assert.deepEqual(runs.splice(0), [['shared', '0'], ['isolated', '3000', undefined]]);
+  ready = true;
+  assert.equal((await browser.verify({ url }, result)).status, 'confirmed');
+  assert.deepEqual(runs.splice(0), [['shared', '0']]);
+  const shell = tools.find((tool) => tool.name === 'shell_run');
+  await shell.run({ command: 'Get-Location' }, { workspace: 'C:\\Workspace' });
+  assert.deepEqual(runs, [['isolated', 'Get-Location', 'C:\\Workspace']]);
+});
+
 test('systemToolsFactory: экспорты сохранены, volume_set/app_open/url_open тестируются с моками без реальных процессов', async () => {
   assert.equal(typeof systemToolsFactory, 'function');
   assert.ok(Array.isArray(systemTools));

@@ -11,6 +11,7 @@ const https = require('https');
 const net = require('net');
 const dns = require('dns').promises;
 const { Readable } = require('stream');
+const { setTimeout: delay } = require('node:timers/promises');
 const { registerBundle, getSources, latestBundle, checkClaims } = require('../research/claims');
 const { parseRss } = require('../news/rss');
 
@@ -21,8 +22,63 @@ const MAX_TITLE = 200;
 const MAX_URL = 2048;
 const MAX_RESULTS = 5;
 const SEARCH_TIMEOUT_MS = 4500;
+const SEARCH_FALLBACK_DELAY_MS = 400;
 const SEARCH_RETRY_AFTER_MS = 2 * 60 * 1000;
 const RESEARCH_PAGE_TIMEOUT_MS = 7000;
+const CAPTCHA_HTML_RE = /(?:cf-browser-verification|Just a moment\.\.\.|Attention Required!\s*\|\s*Cloudflare|hcaptcha|g-recaptcha|captcha-delivery|Please verify you are a human|Checking your browser before accessing|ddos-guard|Enable JavaScript and cookies to continue)/i;
+
+// Adaptive Research Budget (Phase IV): автоматический выбор бюджета по сложности задачи без ручного переключения.
+const RESEARCH_BUDGETS = Object.freeze({
+  quick: Object.freeze({
+    level: 'quick',
+    budgetMs: 5000,
+    pageTimeoutMs: 3200,
+    searchTimeoutMs: 3500,
+    searchEarlyReturnMs: 700,
+    defaultMaxSources: 4,
+    targetRead: 1,
+    graceMs: 450,
+    concurrency: 3,
+  }),
+  standard: Object.freeze({
+    level: 'standard',
+    budgetMs: 9500,
+    pageTimeoutMs: 4200,
+    searchTimeoutMs: 4500,
+    searchEarlyReturnMs: 1100,
+    defaultMaxSources: 6,
+    targetRead: 2,
+    graceMs: 700,
+    concurrency: 4,
+  }),
+  deep: Object.freeze({
+    level: 'deep',
+    budgetMs: 22000,
+    pageTimeoutMs: 6500,
+    searchTimeoutMs: 6000,
+    searchEarlyReturnMs: 0,
+    defaultMaxSources: 8,
+    targetRead: 4,
+    graceMs: 1200,
+    concurrency: 4,
+  }),
+});
+
+const DEEP_QUERY_RE = /(?:исследован|подробн|глубок|анализ|аналитик|противореч|сопостав|аргумент|обзор\s+рынк|исчерпывающ|детальн|критик|экспертн|научн|статистик|исследуй|разбор\s+по\s+источник)/iu;
+const STANDARD_QUERY_RE = /(?:сравни|выбр|подбер|лучш|топ|рейтинг|вариант|монитор|браузер|фильм|ноутбук|смартфон|новост|обзор|плюсы\s+и\s+минусы|отличи|разниц|рекоменд|характеристик)/iu;
+
+function classifyResearchBudget({ queries = [], urls = [], depth = null, news = false } = {}) {
+  const explicit = typeof depth === 'string' ? depth.trim().toLowerCase() : '';
+  if (explicit && RESEARCH_BUDGETS[explicit]) return RESEARCH_BUDGETS[explicit];
+  const joined = Array.isArray(queries) ? queries.join(' ') : '';
+  if ((Array.isArray(queries) && queries.length >= 3) || (Array.isArray(urls) && urls.length >= 4) || DEEP_QUERY_RE.test(joined)) {
+    return RESEARCH_BUDGETS.deep;
+  }
+  if ((Array.isArray(queries) && queries.length === 2) || (Array.isArray(urls) && urls.length >= 2) || news === true || STANDARD_QUERY_RE.test(joined)) {
+    return RESEARCH_BUDGETS.standard;
+  }
+  return RESEARCH_BUDGETS.quick;
+}
 const MAX_WIKI_EXTRACT = 1500;
 const MAX_BODY_BYTES = 500 * 1024;
 const MAX_FETCH_TEXT = 6000;
@@ -520,7 +576,10 @@ async function fetchFollowingRedirects(fetchImpl, start, signal, lookup, { usePi
 }
 
 // lookup — как dns.promises.lookup; в тестах подменяется, чтобы не ходить в сеть.
-function webTools({ fetchImpl, timeoutMs = DEFAULT_TIMEOUT_MS, lookup = dns.lookup } = {}) {
+// searchEngine — необязательный модульный поисковый движок (src/search/engine.js):
+// при его передаче web_search использует модульные провайдеры (Brave/SearXNG/Google News/Wikipedia)
+// и добавляется инструмент web_images. Без него сохраняется прежнее поведение для юнит-тестов.
+function webTools({ fetchImpl, timeoutMs = DEFAULT_TIMEOUT_MS, lookup = dns.lookup, searchEngine = null } = {}) {
   const effectiveFetch = fetchImpl === undefined ? globalThis.fetch : fetchImpl;
   const usePinnedHttp = fetchImpl === undefined || fetchImpl === globalThis.fetch;
   if (typeof effectiveFetch !== 'function') {
@@ -557,34 +616,68 @@ function webTools({ fetchImpl, timeoutMs = DEFAULT_TIMEOUT_MS, lookup = dns.look
         const query = String(args.query ?? '').trim();
         if (!query) return fail('пустой запрос');
         if (query.length > MAX_QUERY) return fail(`запрос длиннее ${MAX_QUERY} символов`);
-
-        const q = encodeURIComponent(query);
         const news = args.news === true || /новост|\bnews\b/i.test(query);
+
+        if (searchEngine) {
+          const earlyReturnMs = args.earlyReturnMs !== undefined ? args.earlyReturnMs : 900;
+          const searchTimeout = args.timeoutMs ? Math.min(timeoutMs, args.timeoutMs) : Math.min(timeoutMs, 5000);
+          const out = news
+            ? await searchEngine.newsSearch(query, { limit: MAX_RESULTS, signal: ctx.signal, timeoutMs: searchTimeout, earlyReturnMs })
+            : await searchEngine.webSearch(query, { limit: MAX_RESULTS, signal: ctx.signal, timeoutMs: searchTimeout, earlyReturnMs });
+          if (!out.ok) return { ok: false, summary: out.summary || 'поиск недоступен', data: { results: [], providers: out.providers || [] } };
+          return {
+            ok: true,
+            summary: out.summary,
+            data: { results: out.results, providers: out.providers || [], cached: Boolean(out.cached) },
+          };
+        }
+
+        const stop = new AbortController();
+        const signal = ctx.signal ? AbortSignal.any([ctx.signal, stop.signal]) : stop.signal;
+        const q = encodeURIComponent(query);
         const html = () => readSearch(`https://html.duckduckgo.com/html/?q=${q}`, (body) => {
           if (/challenge-form|anomaly\.js/i.test(body)) throw new SearchBlocked('поиск ограничил доступ');
           const results = parseDuckDuckGo(body);
           if (!results.length && !/result--no-result|no-results/i.test(body)) throw new UserError('выдача не распознана');
           return results;
-        }, ctx.signal).catch((err) => {
+        }, signal).catch((err) => {
           if (err instanceof SearchBlocked) htmlRetryAt = Date.now() + SEARCH_RETRY_AFTER_MS;
           throw err;
         });
-        const feed = () => readSearch(`https://www.bing.com/${news ? 'news/search' : 'search'}?q=${q}&format=rss`, parseSearchFeed, ctx.signal);
+        const feed = () => readSearch(`https://www.bing.com/${news ? 'news/search' : 'search'}?q=${q}&format=rss`, parseSearchFeed, signal);
         let empty = false;
         let allTimedOut = true;
-        for (const search of args.news === true || Date.now() < htmlRetryAt ? [feed, html] : [html, feed]) {
-          if (ctx.signal?.aborted) return fail('остановлено');
-          if (search === html && Date.now() < htmlRetryAt) continue;
+        const searches = Date.now() < htmlRetryAt ? [feed] : args.news === true ? [feed, html] : [html, feed];
+        async function attempt(search) {
+          signal.throwIfAborted();
+          if (search === html && Date.now() < htmlRetryAt) throw new SearchBlocked('поиск ограничил доступ');
           let results;
           try {
             results = await search();
           } catch (err) {
             if (err?.name !== 'AbortError') allTimedOut = false;
-            continue;
+            throw err;
           }
-          if (ctx.signal?.aborted) return fail('остановлено');
-          if (results.length) return { ok: true, summary: `найдено: ${results.length}`, data: { results } };
+          signal.throwIfAborted();
+          if (results.length) return results;
           empty = true;
+          throw new UserError('пустая выдача');
+        }
+        const startBackup = new AbortController();
+        try {
+          const primary = attempt(searches[0]);
+          const results = searches.length === 1 ? await primary : await Promise.any([
+            primary.catch((err) => { startBackup.abort(); throw err; }),
+            // Успешная быстрая выдача не отправляет запрос второму поиску.
+            delay(SEARCH_FALLBACK_DELAY_MS, undefined, { signal: AbortSignal.any([startBackup.signal, signal]) })
+              .catch(() => {})
+              .then(() => attempt(searches[1])),
+          ]);
+          if (!signal.aborted) return { ok: true, summary: `найдено: ${results.length}`, data: { results } };
+        } catch {
+          // Ни один поиск не дал ссылок. Ниже различаем пустую выдачу, остановку и ошибки.
+        } finally {
+          stop.abort();
         }
         if (ctx.signal?.aborted) return fail('остановлено');
         if (empty) return { ok: true, summary: 'ничего не найдено', data: { results: [] } };
@@ -661,6 +754,9 @@ function webTools({ fetchImpl, timeoutMs = DEFAULT_TIMEOUT_MS, lookup = dns.look
 
       const page = await withTimeout(pageTimeoutMs, async (signal) => {
         const { res, url } = await fetchFollowingRedirects(effectiveFetch, start, signal, lookup, { usePinnedHttp });
+        if (res.status === 403 || res.status === 429 || res.status === 503) {
+          throw new UserError(`сайт ограничил доступ (HTTP ${res.status})`);
+        }
         if (!res.ok) throw new UserError(`сервер ответил HTTP ${res.status}`);
         const type = (headerValue(res, 'content-type') || '').toLowerCase();
         if (!FETCH_TYPES.some((t) => type.includes(t))) throw new UserError('тип не поддерживается');
@@ -671,13 +767,26 @@ function webTools({ fetchImpl, timeoutMs = DEFAULT_TIMEOUT_MS, lookup = dns.look
       const clean = page.type.includes('text/html') ? htmlToText(page.body) : page.body;
       const text = cut(normalizeLines(clean), MAX_FETCH_TEXT);
       if (!text) return fail('на странице нет текста');
+      if (page.type.includes('text/html') && text.length < 500 && CAPTCHA_HTML_RE.test(page.body)) {
+        return fail('сайт требует проверку браузера (CAPTCHA)');
+      }
       const titleTag = page.type.includes('text/html') ? /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(page.body) : null;
       const title = titleTag ? cut(collapse(decodeEntities(stripTags(titleTag[1]))), MAX_TITLE) : '';
+      let publishedAt = null;
+      if (page.type.includes('text/html')) {
+        const dateMatch = /<meta\b[^>]*(?:property|name)\s*=\s*["'](?:article:published_time|og:updated_time|pubdate|publish-date|date)["'][^>]*content\s*=\s*["']([^"']+)["']/i.exec(page.body)
+          || /"datePublished"\s*:\s*"([^"]+)"/i.exec(page.body)
+          || /<time\b[^>]*datetime\s*=\s*["']([^"']+)["']/i.exec(page.body);
+        if (dateMatch) {
+          const ts = Date.parse(dateMatch[1]);
+          if (Number.isFinite(ts)) publishedAt = new Date(ts).toISOString();
+        }
+      }
 
       return {
         ok: true,
         summary: `страница: ${Array.from(text).length} симв.`,
-        data: { url: page.url, text, note: FETCH_NOTE, ...(title ? { title } : {}) },
+        data: { url: page.url, text, note: FETCH_NOTE, ...(title ? { title } : {}), ...(publishedAt ? { publishedAt } : {}) },
       };
     } catch (err) {
       return errorResult(err);
@@ -700,7 +809,7 @@ function webTools({ fetchImpl, timeoutMs = DEFAULT_TIMEOUT_MS, lookup = dns.look
 
   const webResearch = {
     name: 'web_research',
-    description: 'За один вызов найти и прочитать источники: до 4 разных queries, можно добавить до 8 известных urls или сразу читать их без поиска. Для свежих публикаций передай news:true. Возвращает ID S1…, адреса, даты выдачи, фрагменты прочитанных страниц и ошибки. Ссылайся на прочитанное; поисковая выдача не подтверждает факты.',
+    description: 'За один вызов найти и прочитать источники с адаптивным бюджетом времени (quick — быстрый факт, standard — сравнение/подбор, deep — глубокое исследование): до 4 разных queries, можно добавить до 8 известных urls или сразу читать их без поиска. Для свежих публикаций передай news:true. Возвращает ID S1…, адреса, даты выдачи, фрагменты прочитанных страниц и ошибки. Ссылайся на прочитанное; поисковая выдача не подтверждает факты.',
     risk: 'T0',
     parameters: {
       type: 'object',
@@ -708,6 +817,7 @@ function webTools({ fetchImpl, timeoutMs = DEFAULT_TIMEOUT_MS, lookup = dns.look
         queries: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'string', minLength: 1, maxLength: MAX_QUERY } },
         urls: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'string', minLength: 1, maxLength: MAX_URL } },
         news: { type: 'boolean', description: 'Искать новостные публикации' },
+        depth: { type: 'string', enum: ['quick', 'standard', 'deep'], description: 'Глубина исследования: quick (факт), standard (сравнение/выбор), deep (глубокий анализ)' },
         max_sources: { type: 'integer', minimum: 1, maximum: 20, default: 8 },
       },
     },
@@ -717,10 +827,16 @@ function webTools({ fetchImpl, timeoutMs = DEFAULT_TIMEOUT_MS, lookup = dns.look
           || queries.some((q) => typeof q !== 'string' || !q.trim() || q.trim().length > MAX_QUERY)) return fail('нужны от 1 до 4 непустых запросов длиной до 200 символов');
       if (!Array.isArray(urls) || urls.length > 8 || urls.some((url) => typeof url !== 'string' || !url.trim() || url.length > MAX_URL)) return fail('нужно до 8 непустых адресов');
       if (!queries.length && !urls.length) return fail('нужен хотя бы один запрос или адрес');
-      const limit = args.max_sources === undefined ? 8 : args.max_sources;
+      if (args.depth !== undefined && !['quick', 'standard', 'deep'].includes(String(args.depth).toLowerCase())) {
+        return fail('depth должен быть quick, standard или deep');
+      }
+      const budget = classifyResearchBudget({ queries, urls, depth: args.depth, news: args.news === true });
+      const explicitLimit = args.max_sources !== undefined;
+      const limit = explicitLimit ? args.max_sources : budget.defaultMaxSources;
       if (!Number.isInteger(limit) || limit < 1 || limit > 20) return fail('число источников: от 1 до 20');
       if (ctx.signal?.aborted) return fail('остановлено');
 
+      const startedAt = Date.now();
       const candidates = new Map();
       for (const raw of urls) {
         try {
@@ -732,7 +848,12 @@ function webTools({ fetchImpl, timeoutMs = DEFAULT_TIMEOUT_MS, lookup = dns.look
         }
       }
       const searches = await Promise.all([...new Set(queries.map((query) => query.trim()))].map(async (query) => {
-        const result = await webSearch.run({ query, news: args.news }, ctx);
+        const result = await webSearch.run({
+          query,
+          news: args.news,
+          timeoutMs: budget.searchTimeoutMs,
+          earlyReturnMs: budget.searchEarlyReturnMs,
+        }, ctx);
         return { query, ok: result.ok, ...(result.ok ? { results: result.data.results } : { error: result.summary }) };
       }));
       if (ctx.signal?.aborted) return fail('остановлено');
@@ -753,29 +874,72 @@ function webTools({ fetchImpl, timeoutMs = DEFAULT_TIMEOUT_MS, lookup = dns.look
       const sources = new Array(chosen.length);
       let next = 0;
       let completed = 0;
+      let richReadCount = 0;
+      let earlyReturned = false;
+      let budgetExpired = false;
+
+      // Общий бюджет времени на фазу чтения + ранний возврат, когда собрано достаточно содержательных страниц.
+      // Если переданы только явные urls (без queries), читаем все указанные адреса в пределах бюджета.
+      const allowEarlyReturn = queries.length > 0 && !explicitLimit;
+      const readAbort = new AbortController();
+      const readSignal = ctx.signal ? AbortSignal.any([ctx.signal, readAbort.signal]) : readAbort.signal;
+      const remainingBudgetMs = Math.max(1200, budget.budgetMs - (Date.now() - startedAt));
+      const budgetTimer = setTimeout(() => {
+        budgetExpired = true;
+        readAbort.abort();
+      }, remainingBudgetMs);
+      if (budgetTimer.unref) budgetTimer.unref();
+      let graceTimer = null;
+
+      const scheduleEarlyReturn = () => {
+        if (!allowEarlyReturn || graceTimer || richReadCount < budget.targetRead) return;
+        graceTimer = setTimeout(() => {
+          earlyReturned = true;
+          readAbort.abort();
+        }, budget.graceMs);
+        if (graceTimer.unref) graceTimer.unref();
+      };
+
+      const perPageTimeout = Math.min(timeoutMs, budget.pageTimeoutMs);
       if (chosen.length) ctx.reportProgress?.(completed, chosen.length);
       // Свободный слот сразу берёт следующую страницу, даже если соседний сайт отвечает медленно.
-      await Promise.all(Array.from({ length: Math.min(4, chosen.length) }, async () => {
-        while (next < chosen.length && !ctx.signal?.aborted) {
-          const i = next++;
-          const source = chosen[i];
-          const meta = { ...source, id: `S${i + 1}`, host: new URL(source.url).hostname };
-          const page = await readPage({ url: source.url }, ctx, Math.min(timeoutMs, RESEARCH_PAGE_TIMEOUT_MS));
-          sources[i] = page.ok
-            ? { ...meta, title: page.data.title || meta.title, status: 'read', url: page.data.url, host: new URL(page.data.url).hostname, text: cut(page.data.text, 3000), excerpt: true }
-            : { ...meta, status: 'unavailable', error: page.summary };
-          completed += 1;
-          if (!ctx.signal?.aborted) ctx.reportProgress?.(completed, chosen.length);
-        }
-      }));
+      try {
+        await Promise.all(Array.from({ length: Math.min(budget.concurrency, chosen.length) }, async () => {
+          while (next < chosen.length && !readSignal.aborted) {
+            const i = next++;
+            const source = chosen[i];
+            const meta = { ...source, id: `S${i + 1}`, host: new URL(source.url).hostname };
+            const page = await readPage({ url: source.url }, { ...ctx, signal: readSignal }, perPageTimeout);
+            if (ctx.signal?.aborted) break;
+            if (readAbort.signal.aborted && !page.ok) {
+              // Страница отсечена ранним возвратом или общим бюджетом — не портим отчёт ложным таймаутом.
+              break;
+            }
+            sources[i] = page.ok
+              ? { ...meta, title: page.data.title || meta.title, status: 'read', url: page.data.url, host: new URL(page.data.url).hostname, text: cut(page.data.text, 3000), excerpt: true }
+              : { ...meta, status: 'unavailable', error: page.summary };
+            if (page.ok && Array.from(page.data.text || '').length >= 250) {
+              richReadCount += 1;
+              scheduleEarlyReturn();
+            }
+            completed += 1;
+            if (!ctx.signal?.aborted) ctx.reportProgress?.(completed, chosen.length);
+          }
+        }));
+      } finally {
+        clearTimeout(budgetTimer);
+        if (graceTimer) clearTimeout(graceTimer);
+      }
       if (ctx.signal?.aborted) return fail('остановлено');
-      const read = sources.filter((source) => source.status === 'read').length;
+      const finalSources = sources.filter(Boolean);
+      const read = finalSources.filter((source) => source.status === 'read').length;
+      const elapsedMs = Math.max(0, Date.now() - startedAt);
       // Набор источников нужен для web_check_claims. Сбой памяти источников не должен
       // отменять уже собранный материал: просто не будет проверки утверждений.
       let researchId = null;
       try {
         researchId = registerBundle({
-          sources: sources.map((source) => ({
+          sources: finalSources.map((source) => ({
             id: source.id,
             url: source.url,
             title: source.title,
@@ -787,13 +951,20 @@ function webTools({ fetchImpl, timeoutMs = DEFAULT_TIMEOUT_MS, lookup = dns.look
       }
       return {
         ok: true,
-        summary: `источников найдено: ${candidates.size}, прочитано: ${read}, недоступно: ${sources.length - read}${researchId ? `; researchId: ${researchId}` : ''}`,
+        summary: `источников найдено: ${candidates.size}, прочитано: ${read}, недоступно: ${finalSources.length - read}${researchId ? `; researchId: ${researchId}` : ''}`,
         data: {
           ...(researchId ? { researchId } : {}),
           searches: searches.map(({ results, ...item }) => item),
-          sources,
+          sources: finalSources,
           found: candidates.size,
-          unvisited: Math.max(0, candidates.size - chosen.length),
+          unvisited: Math.max(0, candidates.size - finalSources.length),
+          budget: {
+            level: budget.level,
+            budgetMs: budget.budgetMs,
+            elapsedMs,
+            earlyReturn: earlyReturned,
+            budgetExpired,
+          },
           note: `${FETCH_NOTE} Текст каждой страницы — фрагмент; поисковые фрагменты и недоступные страницы не подтверждают факты.`,
         },
       };
@@ -885,7 +1056,36 @@ function webTools({ fetchImpl, timeoutMs = DEFAULT_TIMEOUT_MS, lookup = dns.look
     },
   };
 
-  return [webSearch, webWiki, webFetch, webResearch, webCheckClaims];
+  const out = [webSearch, webWiki, webFetch, webResearch, webCheckClaims];
+  if (searchEngine && typeof searchEngine.imageSearch === 'function') {
+    out.push({
+      name: 'web_images',
+      description: 'Найти проверенные фотографии и иллюстрации с источником, лицензией и автором (для городов, мест, животных, публичных деятелей и презентаций). Не используй для вопросов про код и абстрактных тем.',
+      risk: 'T0',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', minLength: 1, maxLength: MAX_QUERY },
+          limit: { type: 'integer', minimum: 1, maximum: 8, default: 4 },
+        },
+        required: ['query'],
+      },
+      async run(args = {}, ctx = {}) {
+        const query = String(args.query ?? '').trim();
+        if (!query) return fail('пустой запрос для поиска изображений');
+        if (query.length > MAX_QUERY) return fail(`запрос длиннее ${MAX_QUERY} символов`);
+        const limit = Number.isInteger(args.limit) ? Math.min(8, Math.max(1, args.limit)) : 4;
+        const res = await searchEngine.imageSearch(query, { limit, signal: ctx.signal, timeoutMs: Math.min(timeoutMs, 6000) });
+        if (!res.ok) return { ok: false, summary: res.summary || 'поиск изображений недоступен', data: { images: [], providers: res.providers || [] } };
+        return {
+          ok: true,
+          summary: res.results.length ? `найдено изображений: ${res.results.length}` : 'подходящих изображений не найдено',
+          data: { images: res.results, providers: res.providers || [] },
+        };
+      },
+    });
+  }
+  return out;
 }
 
-module.exports = { webTools, checkFetchUrl, checkResolved, createPinnedLookup, pinnedHttpFetch, readText, isBlockedHost, isPrivateAddress, FETCH_NOTE, MAX_CLAIM_TEXT, MAX_CLAIM_QUOTE };
+module.exports = { webTools, checkFetchUrl, checkResolved, createPinnedLookup, pinnedHttpFetch, readText, isBlockedHost, isPrivateAddress, classifyResearchBudget, RESEARCH_BUDGETS, FETCH_NOTE, MAX_CLAIM_TEXT, MAX_CLAIM_QUOTE };

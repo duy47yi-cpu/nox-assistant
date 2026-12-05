@@ -10,8 +10,8 @@ const path = require('node:path');
 
 const RENDERER = path.join(__dirname, '../renderer');
 const source = fs.readFileSync(path.join(RENDERER, 'theme-boot.js'), 'utf8');
-const lookSource = fs.readFileSync(path.join(RENDERER, 'look.js'), 'utf8');
-const presence = fs.readFileSync(path.join(RENDERER, 'presence.css'), 'utf8');
+const lookSource = fs.readFileSync(path.join(RENDERER, 'aether', 'components', 'settings-view.js'), 'utf8');
+const aetherCss = fs.readFileSync(path.join(RENDERER, 'aether', 'aether.css'), 'utf8');
 
 // Окружение theme-boot.js: песочница без Electron, сети и настоящего DOM.
 function boot(saved = {}) {
@@ -131,16 +131,10 @@ test('сброс к теме возвращает прозрачность 0 % �
   assert.equal(get(T, 'winRadius'), T.LOOK_DEFAULT.winRadius);
 });
 
-test('CSS читает переменные: color-mix с transparent, скругление корня с overflow: clip', () => {
-  // Прозрачность — только фон: color-mix от цвета темы к прозрачному, текст не трогаем.
-  assert.match(presence, /\.app \{ background: var\(--grain\), var\(--bg-image\), var\(--win-bg\)/);
-  assert.match(presence, /--win-bg: color-mix\(in srgb, var\(--bg\) calc\(\(1 - var\(--win-alpha, 0\)\) \* 100%\), transparent\)/);
-  // Радиус корня и обрезка содержимого; при 0 px — прямые углы.
-  assert.match(presence, /\.app \{[^}]*overflow: clip;/);
-  assert.match(presence, /\.app \{[^}]*border-radius: var\(--win-radius, 0px\);/);
-  // При прозрачности подложкой становится фон окна, а не сплошной body.
-  assert.match(presence, /html\[data-win-alpha\] \{ background: transparent; \}/);
-  assert.match(presence, /html\[data-win-alpha\] body \{ background: transparent; \}/);
+test('Aether CSS применяет прозрачность и скругление окна, обрезая содержимое по углам', () => {
+  assert.match(aetherCss, /html\[data-aether\]\[data-win-alpha\] \.ae-shell \{ background: color-mix\(in srgb, var\(--bg\) calc\(100% - var\(--win-alpha\) \* 100%\), transparent\); \}/);
+  assert.match(aetherCss, /html\[data-aether\]:is\(\[data-win-alpha\], \[data-win-radius\]\) \.ae-shell \{[^}]*border-radius: var\(--win-radius, 0px\);[^}]*overflow: clip;/);
+  assert.match(aetherCss, /html\[data-aether\]\[data-win-radius\], html\[data-aether\]\[data-win-radius\] body\.ae-body \{ background: transparent; \}/);
 });
 
 test('эффект на фоне: «как в теме» берёт эффект темы, свой выбор виден на любой теме и фоне', () => {
@@ -344,35 +338,24 @@ test('backdrop.js: без createImageBitmap остаётся проверка п
   assert.equal(env.B.has(), true);
 });
 
-test('фон в разделах Nox: слои под панелями, панели полупрозрачны только с картинкой или эффектом', () => {
-  const html = fs.readFileSync(path.join(RENDERER, 'index.html'), 'utf8');
+test('фон Aether: слои подключены, картинка доступна по CSP и лежит под оболочкой', () => {
+  const html = fs.readFileSync(path.join(RENDERER, 'aether', 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(RENDERER, 'backdrop.css'), 'utf8');
   assert.match(html, /<div class="theme-bg" aria-hidden="true"><\/div>/);
   assert.match(html, /img-src 'self' data: blob:;/, 'картинка показывается из blob: этого окна');
-  assert.ok(html.indexOf('backdrop.css') > html.indexOf('nox-shell.css'), 'backdrop.css — последний слой');
-  assert.ok(html.indexOf('backdrop.js') < html.indexOf('look.js'));
+  assert.ok(html.indexOf('backdrop.css') > html.indexOf('themes.css'), 'backdrop.css подключён после базовых стилей');
+  assert.ok(html.indexOf('backdrop.css') < html.indexOf('aether.css'), 'оболочка рисуется поверх фоновых слоёв');
+  assert.match(html, /src="\.\.\/backdrop\.js"/);
   assert.match(css, /html\[data-bg="image"\]\[data-own-bg\] \.theme-bg \{ display: block; \}/);
   assert.match(css, /\.theme-bg \{[^}]*pointer-events: none;[^}]*display: none; \}/);
-  // Стекло у всех тем с градиентом фона и только у них: список в backdrop.css не расходится с themes.css.
-  const themesCss = fs.readFileSync(path.join(RENDERER, 'themes.css'), 'utf8');
-  const gradient = [...themesCss.matchAll(/\[data-theme="([a-z]+)"\] \{([^}]*)\}/g)].filter((m) => /--bg-image: (?!none)/.test(m[2])).map((m) => m[1]).sort();
-  const glassRule = css.match(/html:is\(\[data-fx\], \[data-bg="image"\]\[data-own-bg\], :is\(([^)]*)\):not\(\[data-bg\]\)\) body\[data-view\] \{\s*--nox-surface-1:/);
-  assert.ok(glassRule, 'правило полупрозрачных панелей');
-  assert.deepEqual([...glassRule[1].matchAll(/data-theme="([a-z]+)"/g)].map((m) => m[1]).sort(), gradient);
-  const settingsCss = fs.readFileSync(path.join(RENDERER, 'nox-settings.css'), 'utf8');
-  assert.doesNotMatch(settingsCss, /\.theme-mini \.tm-panel \{ display: none; \}/, 'образец темы в Настройках показывается целиком');
-  assert.match(lookSource, /row\('Своя картинка'/);
-  assert.match(lookSource, /alpha\('bgDim', T\.BG_DIMS/);
-  assert.match(lookSource, /seg\('bgBlur', T\.BG_BLURS/);
-  assert.match(lookSource, /select\('fx', T\.FXS/);
+  assert.match(aetherCss, /\.ae-shell \{[^}]*z-index: 1;/);
 });
 
-test('строки настроек есть в look.js и берут значения из theme-boot', () => {
-  assert.match(lookSource, /row\('Прозрачность окна'/);
-  assert.match(lookSource, /alpha\('winAlpha', T\.WIN_ALPHAS/, 'компактный ползунок вместо 13 кнопок');
-  assert.doesNotMatch(lookSource, /seg\('winAlpha'/);
-  assert.match(lookSource, /row\('Радиус окна'/);
-  assert.match(lookSource, /seg\('winRadius', T\.WIN_RADII/);
-  assert.match(lookSource, /resetToTheme/);
-  assert.match(lookSource, /прозрачность и радиус окна/, 'подпись сброса упоминает новые ручки');
+test('строки Настройки Aether берут прозрачность, радиус и фон из theme-boot', () => {
+  assert.match(lookSource, /makePercentSlider\('Прозрачность окна', 'winAlpha', 0, 60, 5/);
+  assert.match(lookSource, /makeSegmentField\('Радиус окна', 'winRadius', T\.WIN_RADII/);
+  assert.match(lookSource, /makePercentSlider\('Затемнение картинки', 'bgDim', 0, 90, 5/);
+  assert.match(lookSource, /makeSegmentField\('Размытие картинки', 'bgBlur', T\.BG_BLURS/);
+  assert.match(lookSource, /Object\.entries\(T\.FXS \|\| \{\}\)/);
+  assert.match(lookSource, /T\.resetToTheme\(\)/);
 });

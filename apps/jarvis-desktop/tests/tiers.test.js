@@ -55,7 +55,7 @@ test('ошибка модели не называет поставщика', asy
 
 test('в том, что видит пользователь, нет названий моделей', () => {
   const dir = path.join(__dirname, '..', 'renderer');
-  for (const f of ['index.html', 'app.js', 'account.js', 'model-pick.js', 'mini.html']) {
+  for (const f of ['aether/index.html', 'aether/aether.js', 'aether/components/ai-modal.js', 'aether/components/topbar.js', 'mini.html']) {
     assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), /deepseek|minimax|deepinfra|digitalocean/i, f);
   }
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');

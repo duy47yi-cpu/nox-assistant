@@ -1,24 +1,21 @@
 'use strict';
 
-// Решение владельца 18.11.2026: в выпуске одна оболочка — Aether.
-// Классический экран остаётся только скрытой отладочной опцией (NOX_UI=legacy),
-// переключателя в интерфейсе нет, настройки на выбор оболочки не влияют.
-
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { chooseShell } = require('../src/config/shell');
+const fs = require('fs');
+const path = require('path');
 
-test('обычный запуск всегда открывает Aether', () => {
-  assert.equal(chooseShell({}), 'aether');
-  assert.equal(chooseShell({ NOX_UI: 'aether' }), 'aether');
-  assert.equal(chooseShell(undefined), 'aether');
+const APP = path.join(__dirname, '..');
+const main = fs.readFileSync(path.join(APP, 'main.js'), 'utf8');
+
+test('окно загружает только Aether', () => {
+  assert.match(main, /const APP_WINDOW_PAGES = \{\s*main: path\.join\(__dirname, 'renderer', 'aether', 'index\.html'\),/);
+  assert.match(main, /win\.loadFile\(APP_WINDOW_PAGES\.main\)/);
+  assert.doesNotMatch(main, /NOX_UI|chooseShell|shellMode/);
 });
 
-test('прежний вид — только скрытая отладка через NOX_UI=legacy', () => {
-  assert.equal(chooseShell({ NOX_UI: 'legacy' }), 'legacy');
-});
-
-test('старые настройки оболочки не возвращают классический экран', () => {
-  assert.equal(chooseShell({}, { uiShell: 'legacy' }), 'aether');
-  assert.equal(chooseShell({ uiShell: 'legacy' }), 'aether');
+test('классический экран удалён из приложения', () => {
+  assert.equal(fs.existsSync(path.join(APP, 'renderer', 'index.html')), false);
+  assert.equal(fs.existsSync(path.join(APP, 'renderer', 'connections.js')), false);
+  assert.equal(fs.existsSync(path.join(APP, 'renderer', 'nox-connections.css')), false);
 });

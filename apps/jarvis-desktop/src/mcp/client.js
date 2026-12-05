@@ -385,6 +385,7 @@ class McpClient {
     this._stderrTail = '';
     this._closed = false;
     this._closing = false;
+    this._httpAbort = url ? new AbortController() : null;
   }
 
   // Вырезать секреты из текста: ошибки сервера и наши сообщения не должны их содержать.
@@ -444,6 +445,7 @@ class McpClient {
   close(reason = 'сервис остановлен') {
     this._closing = true;
     this._closed = true;
+    this._httpAbort?.abort(new Error(reason));
     if (this.child) {
       try {
         this.child.kill();
@@ -569,7 +571,11 @@ class McpClient {
     if (this.protocol) headers['MCP-Protocol-Version'] = this.protocol;
     let res;
     try {
-      res = await this.fetchImpl(this.url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(this.timeoutMs) });
+      res = await this.fetchImpl(this.url, {
+        method: 'POST', headers, body: JSON.stringify(body),
+        redirect: 'error', // заголовки и данные инструмента уходят только выбранному серверу
+        signal: AbortSignal.any([this._httpAbort.signal, AbortSignal.timeout(this.timeoutMs)]),
+      });
     } catch (err) {
       throw new Error(this.redact(`нет связи с сервисом: ${err.message}`));
     }
@@ -805,6 +811,7 @@ class McpManager {
           return { ok: false, error: 'подключение отменено' };
         }
         const list = await client.listTools();
+        if (entry.stopRequested) return { ok: false, error: 'подключение отменено' };
         const tools = mcpTools(client, key, list, { allowed: this.allowed });
         const displayTools = this._displayTools(key, list, tools);
         const currentHash = toolsFingerprint(list);
@@ -843,6 +850,7 @@ class McpManager {
         entry.error = null;
         return { ok: true };
       } catch (err) {
+        if (entry.stopRequested) return { ok: false, error: 'подключение отменено' };
         const message = friendlyConnectError(err);
         const safe = maskSecrets(message, entry.secrets);
         if (client) {

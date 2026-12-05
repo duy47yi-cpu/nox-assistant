@@ -16,7 +16,7 @@ const CONTROL_SCRIPT = [
   '[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime] | Out-Null',
   '$mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])',
   '$s = $mgr.GetCurrentSession()',
-  'if (-not $s) { "NO_SESSION"; exit 0 }',
+  'if (-not $s) { "NO_SESSION"; return }',
   '$op = switch ($env:JARVIS_MEDIA) { "play" { $s.TryPlayAsync() } "pause" { $s.TryPauseAsync() } "toggle" { $s.TryTogglePlayPauseAsync() } "next" { $s.TrySkipNextAsync() } "previous" { $s.TrySkipPreviousAsync() } }',
   '$ok = Await $op ([bool])',
   '"OK=" + $ok + " STATUS=" + $s.GetPlaybackInfo().PlaybackStatus + " APP=" + $s.SourceAppUserModelId',
@@ -30,16 +30,31 @@ const STATUS_SCRIPT = [
   '[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime] | Out-Null',
   '$mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])',
   '$s = $mgr.GetCurrentSession()',
-  'if (-not $s) { "NO_SESSION"; exit 0 }',
-  '"STATUS=" + $s.GetPlaybackInfo().PlaybackStatus',
+  'if (-not $s) { "NO_SESSION"; return }',
+  '"STATUS=" + $s.GetPlaybackInfo().PlaybackStatus + " APP=" + $s.SourceAppUserModelId',
 ].join('\n');
 
 function parseLine(out) {
   const text = String(out || '').trim();
   if (text === 'NO_SESSION') return { session: false };
-  const m = /OK=(True|False) STATUS=(\S+)/.exec(text) || /STATUS=(\S+)/.exec(text);
-  if (!m) return { session: true, ok: false, status: null, raw: text };
-  return { session: true, ok: m[1] === 'True' || m[1] === undefined, status: m[2] || m[1] };
+  const appMatch = /\bAPP=([^\r\n]+)/.exec(text);
+  const app = appMatch ? appMatch[1].trim() : '';
+  const withOk = /OK=(True|False) STATUS=(\S+)/.exec(text);
+  if (withOk) return { session: true, ok: withOk[1] === 'True', status: withOk[2], ...(app ? { app } : {}) };
+  const statusOnly = /STATUS=(\S+)/.exec(text);
+  if (statusOnly) return { session: true, ok: true, status: statusOnly[1], ...(app ? { app } : {}) };
+  return { session: true, ok: false, status: null, raw: text, ...(app ? { app } : {}) };
+}
+
+async function probeMediaSession({ runner = runPowerShell, signal, timeoutMs = 2500 } = {}) {
+  try {
+    const res = await runner(STATUS_SCRIPT, {}, { signal, timeoutMs });
+    if (!res || !res.ok) return { ok: false, session: false, status: null, app: '' };
+    const parsed = parseLine(res.data && res.data.stdout);
+    return { ok: true, session: Boolean(parsed.session), status: parsed.status || null, app: parsed.app || '' };
+  } catch {
+    return { ok: false, session: false, status: null, app: '' };
+  }
 }
 
 function mediaTools({ runner = runPowerShell } = {}) {
@@ -106,4 +121,4 @@ function mediaTools({ runner = runPowerShell } = {}) {
   ];
 }
 
-module.exports = { mediaTools, parseLine, CONTROL_SCRIPT, STATUS_SCRIPT, ACTIONS };
+module.exports = { mediaTools, parseLine, probeMediaSession, CONTROL_SCRIPT, STATUS_SCRIPT, ACTIONS };

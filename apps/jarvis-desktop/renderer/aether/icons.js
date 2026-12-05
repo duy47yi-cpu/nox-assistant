@@ -280,6 +280,24 @@
       ['polyline', { points: '17 21 17 13 7 13 7 21' }],
       ['polyline', { points: '7 3 7 8 15 8' }],
     ],
+    book: [
+      ['path', { d: 'M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2Z' }],
+      ['path', { d: 'M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8Z' }],
+    ],
+    image: [
+      ['rect', { x: '3', y: '4', width: '18', height: '16', rx: '2' }],
+      ['circle', { cx: '8.5', cy: '9.5', r: '1.5' }],
+      ['polyline', { points: '21 16 15.5 10.5 7 19' }],
+    ],
+    modelStar: [
+      ['path', { d: 'M12 2.5C12.7 7.6 16.4 11.3 21.5 12C16.4 12.7 12.7 16.4 12 21.5C11.3 16.4 7.6 12.7 2.5 12C7.6 11.3 11.3 7.6 12 2.5Z', fill: 'currentColor', stroke: 'none' }],
+    ],
+    voiceSpark: [
+      ['line', { x1: '6.5', y1: '10', x2: '6.5', y2: '15.5', 'stroke-width': '2.2' }],
+      ['line', { x1: '10.5', y1: '7', x2: '10.5', y2: '18', 'stroke-width': '2.2' }],
+      ['line', { x1: '14.5', y1: '10.5', x2: '14.5', y2: '16', 'stroke-width': '2.2' }],
+      ['path', { d: 'M17.8 4.2L18.4 6.2L20.4 6.8L18.4 7.4L17.8 9.4L17.2 7.4L15.2 6.8L17.2 6.2Z', fill: 'currentColor', stroke: 'none' }],
+    ],
   };
 
   function icon(name, className = '') {

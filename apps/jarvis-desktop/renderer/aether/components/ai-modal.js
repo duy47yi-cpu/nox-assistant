@@ -341,12 +341,21 @@
     });
 
     saveBtn.addEventListener('click', async () => {
+      if (saveBtn.disabled) return;
       const nextTier = selectedTier === 'smart' ? 'smart' : 'fast';
-      if (typeof store.setTier === 'function') store.setTier(nextTier);
-      if (bridge && bridge.has('setSetting')) {
-        try {
-          await bridge.call('setSetting', 'tier', nextTier);
-        } catch {}
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Сохраняю…';
+      try {
+        if (typeof store.setTier !== 'function') throw new Error('Сохранение недоступно');
+        const saved = await store.setTier(nextTier);
+        if (saved !== true) throw new Error('Не удалось сохранить режим работы');
+      } catch (err) {
+        syncTierCards(store.state.tier);
+        store.toast(`Настройки не сохранились: ${bridge?.errText ? bridge.errText(err) : err.message}`, 'error');
+        return;
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Сохранить';
       }
       store.toast('Настройки Nox AI сохранены', 'ok');
       close();

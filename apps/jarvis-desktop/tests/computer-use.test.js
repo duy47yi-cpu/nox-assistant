@@ -33,6 +33,8 @@ test('ps-host: ответы по порядку, кириллица, env не п
     assert.equal(a.ok, true);
     assert.equal(a.data.stdout.trim(), 'Привет, я JARVIS');
     assert.equal(b.data.stdout.trim(), 'второй:', 'переменная прошлого запроса стёрта');
+    const long = await host.run('"a" * 12000', {}, { maxOutput: 10000 });
+    assert.equal(long.data.stdout.length, 10000);
     const slow = await host.run('Start-Sleep -Seconds 5; "поздно"', {}, { timeoutMs: 300 });
     assert.equal(slow.ok, false);
     assert.match(slow.summary, /таймаут/);
@@ -200,16 +202,30 @@ test('владелец печатает в другом окне: руки жд�
   assert.equal(ran, 1);
 });
 
-test('владелец не отпускает ввод: руки ждут не дольше ownerWaitMs и всё равно действуют', async () => {
+test('владелец не отпускает ввод: после срока ожидания руки освобождают стол без действия', async () => {
   let t = 0;
-  const lock = new DesktopLock({ inputAgoMs: async () => { t += 500; return 100; }, pollMs: 1, ownerWaitMs: 2000, now: () => t });
+  let active = true;
+  const lock = new DesktopLock({ inputAgoMs: async () => { t += 500; return active ? 100 : 5000; }, pollMs: 1, ownerWaitMs: 2000, now: () => t });
   let ran = 0;
-  const res = await lock.run(async () => { ran += 1; return { ok: true }; });
-  assert.equal(res.ok, true);
+  const run = async () => { ran += 1; return { ok: true }; };
+  const res = await lock.run(run);
+  assert.equal(res.ok, false);
+  assert.equal(res.data.state, 'blocked_desktop');
+  assert.equal(ran, 0);
+  assert.equal(lock.lastOwnEnd, 0, 'отказ не должен скрывать ввод владельца у следующей команды');
+  assert.ok(t <= 2500, 'ждали не дольше срока');
+  active = false;
+  assert.equal((await lock.run(run)).ok, true);
   assert.equal(ran, 1);
-  assert.ok(t <= 2600, 'ждали не дольше срока');
-  const bg = await lock.run(async () => { ran += 1; return { ok: true }; }, { background: true });
-  assert.equal(bg.ok, true, 'фон и так ждёт 2 минуты простоя по idleSeconds');
+});
+
+test('блокировка экрана во время проверки ввода отменяет уже взятое из очереди действие', async () => {
+  const lock = new DesktopLock({ inputAgoMs: async () => { lock.setLocked(true); return 5000; } });
+  const res = await lock.run(async () => assert.fail('действие на заблокированном экране'));
+  assert.equal(res.ok, false);
+  assert.equal(res.data.state, 'blocked_desktop');
+  assert.match(res.summary, /экран заблокирован/);
+  assert.equal(lock.busy, false);
 });
 
 test('открыть ссылку или программу не ждёт паузы в вводе владельца', async () => {
@@ -283,18 +299,18 @@ test('проверка ввода: GetLastInputInfo через живой PowerS
   }
 });
 
-test('надпись «Nox работает на вашем ПК · Esc — остановить»: есть в главном окне (скрыта до работы рук) и в плашке поверх окон', () => {
+test('надпись «Nox работает на вашем ПК · Esc — остановить»: есть в главном окне Aether (скрыта до работы рук) и в плашке поверх окон', () => {
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'renderer', f), 'utf8');
-  const index = read('index.html');
-  const banner = /<div class="hands-banner" id="handsBanner" hidden>([\s\S]*?)<\/div><\/div>/.exec(index);
-  assert.ok(banner, 'в главном окне есть скрытая надпись');
-  assert.match(banner[1], /Nox работает на вашем ПК/);
-  assert.match(banner[1], /<kbd>Esc<\/kbd><span class="hands-hint">— остановить/);
-  assert.match(index, /href="hands.css"/);
+  const index = read('aether/index.html');
+  assert.match(index, /id="handsBanner"[^>]*hidden>/, 'в главном окне есть скрытая надпись');
+  assert.match(index, /Nox работает на вашем ПК/);
+  assert.match(index, /<kbd>Esc<\/kbd><span class="hands-hint">— остановить/);
+  assert.match(index, /href="\.\.\/hands\.css"/);
+  const aether = read('aether/aether.js');
+  assert.match(aether, /handsBanner\.hidden = st\.handsActive !== true/, 'состояние рук включает и гасит надпись');
   const overlay = read('hands.html');
   assert.match(overlay, /Nox работает на вашем ПК/);
   assert.match(overlay, /<kbd>Esc<\/kbd>/);
-  assert.match(read('app.js'), /case 'hands':[\s\S]{0,200}banner\.hidden = ev\.active !== true/);
 });
 
 test('надпись включается с первым действием рук и гаснет в конце хода и по Esc', () => {

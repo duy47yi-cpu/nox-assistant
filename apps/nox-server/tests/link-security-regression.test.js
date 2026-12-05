@@ -633,19 +633,40 @@ test('NEG-3 [P0-2]: реальные маршруты /logout, /admin/disable и
 
 // ── NEG-4: Реакция на истечение токена во время SSE и в активном канале
 test('NEG-4 [P0-2]: истечение TTL токена автоматически завершает открытый SSE-поток и активные каналы', async (t) => {
-  // Реальный короткий TTL (wall-clock): без каких-либо действий клиента SSE закрывается сам.
+  // Сессия должна истечь после установления соединений, независимо от нагрузки при подготовке стенда.
+  const sessionTtlMs = 140;
+  let time = NOW;
+  const now = () => time;
   const h = await startIntegratedHarness(t, {
-    now: () => Date.now(),
-    serverConfig: { sessionTtlMs: 140, now: () => Date.now() },
-    linkConfig: { sseHeartbeatMs: 0, now: () => Date.now() },
+    serverConfig: { sessionTtlMs, now },
+    linkConfig: { sseHeartbeatMs: 0, now },
   });
   const a = await h.registerUser('exp@nox.test');
   const { deviceId: devA } = await h.registerDevice(a.token, { deviceName: 'A' });
-  const sse = await h.openSse(a.token, devA);
-  assert.equal(sse.status, 200);
+  const { deviceId: devB } = await h.registerDevice(a.token, { deviceName: 'B' });
+  const sseA = await h.openSse(a.token, devA);
+  const sseB = await h.openSse(a.token, devB);
+  assert.equal(sseA.status, 200);
+  assert.equal(sseB.status, 200);
+  const open = await h.call('POST', '/v1/link/sessions/open', {
+    token: a.token,
+    headers: { 'X-Nox-Device-Id': devA },
+    body: { targetDeviceId: devB },
+  });
+  const invite = await sseB.nextEvent((event) => event.type === 'link.session.incoming');
+  const { roomId, hostTicket } = open.json;
+  const [relayA, relayB] = await Promise.all([
+    h.upgradeRelay({ token: a.token, deviceId: devA, roomId, ticket: hostTicket }),
+    h.upgradeRelay({ token: a.token, deviceId: devB, roomId, ticket: invite.data.clientTicket }),
+  ]);
+  assert.equal(relayA.ok && relayB.ok, true);
+  assert.equal(h.core.link.stats().activeRooms, 1);
 
-  await sse.waitClosed(1500);
+  // Даём серверным таймерам закрыть соединения без следующего клиентского запроса.
+  time += sessionTtlMs;
+  await Promise.all([sseA.waitClosed(5000), sseB.waitClosed(5000), waitSocketClose(relayA.socket), waitSocketClose(relayB.socket)]);
   assert.equal(h.core.link.stats().activeSseCount, 0);
+  assert.equal(h.core.link.stats().activeRooms, 0);
   assert.equal((await h.call('GET', '/v1/link/devices', { token: a.token })).status, 401);
 });
 

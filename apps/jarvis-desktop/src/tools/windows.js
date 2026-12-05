@@ -30,7 +30,7 @@ const FOCUS_SCRIPT = '(New-Object -ComObject WScript.Shell).AppActivate($env:JAR
 const FOREGROUND_SCRIPT = [
   "try { [Console]::OutputEncoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false } catch {}",
   '$sig = \'[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);\'',
-  'Add-Type -MemberDefinition $sig -Name Fg -Namespace Nox',
+  "if (-not ('Nox.Fg' -as [type])) { Add-Type -MemberDefinition $sig -Name Fg -Namespace Nox }",
   '$b = New-Object System.Text.StringBuilder 512',
   '[void][Nox.Fg]::GetWindowText([Nox.Fg]::GetForegroundWindow(), $b, 512)',
   '[Console]::Out.Write($b.ToString())',
@@ -115,7 +115,7 @@ const ENUM_SCRIPT = [
   "try { [Console]::OutputEncoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false } catch {}",
   'Add-Type -AssemblyName System.Windows.Forms',
   '$sig = \'[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int val, int size); public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }\'',
-  'Add-Type -MemberDefinition $sig -Name Win -Namespace Nox',
+  "if (-not ('Nox.Win' -as [type])) { Add-Type -MemberDefinition $sig -Name Win -Namespace Nox }",
   '$procs = @(Get-Process -ErrorAction SilentlyContinue |',
   '  Where-Object { $_.Id -ne $PID -and $_.MainWindowHandle -ne [IntPtr]::Zero -and -not [string]::IsNullOrWhiteSpace($_.MainWindowTitle) })',
   '$items = @()',
@@ -154,12 +154,12 @@ const ENUM_SCRIPT = [
 const APPLY_SCRIPT = [
   "try { [Console]::OutputEncoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false } catch {}",
   '$sig = \'[DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hwnd, int x, int y, int w, int h, bool r); [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);\'',
-  'Add-Type -MemberDefinition $sig -Name Win -Namespace Nox',
+  "if (-not ('Nox.WinLayout' -as [type])) { Add-Type -MemberDefinition $sig -Name WinLayout -Namespace Nox }",
   '$arr = ConvertFrom-Json -InputObject $env:JARVIS_ARRANGE',
   'foreach ($item in $arr) {',
   '  $h = [IntPtr][int64]$item.hwnd',
-  '  if ([Nox.Win]::IsZoomed($h)) { [void][Nox.Win]::ShowWindow($h, 9) }',
-  '  [Nox.Win]::MoveWindow($h, $item.x, $item.y, $item.w, $item.h, $true) | Out-Null',
+  '  if ([Nox.WinLayout]::IsZoomed($h)) { [void][Nox.WinLayout]::ShowWindow($h, 9) }',
+  '  [Nox.WinLayout]::MoveWindow($h, $item.x, $item.y, $item.w, $item.h, $true) | Out-Null',
   '}',
   'ConvertTo-Json -Compress -InputObject ([pscustomobject]@{ moved = $arr.Count })',
 ].join('\n');
@@ -262,6 +262,7 @@ function computeLayout(layout, count, area) {
 const SNAP_TYPE = [
   "try { [Console]::OutputEncoding = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false } catch {}",
   'Add-Type -AssemblyName System.Windows.Forms',
+  "if (-not ('Snap' -as [type])) {",
   "Add-Type -TypeDefinition @'",
   'using System; using System.Text; using System.Runtime.InteropServices;',
   'public static class Snap {',
@@ -284,6 +285,7 @@ const SNAP_TYPE = [
   '  [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] public static extern int DwmRect(IntPtr h, int a, out RECT v, int s);',
   '}',
   "'@",
+  '}',
   '[void][Snap]::SetProcessDPIAware()',
   // Видимая рамка окна (без невидимой тени Windows 10/11); при сбое DWM — обычный прямоугольник.
   'function Get-Frame($h) {',
@@ -324,10 +326,10 @@ const SNAP_SCRIPT = [
   '  elseif ([Snap]::IsIconic($cur)) { continue }',
   '  $found = $cur; $info = @{ title = $title; process = $pn }; break',
   '}',
-  'if ($found -eq [IntPtr]::Zero) { Out-Json @{ ok = $false; reason = $(if ($want) { "not_found" } else { "no_candidate" }) }; exit 0 }',
+  'if ($found -eq [IntPtr]::Zero) { Out-Json @{ ok = $false; reason = $(if ($want) { "not_found" } else { "no_candidate" }) }; return }',
   '$side = [string]$req.side',
-  'if ($side -eq "minimize") { [void][Snap]::ShowWindow($found, 6); Out-Json @{ ok = $true; hwnd = [int64]$found; title = $info.title; process = $info.process; side = $side }; exit 0 }',
-  'if ($side -eq "maximize") { [void][Snap]::ShowWindow($found, 3); Out-Json @{ ok = $true; hwnd = [int64]$found; title = $info.title; process = $info.process; side = $side }; exit 0 }',
+  'if ($side -eq "minimize") { [void][Snap]::ShowWindow($found, 6); Out-Json @{ ok = $true; hwnd = [int64]$found; title = $info.title; process = $info.process; side = $side }; return }',
+  'if ($side -eq "maximize") { [void][Snap]::ShowWindow($found, 3); Out-Json @{ ok = $true; hwnd = [int64]$found; title = $info.title; process = $info.process; side = $side }; return }',
   // Свёрнутое или развёрнутое окно сначала возвращаем в обычный вид, иначе SetWindowPos не даст размер.
   'if ([Snap]::IsIconic($found) -or [Snap]::IsZoomed($found)) { [void][Snap]::ShowWindow($found, 9); Start-Sleep -Milliseconds 150 }',
   '$wa = [System.Windows.Forms.Screen]::FromHandle($found).WorkingArea',
@@ -346,7 +348,7 @@ const SNAP_SCRIPT = [
 const SNAP_READ_SCRIPT = [
   SNAP_TYPE,
   '$h = [IntPtr][int64]$env:JARVIS_HWND',
-  'if (-not [Snap]::IsWindow($h)) { Out-Json @{ exists = $false }; exit 0 }',
+  'if (-not [Snap]::IsWindow($h)) { Out-Json @{ exists = $false }; return }',
   '$fr = Get-Frame $h',
   'Out-Json @{ exists = $true; iconic = [Snap]::IsIconic($h); zoomed = [Snap]::IsZoomed($h); x = $fr.f.Left; y = $fr.f.Top; w = $fr.f.Right - $fr.f.Left; h = $fr.f.Bottom - $fr.f.Top }',
 ].join('\n');

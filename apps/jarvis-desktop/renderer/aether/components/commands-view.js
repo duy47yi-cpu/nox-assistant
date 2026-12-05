@@ -139,6 +139,11 @@
       moveTreeNodeTo: rawCs.moveTreeNodeTo || ((steps, fromPath) => ({ steps, path: fromPath })),
       describeSteps: rawCs.describeSteps || ((steps, titleFn, briefFn) => (Array.isArray(steps) ? steps : []).map((s, i) => `${i + 1}. ${titleFn(s.tool)}: ${briefFn(s.args)}`)),
       normalizeTriggersModel: rawCs.normalizeTriggersModel || ((tr, hk) => ({ hotkey: { enabled: Boolean(hk), key: hk || null }, schedule: { enabled: false }, event: { enabled: false }, ...(tr || {}) })),
+      validateTriggersDraft: rawCs.validateTriggersDraft || (() => []),
+      describeTriggerMethod: rawCs.describeTriggerMethod || ((kind, trigger) => ({ kind, title: kind, text: 'Не настроено', enabled: Boolean(trigger && trigger.enabled), active: Boolean(trigger && trigger.enabled) })),
+      buildLaunchMatrix: rawCs.buildLaunchMatrix || ((commands) => ({ rows: (Array.isArray(commands) ? commands : []).map((cmd) => ({ ...cmd, activeCount: 0 })), summary: {} })),
+      TRIGGER_EVENT_OPTIONS: rawCs.TRIGGER_EVENT_OPTIONS || [],
+      TRIGGER_WEEKDAYS: rawCs.TRIGGER_WEEKDAYS || [],
       filterLaunchLog: rawCs.filterLaunchLog || (() => []),
     };
 
@@ -725,7 +730,7 @@
       const triggers = cmdSteps.normalizeTriggersModel(src.triggers, src.hotkey);
       const hotkeyVal = src.hotkey && src.hotkey.trim() ? src.hotkey.trim() : null;
       triggers.hotkey.key = hotkeyVal;
-      triggers.hotkey.enabled = Boolean(hotkeyVal);
+      triggers.hotkey.enabled = Boolean(hotkeyVal && triggers.hotkey.enabled);
       const payload = {
         schemaVersion: 3,
         name: String(src.name || '').trim(),
@@ -796,6 +801,13 @@
       }
       if (!payload.steps.length) {
         draftError = 'В команде должен быть хотя бы один шаг.';
+        inspectorOpen = true;
+        renderBody();
+        return;
+      }
+      const triggerErrors = cmdSteps.validateTriggersDraft(payload.triggers, commandsList, payload.id);
+      if (triggerErrors.length) {
+        draftError = triggerErrors[0];
         inspectorOpen = true;
         renderBody();
         return;
@@ -1920,6 +1932,197 @@
       return section;
     }
 
+    function renderTriggerEditor(targetDraft, hotkeyInput) {
+      const section = document.createElement('div');
+      section.className = 'ae-cmd-trigger-editor';
+      const heading = document.createElement('span');
+      heading.className = 'lx-cmd-field-label';
+      heading.textContent = 'Способы автоматического запуска';
+      section.append(heading);
+
+      const triggers = cmdSteps.normalizeTriggersModel(targetDraft.triggers, targetDraft.hotkey);
+      targetDraft.triggers = triggers;
+      const rows = [];
+      const fields = document.createElement('div');
+      fields.className = 'ae-cmd-trigger-fields';
+
+      function field(labelText, input) {
+        const wrap = document.createElement('label');
+        wrap.className = 'lx-cmd-field';
+        const label = document.createElement('span');
+        label.className = 'lx-cmd-field-label';
+        label.textContent = labelText;
+        wrap.append(label, input);
+        return wrap;
+      }
+
+      function select(options, value, onChange) {
+        const sel = document.createElement('select');
+        sel.className = 'lx-cmd-select';
+        for (const [val, text] of options) {
+          const opt = document.createElement('option');
+          opt.value = String(val);
+          opt.textContent = text;
+          opt.selected = String(val) === String(value);
+          sel.append(opt);
+        }
+        sel.addEventListener('change', () => onChange(sel.value));
+        return sel;
+      }
+
+      function numberInput(value, min, max, onChange) {
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.className = 'lx-cmd-input';
+        input.min = String(min);
+        input.max = String(max);
+        input.value = String(value);
+        input.addEventListener('input', () => onChange(Number(input.value)));
+        return input;
+      }
+
+      function renderScheduleFields() {
+        const schedule = triggers.schedule;
+        const type = select([
+          ['interval', 'Каждые N минут'],
+          ['daily', 'Каждый день'],
+          ['weekdays', 'По будням'],
+          ['weekly', 'Раз в неделю'],
+        ], schedule.type, (value) => {
+          schedule.type = value;
+          markDirty();
+          renderScheduleFields();
+        });
+        const grid = document.createElement('div');
+        grid.className = 'lx-cmd-grid-2';
+        grid.append(field('Расписание', type));
+        if (schedule.type === 'interval') {
+          grid.append(field('Интервал, минут', numberInput(schedule.minutes, 1, 10080, (value) => {
+            schedule.minutes = value;
+            markDirty();
+          })));
+        } else {
+          const at = document.createElement('input');
+          at.type = 'time';
+          at.className = 'lx-cmd-input';
+          at.value = schedule.at;
+          at.addEventListener('input', () => {
+            schedule.at = at.value;
+            markDirty();
+          });
+          grid.append(field('Время', at));
+          if (schedule.type === 'weekly') {
+            grid.append(field('День недели', select(
+              cmdSteps.TRIGGER_WEEKDAYS.map((day) => [day.value, day.label]),
+              schedule.weekday,
+              (value) => { schedule.weekday = Number(value); markDirty(); },
+            )));
+          }
+        }
+        const zone = document.createElement('input');
+        zone.className = 'lx-cmd-input';
+        zone.value = schedule.timeZone || '';
+        zone.placeholder = 'Например, Europe/Moscow';
+        zone.addEventListener('input', () => {
+          schedule.timeZone = zone.value.trim() || null;
+          markDirty();
+        });
+        grid.append(field('Часовой пояс (необязательно)', zone));
+        return grid;
+      }
+
+      function renderEventFields() {
+        const event = triggers.event;
+        const type = select(
+          cmdSteps.TRIGGER_EVENT_OPTIONS.map((item) => [item.type, item.label]),
+          event.eventType || cmdSteps.TRIGGER_EVENT_OPTIONS[0]?.type || 'app:startup',
+          (value) => {
+            event.eventType = value;
+            markDirty();
+            renderEventFields();
+          },
+        );
+        const grid = document.createElement('div');
+        grid.className = 'lx-cmd-grid-2';
+        grid.append(field('Событие', type));
+        if (event.eventType === 'user:custom') {
+          const name = document.createElement('input');
+          name.className = 'lx-cmd-input';
+          name.value = event.eventName || '';
+          name.placeholder = 'morning';
+          name.addEventListener('input', () => {
+            event.eventName = name.value.trim() || null;
+            markDirty();
+          });
+          grid.append(field('Имя события', name));
+        }
+        const match = document.createElement('input');
+        match.className = 'lx-cmd-input';
+        match.value = event.match || '';
+        match.placeholder = 'Совпадение в имени файла или окна';
+        match.addEventListener('input', () => {
+          event.match = match.value.trim() || null;
+          markDirty();
+        });
+        grid.append(field('Фильтр (необязательно)', match));
+        grid.append(field('Пауза, секунд', numberInput(event.cooldownSec, 0, 86400, (value) => {
+          event.cooldownSec = value;
+          markDirty();
+        })));
+        return grid;
+      }
+
+      function refreshFields() {
+        const activeFields = [];
+        if (triggers.schedule.enabled) activeFields.push(renderScheduleFields());
+        if (triggers.event.enabled) activeFields.push(renderEventFields());
+        fields.replaceChildren(...activeFields);
+        fields.hidden = !activeFields.length;
+      }
+
+      for (const [kind, id, label] of [
+        ['hotkey', 'lxCmdTrHotkeyOn', 'Горячая клавиша'],
+        ['schedule', 'lxCmdTrSchedOn', 'Расписание'],
+        ['event', 'lxCmdTrEventOn', 'Событие'],
+      ]) {
+        const row = document.createElement('div');
+        row.className = 'ae-cmd-trigger-row';
+        const toggleLabel = document.createElement('label');
+        toggleLabel.className = 'lx-cmd-check-item';
+        const toggle = document.createElement('input');
+        toggle.type = 'checkbox';
+        toggle.id = id;
+        toggle.setAttribute('role', 'switch');
+        toggle.checked = Boolean(triggers[kind].enabled);
+        const text = document.createElement('span');
+        text.textContent = label;
+        toggleLabel.append(toggle, text);
+        const hint = document.createElement('span');
+        hint.className = 'ae-item-meta';
+        hint.textContent = cmdSteps.describeTriggerMethod(kind, triggers).text;
+        toggle.addEventListener('change', () => {
+          if (kind === 'hotkey' && toggle.checked && !triggers.hotkey.key) {
+            toggle.checked = false;
+            store.toast('Сначала укажите горячую клавишу выше', 'error');
+            hotkeyInput.focus();
+            return;
+          }
+          triggers[kind].enabled = toggle.checked;
+          if (kind === 'hotkey') hotkeyInput.disabled = !toggle.checked;
+          hint.textContent = cmdSteps.describeTriggerMethod(kind, triggers).text;
+          markDirty();
+          refreshFields();
+        });
+        row.append(toggleLabel, hint);
+        rows.push(row);
+      }
+
+      hotkeyInput.disabled = !triggers.hotkey.enabled;
+      section.append(...rows, fields);
+      refreshFields();
+      return section;
+    }
+
     function renderInspectorPanel() {
       const aside = document.createElement('aside');
       aside.className = 'lx-cmd-inspector';
@@ -2136,11 +2339,14 @@
       hkLbl.className = 'lx-cmd-field-label';
       hkLbl.textContent = 'Горячая клавиша';
       const hkIn = document.createElement('input');
+      hkIn.id = 'lxCmdHotkey';
       hkIn.className = 'lx-cmd-input';
       hkIn.value = draft.hotkey || '';
       hkIn.placeholder = 'Ctrl+Alt+1';
       hkIn.addEventListener('input', () => {
         draft.hotkey = hkIn.value;
+        draft.triggers.hotkey.key = hkIn.value.trim() || null;
+        draft.triggers.hotkey.enabled = Boolean(hkIn.value.trim());
         markDirty();
       });
       hkField.append(hkLbl, hkIn);
@@ -2248,7 +2454,7 @@
         advFoot.append(delCmdBtn);
       }
 
-      advBody.append(gridMid, progField, optBox, testBox, confirmLbl, advFoot);
+      advBody.append(gridMid, renderTriggerEditor(draft, hkIn), progField, optBox, testBox, confirmLbl, advFoot);
       adv.append(advSum, advBody);
       aside.append(adv);
 
@@ -2803,21 +3009,114 @@
     }
 
     // ── Журнал запусков и триггеры ───────────────────────────────
+    async function reloadLaunches() {
+      await Promise.allSettled([loadLaunches(), loadMyCommands()]);
+      renderBody();
+    }
+
+    async function toggleLaunchTrigger(row, kind, enabled, control) {
+      if (!bridge.has('updateCommandTriggers')) return;
+      if (kind === 'hotkey' && enabled && !row.triggers.hotkey.key) {
+        control.checked = false;
+        store.toast('Сначала укажите горячую клавишу в настройках команды', 'error');
+        await openCommand(row.id);
+        setTimeout(() => document.getElementById('lxCmdHotkey')?.focus(), 50);
+        return;
+      }
+      const triggers = cmdSteps.normalizeTriggersModel(row.triggers, null);
+      triggers[kind].enabled = enabled;
+      const errors = cmdSteps.validateTriggersDraft(triggers, commandsList, row.id);
+      if (errors.length) {
+        control.checked = !enabled;
+        store.toast(errors[0], 'error');
+        return;
+      }
+      control.disabled = true;
+      try {
+        const result = await bridge.call('updateCommandTriggers', row.id, triggers);
+        if (!result || result.ok === false) throw new Error((result && result.error) || 'не удалось сохранить настройку');
+        store.toast(`Способ запуска «${row[kind].title}» ${enabled ? 'включён' : 'выключен'}`, 'ok');
+        await reloadLaunches();
+      } catch (err) {
+        control.checked = !enabled;
+        store.toast(`Не получилось обновить способ запуска: ${bridge.errText(err)}`, 'error');
+      } finally {
+        control.disabled = false;
+      }
+    }
+
+    async function testLaunchTrigger(row, kind, button) {
+      if (!bridge.has('triggerCommandLaunch')) return;
+      button.disabled = true;
+      try {
+        const result = await bridge.call('triggerCommandLaunch', { id: row.id, trigger: kind });
+        const message = (result && (result.reason || result.error)) || (result && result.ok ? 'выполнена' : 'не выполнена');
+        store.toast(`«${row.name}» (${kind === 'manual' ? 'вручную' : row[kind].title}): ${message}`, result && result.ok ? 'ok' : 'error');
+        await reloadLaunches();
+      } catch (err) {
+        store.toast(`Ошибка проверки запуска: ${bridge.errText(err)}`, 'error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    async function fireLaunchEvent(typeSelect, nameInput, button) {
+      if (!bridge.has('fireCommandEvent')) return;
+      const eventType = typeSelect.value;
+      const eventName = nameInput.value.trim();
+      button.disabled = true;
+      try {
+        const result = await bridge.call('fireCommandEvent', { eventType, eventName });
+        const matched = Number(result && result.matched) || 0;
+        const ran = Number(result && result.ran) || 0;
+        store.toast(matched
+          ? `Событие отправлено: сработало команд ${ran} из ${matched}`
+          : 'Нет включённых команд для этого события', matched && ran > 0 ? 'ok' : undefined);
+        await reloadLaunches();
+      } catch (err) {
+        store.toast(`Не удалось отправить событие: ${bridge.errText(err)}`, 'error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    async function clearLaunchLog(button) {
+      if (!bridge.has('clearCommandLaunchLog')) return;
+      button.disabled = true;
+      try {
+        const result = await bridge.call('clearCommandLaunchLog', null);
+        if (!result || result.ok === false) throw new Error((result && result.error) || 'журнал не очистился');
+        store.toast('Журнал запусков очищен', 'ok');
+        await reloadLaunches();
+      } catch (err) {
+        store.toast(`Не удалось очистить журнал: ${bridge.errText(err)}`, 'error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
     function renderLaunchesPanel() {
       const shell = document.createElement('div');
-      shell.className = 'lx-new-shell';
+      shell.className = 'lx-new-shell lx-launch-panel';
+      const rawLog = launchOverview && Array.isArray(launchOverview.log) ? launchOverview.log : [];
+      const commandSource = launchOverview && Array.isArray(launchOverview.commands) ? launchOverview.commands : commandsList;
+      const matrixData = cmdSteps.buildLaunchMatrix(commandSource, rawLog);
+      const query = searchQuery.trim().toLowerCase();
+      const matrixRows = matrixData.rows.filter((row) => !query || `${row.name} ${row.folder || ''}`.toLowerCase().includes(query));
 
       const controls = document.createElement('div');
-      controls.className = 'lx-cmd-step-nav';
+      controls.className = 'lx-cmd-step-nav lx-launch-controls';
 
       const stSel = document.createElement('select');
       stSel.className = 'lx-cmd-select';
-      stSel.style.width = '180px';
+      stSel.setAttribute('aria-label', 'Фильтр журнала по статусу');
       for (const [val, label] of [
         ['all', 'Все статусы'],
         ['succeeded', 'Выполнена'],
         ['partial', 'Частично'],
         ['failed', 'Ошибка'],
+        ['blocked', 'Заблокирована'],
+        ['cancelled', 'Отменена'],
       ]) {
         const opt = document.createElement('option');
         opt.value = val;
@@ -2829,7 +3128,7 @@
 
       const trSel = document.createElement('select');
       trSel.className = 'lx-cmd-select';
-      trSel.style.width = '180px';
+      trSel.setAttribute('aria-label', 'Фильтр журнала по способу запуска');
       for (const [val, label] of [
         ['all', 'Все триггеры'],
         ['phrase', 'По фразе'],
@@ -2850,19 +3149,171 @@
       refreshB.type = 'button';
       refreshB.className = 'lx-cmd-mini-btn';
       refreshB.textContent = 'Обновить';
-      refreshB.addEventListener('click', async () => { await loadLaunches(); renderBody(); });
+      refreshB.addEventListener('click', reloadLaunches);
 
-      controls.append(stSel, trSel, refreshB);
+      const clearB = document.createElement('button');
+      clearB.type = 'button';
+      clearB.id = 'lxLaunchClear';
+      clearB.className = 'lx-cmd-mini-btn is-danger';
+      clearB.textContent = 'Очистить журнал';
+      clearB.disabled = !bridge.has('clearCommandLaunchLog');
+      clearB.addEventListener('click', () => clearLaunchLog(clearB));
+      controls.append(stSel, trSel, refreshB, clearB);
       shell.append(controls);
 
-      const rawLog = launchOverview && Array.isArray(launchOverview.log) ? launchOverview.log : [];
+      const stats = document.createElement('div');
+      stats.id = 'lxLaunchStats';
+      stats.className = 'lx-launch-stats';
+      for (const text of [
+        `Команд: ${matrixData.summary.totalCommands || 0}`,
+        `Горячих клавиш: ${matrixData.summary.withHotkey || 0}`,
+        `По расписанию: ${matrixData.summary.withSchedule || 0}`,
+        `По событию: ${matrixData.summary.withEvent || 0}`,
+      ]) stats.append(spanText(text));
+      if (matrixData.summary.recentProblems) {
+        const warning = spanText(`Пропусков и ошибок: ${matrixData.summary.recentProblems}`);
+        warning.className = 'is-warn';
+        stats.append(warning);
+      }
+      shell.append(stats);
+
+      const eventBar = document.createElement('div');
+      eventBar.className = 'lx-cmd-step-nav lx-launch-event-bar';
+      const eventType = document.createElement('select');
+      eventType.id = 'lxLaunchEventType';
+      eventType.className = 'lx-cmd-select';
+      eventType.setAttribute('aria-label', 'Событие для проверки');
+      for (const item of cmdSteps.TRIGGER_EVENT_OPTIONS) {
+        const opt = document.createElement('option');
+        opt.value = item.type;
+        opt.textContent = item.label;
+        eventType.append(opt);
+      }
+      const eventName = document.createElement('input');
+      eventName.id = 'lxLaunchEventName';
+      eventName.className = 'lx-cmd-input';
+      eventName.placeholder = 'Имя события';
+      eventName.hidden = eventType.value !== 'user:custom';
+      eventType.addEventListener('change', () => { eventName.hidden = eventType.value !== 'user:custom'; });
+      const fireB = document.createElement('button');
+      fireB.type = 'button';
+      fireB.id = 'lxLaunchFireEvent';
+      fireB.className = 'lx-cmd-mini-btn';
+      fireB.textContent = 'Отправить событие';
+      fireB.disabled = !bridge.has('fireCommandEvent');
+      fireB.addEventListener('click', () => fireLaunchEvent(eventType, eventName, fireB));
+      eventBar.append(spanText('Проверить событие'), eventType, eventName, fireB);
+      shell.append(eventBar);
+
+      const matrix = document.createElement('div');
+      matrix.id = 'lx-launch-matrix';
+      matrix.className = 'lx-launch-matrix';
+      if (!matrixRows.length) {
+        const empty = document.createElement('div');
+        empty.className = 'lx-empty-box';
+        empty.textContent = commandsList.length || commandSource.length ? 'По этому запросу команды не найдены.' : 'Команд пока нет.';
+        matrix.append(empty);
+      }
+      for (const row of matrixRows) {
+        const card = document.createElement('article');
+        card.className = `lx-launch-card${row.commandEnabled ? '' : ' is-disabled'}`;
+        card.dataset.commandId = row.id;
+
+        const head = document.createElement('div');
+        head.className = 'lx-launch-card-head';
+        const identity = document.createElement('div');
+        identity.className = 'lx-launch-identity';
+        const name = document.createElement('button');
+        name.type = 'button';
+        name.className = 'lx-launch-name';
+        name.textContent = row.name;
+        name.title = 'Настроить команду';
+        name.addEventListener('click', () => openCommand(row.id));
+        identity.append(name);
+        if (row.folder) identity.append(spanText(row.folder));
+        if (!row.commandEnabled) {
+          const off = spanText('Команда выключена');
+          off.className = 'lx-launch-badge is-muted';
+          identity.append(off);
+        }
+
+        const actions = document.createElement('div');
+        actions.className = 'lx-cmd-step-nav';
+        const configure = document.createElement('button');
+        configure.type = 'button';
+        configure.className = 'lx-cmd-mini-btn';
+        configure.textContent = 'Настроить';
+        configure.addEventListener('click', () => openCommand(row.id));
+        const run = document.createElement('button');
+        run.type = 'button';
+        run.className = 'lx-cmd-mini-btn is-primary';
+        run.textContent = 'Запустить';
+        run.disabled = !bridge.has('triggerCommandLaunch') || !row.commandEnabled;
+        run.addEventListener('click', () => testLaunchTrigger(row, 'manual', run));
+        actions.append(configure, run);
+        head.append(identity, actions);
+        card.append(head);
+
+        const methods = document.createElement('div');
+        methods.className = 'lx-launch-methods';
+        for (const kind of ['hotkey', 'schedule', 'event']) {
+          const info = row[kind];
+          const method = document.createElement('div');
+          method.className = `lx-launch-method${info.active ? ' is-active' : ''}`;
+          const methodHead = document.createElement('div');
+          methodHead.className = 'lx-launch-method-head';
+          const toggleLabel = document.createElement('label');
+          toggleLabel.className = 'lx-cmd-check-item';
+          const toggle = document.createElement('input');
+          toggle.type = 'checkbox';
+          toggle.setAttribute('role', 'switch');
+          toggle.setAttribute('aria-label', `${info.title} для «${row.name}»`);
+          toggle.checked = Boolean(info.enabled);
+          toggle.disabled = !bridge.has('updateCommandTriggers');
+          toggle.addEventListener('change', () => toggleLaunchTrigger(row, kind, toggle.checked, toggle));
+          toggleLabel.append(toggle, spanText(info.title));
+          const check = document.createElement('button');
+          check.type = 'button';
+          check.className = 'lx-cmd-mini-btn';
+          check.textContent = 'Проверить';
+          check.disabled = !bridge.has('triggerCommandLaunch');
+          check.addEventListener('click', () => testLaunchTrigger(row, kind, check));
+          methodHead.append(toggleLabel, check);
+          const description = spanText(info.text);
+          description.className = 'ae-item-meta';
+          method.append(methodHead, description);
+          if (kind === 'schedule' && row.nextRunAt) {
+            const next = spanText(`Следующий запуск: ${typeof ui.shortTime === 'function' ? ui.shortTime(row.nextRunAt) : String(row.nextRunAt)}`);
+            next.className = 'ae-item-meta';
+            method.append(next);
+          }
+          methods.append(method);
+        }
+        card.append(methods);
+
+        const foot = document.createElement('div');
+        foot.className = 'lx-launch-card-foot';
+        const status = spanText(row.lastStatusLabel);
+        status.className = `lx-launch-badge is-${row.lastStatusTone}`;
+        foot.append(status);
+        if (row.lastTriggerLabel) foot.append(spanText(row.lastTriggerLabel));
+        if (row.lastTriggeredAt) foot.append(spanText(typeof ui.shortTime === 'function' ? ui.shortTime(row.lastTriggeredAt) : String(row.lastTriggeredAt)));
+        if (row.lastReason) foot.append(spanText(row.lastReason));
+        card.append(foot);
+        matrix.append(card);
+      }
+      shell.append(matrix);
+
+      const logHeading = document.createElement('h3');
+      logHeading.className = 'lx-cmd-insp-title';
+      logHeading.textContent = 'Журнал запусков';
       const rows = cmdSteps.filterLaunchLog(rawLog, {
         status: logFilterStatus,
         trigger: logFilterTrigger,
         query: searchQuery,
       });
-
       const list = document.createElement('div');
+      list.id = 'lx-launch-table';
       list.className = 'lx-launch-table';
       if (!rows.length) {
         const empty = document.createElement('div');
@@ -2876,19 +3327,19 @@
           const name = document.createElement('strong');
           name.textContent = r.commandName;
           const trig = document.createElement('span');
-          trig.textContent = r.triggerLabel;
+          trig.textContent = r.triggerDetail ? `${r.triggerLabel} · ${r.triggerDetail}` : r.triggerLabel;
           const badge = document.createElement('span');
           badge.className = `lx-launch-badge is-${r.statusTone}`;
           badge.textContent = r.statusLabel;
           const dur = document.createElement('span');
-          dur.textContent = r.durationText;
+          dur.textContent = [r.stepsText !== '—' ? `Шагов ${r.stepsText}` : '', r.durationText, typeof ui.shortTime === 'function' && r.ts ? ui.shortTime(r.ts) : ''].filter(Boolean).join(' · ');
           const reason = document.createElement('span');
-          reason.textContent = r.reason || (r.stepsText !== '—' ? `Шагов ${r.stepsText}` : '');
+          reason.textContent = r.reason || '';
           row.append(name, trig, badge, dur, reason);
           list.append(row);
         }
       }
-      shell.append(list);
+      shell.append(logHeading, list);
       return shell;
     }
 

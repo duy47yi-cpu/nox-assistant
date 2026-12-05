@@ -13,7 +13,11 @@ const DEFAULT_MODELS = {
     url: 'https://api.deepinfra.com/v1/openai',
     model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
     keyEnv: 'NOX_FAST_KEY',
-    levels: { low: {}, medium: { reasoning_effort: 'medium' }, high: { reasoning_effort: 'high' } },
+    levels: {
+      low: { reasoning_effort: 'none', chat_template_kwargs: { thinking: false } },
+      medium: { reasoning_effort: 'medium' },
+      high: { reasoning_effort: 'high' },
+    },
     price: { inputPerM: 0.2, cachedPerM: 0.006, outputPerM: 0.6 },
   },
   smart: {

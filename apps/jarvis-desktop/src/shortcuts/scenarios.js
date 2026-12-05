@@ -1,6 +1,6 @@
 'use strict';
 
-const { parseOffline } = require('./offline');
+const { parseOffline, hasGuardBlock } = require('./offline');
 const { stripWake, hasWakePrefix, stripFillers, matchCommand, FILLER_WORDS } = require('../commands/match');
 const { normalize: storeNormalize, DANGEROUS_TOOLS, TYPE_TO_TOOL, flattenStepTree } = require('../commands/store');
 const { SAMPLE_COMMANDS } = require('../commands/samples');
@@ -989,13 +989,26 @@ function resolveBuiltInNonWorkScenario(rawPhrase, ctx = {}) {
   return null;
 }
 
+function installedAppAction(text, inventory) {
+  if (typeof inventory?.find !== 'function' || hasGuardBlock(text)) return null;
+  const match = /^(?:открой|открыть|запусти|запустить)\s+(.+?)\s*[.!?]*$/iu.exec(text);
+  if (!match) return null;
+  const name = match[1].trim();
+  const requested = name.toLowerCase();
+  const targets = inventory.find(name)
+    .filter((entry) => entry?.name?.toLowerCase() === requested && /\.exe$/i.test(entry.path || ''))
+    .map((entry) => entry.path);
+  if (!targets.length || targets.some((file) => file.toLowerCase() !== targets[0].toLowerCase())) return null;
+  return { title: 'открыть ' + name, steps: [{ tool: 'app_open', args: { name: targets[0] } }] };
+}
+
 function tryOfflineSingle(text, ctx = {}) {
   const candidates = [String(text || '')];
   const stripped = stripLeadingWakeAndFillers(cleanWithoutDestroyingUrls(text));
   if (stripped && !candidates.includes(stripped)) candidates.push(stripped);
 
   for (const candidate of candidates) {
-    const hit = parseOffline(candidate);
+    const hit = parseOffline(candidate, ctx) || installedAppAction(candidate, ctx.appInventory);
     if (!hit) continue;
     const steps = cloneSteps(hit.steps);
     if (!areStepsAllowed(steps, ctx)) return { result: null, blocked: true };
@@ -1694,12 +1707,17 @@ async function resolveCompoundPartialAsync(rawText, eligibleCommands, ctx = {}) 
   return finalizePartialCompoundParts(found.parts, found.unresolved, ctx);
 }
 
+const WRAPPED_QUOTE_GUARD_RE = /^\s*["«„“][\s\S]+["»”]\s*[.!?]*$/;
+const CLAUSE_NEGATION_GUARD_RE = /(?:^|[\s,.;:!?])(?:не\s+(?:надо|нужно|стоит|открывай|открыть|запускай|запусти|закрывай|закрой|сворачивай|сверни|включай|включи|ставь|выключай|удаляй|пиши|отправляй|трогай|делай)|отставить)(?=$|[\s,.;:!?])/iu;
+
 function passesProseGuardrails(rawText) {
   if (typeof rawText !== 'string') return false;
   const trimmed = rawText.trim();
   if (!trimmed) return false;
   if (trimmed.length > MAX_TEXT) return false;
   if (trimmed.includes('?')) return false;
+  if (WRAPPED_QUOTE_GUARD_RE.test(trimmed)) return false;
+  if (CLAUSE_NEGATION_GUARD_RE.test(trimmed)) return false;
   if (screenTask(trimmed)) return false;
   if (/^\s*продолжай\s+в\s+фоне(?=$|[\s,!?;:.-])/iu.test(trimmed)) return false;
 
@@ -1770,6 +1788,7 @@ function resolveContextualMusicTurn(trimmed, ctx = {}) {
     activeApps: Array.isArray(ctx.activeApps) ? ctx.activeApps : [],
     musicService: ctx.musicService || 'youtube',
     musicHistory: Array.isArray(ctx.musicHistory) ? ctx.musicHistory : [],
+    mediaSession: ctx.mediaSession || null,
   });
 
   const steps = cloneSteps(plan.steps);
@@ -1782,6 +1801,7 @@ function resolveContextualMusicTurn(trimmed, ctx = {}) {
     mood: plan.mood,
     musicQuery: plan.query,
     musicService: plan.service,
+    resumedPlayer: plan.resumedPlayer === true,
     softenVolume: plan.softenVolume,
     title: plan.label,
     name: plan.label,

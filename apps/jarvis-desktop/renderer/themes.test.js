@@ -31,17 +31,16 @@ test('есть ровно 32 темы из theme-boot.js: 5 основных и 
 const CORE_LABELS = {
   dark: 'Тёмная', light: 'Светлая', cobalt: 'Кобальт', neon: 'Неон', moonlight: 'Лунный свет',
 };
-test('основные темы: в IDS, в themes.css и кнопкой', () => {
+test('основные темы: в IDS, в themes.css и в настройках Aether', () => {
   const boot = fs.readFileSync(path.join(__dirname, 'theme-boot.js'), 'utf8');
-  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, 'aether', 'index.html'), 'utf8');
+  const settings = fs.readFileSync(path.join(__dirname, 'aether', 'components', 'settings-view.js'), 'utf8');
   const ids = [...boot.match(/IDS = \[([^\]]+)\]/)[1].matchAll(/'([a-z-]+)'/g)].map((m) => m[1]);
   for (const [id, name] of Object.entries(CORE_LABELS)) {
     assert.ok(ids.includes(id), `${id} в IDS`);
     assert.ok(themes[id], `${id} в themes.css`);
-    assert.match(html, new RegExp(`data-theme-opt="${id}"[^\\n]*</span>${name}</button>`), `кнопка ${id} «${name}»`);
+    assert.ok(settings.includes(`${id}: '${name}`), `тема ${id} «${name}» в настройках`);
   }
-  const labels = [...html.matchAll(/data-theme-opt="[a-z-]+"[^\n]*<\/span>([^<]+)<\/button>/g)].map((m) => m[1]);
-  assert.equal(new Set(labels).size, labels.length, labels.join(', '));
   assert.match(html, /<div class="theme-fx" aria-hidden="true"><\/div>/);
 });
 
@@ -137,28 +136,26 @@ for (const [id, t] of Object.entries(themes)) {
 // Одна раскладка: варианты «Архив», «Планшет», «Акрил» убраны отовсюду.
 test('убранные варианты archive, tablet, acrylic нигде не остались', () => {
   const boot = fs.readFileSync(path.join(__dirname, 'theme-boot.js'), 'utf8');
-  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-  const presence = fs.readFileSync(path.join(__dirname, 'presence.css'), 'utf8');
+  const settings = fs.readFileSync(path.join(__dirname, 'aether', 'components', 'settings-view.js'), 'utf8');
+  const styles = ['aether.css', 'nox-luxify.css', 'calm.css', 'rail-v2.css']
+    .map((file) => fs.readFileSync(path.join(__dirname, 'aether', file), 'utf8')).join('\n');
   for (const v of ['archive', 'archiveday', 'tablet', 'tabletday', 'acrylic', 'acrylicday']) {
     assert.ok(!themes[v], `${v}: нет в themes.css`);
     assert.ok(!boot.includes(`'${v}'`), `${v}: нет в theme-boot.js`);
-    assert.ok(!html.includes(`data-theme-opt="${v}"`), `${v}: нет кнопки`);
-    assert.ok(!presence.includes(`data-theme^="${v}"`), `${v}: нет раскладки в presence.css`);
+    assert.ok(!settings.includes(`${v}:`), `${v}: нет в настройках`);
+    assert.ok(!styles.includes(`data-theme="${v}"`), `${v}: нет раскладки Aether`);
   }
-  assert.ok(!presence.includes('Три варианта вида'));
+  assert.ok(!styles.includes('Три варианта вида'));
 });
 
 test('у каждой темы есть выбор, а светлые темы совпадают с color-scheme', () => {
   const boot = fs.readFileSync(path.join(__dirname, 'theme-boot.js'), 'utf8');
-  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
   const settings = fs.readFileSync(path.join(__dirname, 'aether', 'components', 'settings-view.js'), 'utf8');
-  const aether = [...boot.match(/AETHER_IDS = \[([^\]]+)\]/)[1].matchAll(/'([a-z-]+)'/g)].map((m) => m[1]);
   const light = [...boot.match(/LIGHT_THEMES = \[([^\]]+)\]/)[1].matchAll(/'([a-z-]+)'/g)].map((m) => m[1]);
   const scheme = Object.fromEntries([...css.matchAll(/\[data-theme="([a-z-]+)"\] \{\s*color-scheme: (dark|light)/g)].map((m) => [m[1], m[2]]));
+  assert.ok(settings.includes('T.ALL_IDS'), 'настройки используют общий список тем');
   for (const id of Object.keys(themes)) {
-    // Старые темы выбираются кнопкой в классическом окне; новые — превью-карточкой в Aether.
-    const inAether = aether.includes(id) && new RegExp(`['"]?${id}['"]?: '`).test(settings) && settings.includes('T.ALL_IDS');
-    assert.ok(inAether || html.includes(`data-theme-opt="${id}"`), `выбор темы ${id}`);
+    assert.ok(new RegExp(`['"]?${id}['"]?: '`).test(settings), `выбор темы ${id}`);
     assert.ok(scheme[id], `color-scheme у ${id}`);
     assert.equal(light.includes(id), scheme[id] === 'light', `LIGHT_THEMES и color-scheme у ${id}`);
   }
@@ -172,15 +169,17 @@ test('панели темы по умолчанию: параметры проп
 });
 
 test('все разделы Nox берут палитру и гарнитуры у активной темы', () => {
-  for (const file of ['nox-screen.css', 'nox-settings.css', 'nox-commands.css', 'nox-connections.css', 'nox-shell.css']) {
-    const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
-    assert.match(source, /--nox-bg:\s*var\(--bg\)/, file);
-    assert.match(source, /--nox-surface-2:\s*var\(--surface\)/, file);
-    assert.match(source, /--nox-text-1:\s*var\(--text\)/, file);
-    assert.match(source, /--nox-accent:\s*var\(--accent\)/, file);
-    assert.doesNotMatch(source, /--nox-(?:bg|surface-[1-4]|border(?:-strong)?|text-(?:1|2|3|ghost)|accent(?:-hover|-active|-ink)?|ok|warn|err):\s*#[0-9a-f]/i, file);
-    assert.doesNotMatch(source, /--font:\s*['"]/, file);
+  const sources = ['aether.css', 'nox-luxify.css', 'calm.css', 'rail-v2.css']
+    .map((file) => fs.readFileSync(path.join(__dirname, 'aether', file), 'utf8'));
+  for (const [index, source] of sources.entries()) {
+    assert.match(source, /var\(--(?:bg|surface|text|accent|font)[,)]/, `раздел ${index} использует токены темы`);
+    assert.doesNotMatch(source, /--font:\s*['"]/, `раздел ${index} не задаёт свою гарнитуру`);
   }
+  const luxify = sources[1];
+  assert.match(luxify, /--bg:\s*var\(--lx-bg-deep\)/);
+  assert.match(luxify, /--surface:\s*var\(--lx-card\)/);
+  assert.match(luxify, /--text:\s*var\(--lx-text\)/);
+  assert.match(luxify, /--accent:\s*var\(--lx-accent\)/);
 });
 
 test('у каждой темы свои гарнитуры, а списки выбора окрашены токенами', () => {

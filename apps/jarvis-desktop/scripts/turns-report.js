@@ -48,7 +48,7 @@ function main() {
   const limit = Number(args.find((a) => /^\d+$/.test(a))) || 20;
   if (!fs.existsSync(file)) {
     console.log(`журнала нет: ${file}`);
-    console.log('Он появится после первого хода с моделью (NOX_TURNS_LOG не должен быть off).');
+    console.log('Он появится после первого выполнения команды или хода с моделью (NOX_TURNS_LOG не должен быть off).');
     process.exit(1);
   }
   const records = readRecords(file);
@@ -93,6 +93,10 @@ function main() {
   const spread = (values) => `p50 ${sec(pct(values, 0.5))}, p95 ${sec(pct(values, 0.95))}, p99 ${sec(pct(values, 0.99))} (n=${values.filter((v) => Number.isFinite(v)).length})`;
   console.log(`  ход: ${spread(total)}, максимум ${sec(Math.max(0, ...total))}`);
   console.log(`  до первого текста: ${spread(turns.map((t) => t.firstTextMs).filter((v) => Number.isFinite(v)))}`);
+  const firstActions = turns.filter((t) => t.source === 'local').map((t) => t.firstToolMs).filter(Number.isFinite);
+  if (firstActions.length) {
+    console.log(`  до первого действия локальной команды: медиана ${pct(firstActions, 0.5)} мс, 95-й процентиль ${pct(firstActions, 0.95)} мс (n=${firstActions.length})`);
+  }
   console.log(`  вызов модели: ${spread(models.map((m) => m.ms))}`);
   const toolRecs = records.filter((r) => r.kind === 'tool' && turns.some((t) => t.turn === r.turn) && r.decision !== 'deny' && r.decision !== 'reject' && r.decision !== 'stop');
   console.log(`  инструмент: ${spread(toolRecs.map((x) => x.ms))}`);

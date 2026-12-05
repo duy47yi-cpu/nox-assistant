@@ -19,12 +19,22 @@ const fs = require('fs');
 const os = require('os');
 const { randomUUID } = require('node:crypto');
 const path = require('path');
-const { app, BrowserWindow, Tray, Menu, ipcMain, globalShortcut, Notification, shell, dialog, powerMonitor, powerSaveBlocker, safeStorage, clipboard, net } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, globalShortcut, Notification, shell, dialog, powerMonitor, powerSaveBlocker, safeStorage, clipboard, net, nativeImage, session } = require('electron');
+
+// Отдельный GPU-процесс включён по умолчанию: полная песочница Chromium и изоляция сбоев драйвера.
+// Экспериментальный режим in-process GPU остаётся доступным только по явному NOX_GPU_PROCESS=in-process.
+if (app && app.commandLine && process.env.NOX_GPU_PROCESS === 'in-process') {
+  app.commandLine.appendSwitch('in-process-gpu');
+  app.commandLine.appendSwitch('force-gpu-mem-available-mb', '32');
+  app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
+}
 
 const { DeepSeekClient } = require('./src/brain/deepseek');
 const { StubBrain } = require('./src/brain/stub');
 const { Agent, repairToolHistory, safeTarget } = require('./src/agent/loop');
+const { TurnLog } = require('./src/agent/turnlog');
 const { chatHistoryRows, sourceIcon } = require('./src/agent/sources');
+const { createIllustrator } = require('./src/agent/illustrations');
 const { artifactFile, artifactFrom, actionReport, partialReport, isReadOnlyStatusTool } = require('./src/agent/chat-reply');
 const modes = require('./src/policy/modes');
 const { readMusicHistoryState, musicSnapshot, clockSnapshot } = require('./src/widgets/day');
@@ -33,13 +43,16 @@ const { Journal, maskHistory, searchJournal, maskEventForWindow } = require('./s
 const { emulatedMotionFeatures } = require('./src/appearance/motion');
 const { ToolRegistry } = require('./src/tools/registry');
 const { visibleTools } = require('./src/tools/groups');
-const { systemTools, setBrowserExe, findBrowserExe, setAppResolver, setAppLaunchHook, runPowerShell, pollUntil } = require('./src/tools/system');
+const { systemTools, setSystemRunner, setBrowserExe, findBrowserExe, setAppResolver, setAppLaunchHook, runPowerShell, pollUntil } = require('./src/tools/system');
 const { terminalTools, closeAllTerminalSessions } = require('./src/tools/terminal');
 const { AppInventory } = require('./src/inventory/apps');
 const { AppUsage } = require('./src/inventory/usage');
 const { isScanRequest, isForgetRequest } = require('./src/inventory/consent');
 const { inventoryTools } = require('./src/tools/inventory');
-const { desktopTools, setSpeaker, readAloudBusy, stopReading } = require('./src/tools/desktop');
+const { desktopToolsFactory, setSpeaker, readAloudBusy, stopReading } = require('./src/tools/desktop');
+const { messengerTools } = require('./src/tools/messenger');
+const { TurnTimer } = require('./src/perf/metrics');
+const { buildDiagnosticReport, writeDiagnosticReport } = require('./src/perf/diagnostics');
 const { seedSampleCommands } = require('./src/commands/samples');
 const { seedPackCommands, applyPackSelection, describePacks } = require('./src/commands/packs');
 const { commandModelTools } = require('./src/tools/commands');
@@ -93,6 +106,7 @@ const { FishSpeech } = require('./src/voice/fish');
 const { splitForReading } = require('./src/voice/reader');
 const { classifyDelivery, readNotificationVoice, validNotificationVoice, NotificationSpeech } = require('./src/voice/delivery');
 const { webTools } = require('./src/tools/web');
+const { createSearchEngine } = require('./src/search/engine');
 const { BrowserPage, BrowserBookmarkStore, browserTools, electronWindow } = require('./src/tools/browser');
 const { uiTools } = require('./src/tools/ui');
 const { observeTools } = require('./src/tools/observe');
@@ -101,13 +115,13 @@ const { installTools } = require('./src/tools/install');
 const { BrowserBridgeService } = require('./src/browser-bridge/service');
 const { browserTabReadTool } = require('./src/tools/browser-bridge');
 const { EscStop } = require('./src/control/esc-stop');
-const { SERVICES } = require('./src/music/intent');
+const { SERVICES, isResumeMusicRequest } = require('./src/music/intent');
 const { isContextualMusicQuery } = require('./src/music/context');
 const { screenTools, regionTools } = require('./src/tools/screen');
 const { clampRect, checkRect, toPixels, describeRect } = require('./src/screen/region');
 const { ScreenAgent, screenTask } = require('./src/screen/agent');
 const { clipboardTools } = require('./src/tools/clipboard');
-const { mediaTools } = require('./src/tools/media');
+const { mediaTools, probeMediaSession } = require('./src/tools/media');
 const { imageTools, ocrPdfFile } = require('./src/tools/ocr');
 const { loadSkills } = require('./src/skills');
 const { learnSkillFromTurn, skillHintForTurn } = require('./src/skills/experience');
@@ -120,6 +134,7 @@ const { draftCommandFromTurn, assembleCommandFromDescription } = require('./src/
 const { fetchNews, CACHE_FILE: NEWS_CACHE_FILE } = require('./src/news/rss');
 const { playSound, ensureBuiltinPack, DEFAULT_PACK_ID } = require('./src/voice/packs');
 const { resolveLocalTurnAsync } = require('./src/shortcuts/scenarios');
+const { routeTurn } = require('./src/router/intelligence');
 const { workspaceTools } = require('./src/tools/workspace');
 const { projectTools } = require('./src/tools/project');
 const { documentTools, documentSearchReader, presentationOpenTool } = require('./src/tools/documents');
@@ -130,12 +145,11 @@ const { dealTools } = require('./src/tools/deals');
 const { missionTitle, DealStore, openTurn, closeTurn, closeOrphanTurns, syncDeals, markInterrupted, hanging, hangingText, isHangingPhrase, tailJsonl, toolWord } = require('./src/deals/deals');
 const { MissionScheduler, runMission } = require('./src/missions/scheduler');
 const { trayIcon, windowIcon } = require('./icon');
-const { makeConfig } = require('./src/config/env');
-const { chooseShell } = require('./src/config/shell');
+const { makeConfig, resolveServerUrl } = require('./src/config/env');
 const { cloudSpeech, VOICE_OUTPUTS, voiceOutputMode, voiceOutputError } = require('./src/voice/output');
 const { sandboxRoot } = require('./src/config/sandbox');
 const { projectRoot, unpacked } = require('./src/config/paths');
-const { StopSwitch, busyRoute, runHotkey, attachWindowGuards } = require('./src/control/stop');
+const { StopSwitch, busyRoute, runHotkey, attachWindowGuards, isTrustedWindowDocument, isTrustedWindowFrame } = require('./src/control/stop');
 const { createKeepAwake } = require('./src/control/keep-awake');
 const { AccountSession } = require('./src/account/session');
 const { createRouter } = require('./src/brain/tiers');
@@ -172,6 +186,11 @@ const SHORTCUT = 'Control+Alt+J';
 const STOP_SHORTCUT = 'Control+Alt+Shift+K';
 // Переключение режима микрофона: Слушаю → Только имя → Микрофон выкл.
 const DICTATION_SHORTCUT = 'Control+Alt+M';
+const APP_WINDOW_PAGES = {
+  main: path.join(__dirname, 'renderer', 'aether', 'index.html'),
+  mini: path.join(__dirname, 'renderer', 'mini.html'),
+  dictate: path.join(__dirname, 'renderer', 'dictate.html'),
+};
 
 function emergencyStop() {
   stopSwitch.trigger('аварийный стоп');
@@ -190,6 +209,22 @@ function resumeAfterStop() {
 // Раньше здесь была Documents\Jarvis; её файлы остаются на месте, Джарвис к ней больше не обращается.
 // Остальной диск, включая код проекта, для инструментов закрыт. Список папок с доступом расширяется только с разрешения владельца.
 const WORKSPACE = sandboxRoot(ROOT);
+
+// Компактный промпт для чистого чата (маршрут CHAT): убирает ~44 КБ правил рабочего стола и инструментов.
+const COMPACT_CHAT_PROMPT = [
+  'Ты Джарвис — интеллектуальный помощник внутри Nox Assistant. Отвечай по-русски живо, ясно и по делу, без шаблонных заходов вроде «Конечно!», «Отличный вопрос!» или пересказа вопроса.',
+  'Никогда не называй внутренние модели, провайдеров или технические имена инструментов; режимы для пользователя — только «Быстрая» и «Умная».',
+  'Длина и формат должны соответствовать задаче: простой вопрос — 1–3 предложения без лишней воды; код — с блоком кода и кратким пояснением; сравнение — компактная таблица или плюсы/минусы; сложный разбор — структурно по пунктам. Не выдумывай факты или ссылки.',
+  'Если данных для точного ответа не хватает или вопрос про свежие события, честно скажи об этом (или, если доступен инструмент обнаружения, запроси веб-поиск).',
+].join('\n');
+
+const COMPACT_SEARCH_PROMPT = [
+  COMPACT_CHAT_PROMPT,
+  'В этом маршруте ОБЯЗАТЕЛЬНО вызови web_search (или web_research) первым шагом до ответа на вопросы про текущие должности («кто сейчас президент/мэр/глава…»), новости, цены, курсы, города, свежие события и сравнения — не отвечай по памяти без проверки через поиск.',
+  'Используй адаптивный бюджет поиска: для простого факта хватит одного быстрого вызова web_search или web_research(depth: "quick"); для сравнений, подборок и новостей — ОДНОГО вызова web_research(depth: "standard") с 1–2 запросами (не делай 3–5 повторных web_research подряд, если уже есть достаточно источников); для глубокого исследования противоречивых тем — web_research(depth: "deep").',
+  'Опирайся на подтверждённые результаты поиска. Указывай даты и источники, не выдумывай цитаты, ссылки и числа; при противоречиях отмечай их явно.',
+  'Если сайт недоступен, просит CAPTCHA или поиск ничего не нашёл, сообщи об этом простым русским языком без технических кодов.',
+].join('\n');
 
 // Промпт короткий: подробности о каждом инструменте уже есть в его описании.
 const CORE_PERSONA_PROMPT = [
@@ -348,6 +383,16 @@ const SYSTEM_PROMPT = [
 const cfg = makeConfig(ROOT);
 
 const DATA_DIR = cfg('NOX_DATA_DIR') || path.join(ROOT, 'data');
+const illustrator = createIllustrator({
+  directory: path.join(DATA_DIR, 'illustrations'),
+  allowRemote: () => readSettings().chatIllustrations === true,
+  decode(bytes) {
+    const image = nativeImage.createFromBuffer(bytes);
+    if (image.isEmpty()) return null;
+    const { width, height } = image.getSize();
+    return width >= 220 && height >= 140 && width <= 1024 && height <= 1024 ? image.toJPEG(84) : null;
+  },
+});
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 // Свои звуковые паки: встроенный «nox» генерируется кодом в папку данных, папки владельца — рядом.
 const SOUND_PACKS_DIR = path.join(DATA_DIR, 'sound-packs');
@@ -466,7 +511,7 @@ function saveConversation({ touch = false, deletedIds = [] } = {}) {
 }
 
 // Адрес сервера Nox включает режим аккаунтов: ключа модели на компьютере нет, вход и лимиты на сервере. Без него — своя сборка с ключом.
-const SERVER_URL = cfg('NOX_SERVER_URL').replace(/\/+$/, '');
+const SERVER_URL = resolveServerUrl(cfg, app.isPackaged ? require('./package.json').noxServerUrl : undefined);
 const apiKey = SERVER_URL ? 'account' : cfg('NOX_BRAIN_KEY');
 // Одна модель и для запросов, и для учёта: страж бюджета считает по цене именно её (cost/prices.js).
 // Модель без цены в таблице блокирует все вызовы, включая чат: лимит для неё не обеспечить.
@@ -487,7 +532,7 @@ if (account) {
   account.onToken = (token) => { modelClient.apiKey = token; };
 }
 function accountEvent(ev) {
-  if (win) win.webContents.send('agent:event', ev);
+  if (win && !win.isDestroyed()) win.webContents.send('agent:event', ev);
 }
 // Умная модель в сборке со своими ключами; в режиме аккаунтов модели выбирает сервер.
 const smartClient = apiKey && !SERVER_URL && cfg('NOX_SMART_KEY')
@@ -508,6 +553,7 @@ const brain = account
 
 // Журнал скорости ходов: data/turns.jsonl. Отключается NOX_TURNS_LOG=off.
 const TURNS_LOG = cfg('NOX_TURNS_LOG').toLowerCase() === 'off' ? null : path.join(DATA_DIR, 'turns.jsonl');
+const localTurnLog = new TurnLog(TURNS_LOG);
 
 const memory = new MemoryStore(path.join(DATA_DIR, 'memory.json'));
 const goals = new GoalStore(path.join(DATA_DIR, 'goals.json'));
@@ -585,9 +631,10 @@ function renderPdf(html) {
 
 // Навыки: встроенные из папки приложения, свои — из data/skills (они перекрывают встроенные).
 const skills = loadSkills(path.join(__dirname, 'skills'), path.join(DATA_DIR, 'skills'));
-// Один живой PowerShell для ui_* и проверки ввода: без запуска нового процесса на каждый шаг.
+// Общий PowerShell для встроенных действий Windows и проверки ввода.
 const psHost = createPsHost();
-// Руки чата ждут короткой паузы, пока владелец печатает или двигает мышь в другом окне, и действуют сами.
+setSystemRunner(psHost.run);
+// Руки чата действуют после короткой паузы во вводе владельца. Если паузы нет, шаг пропускается с причиной.
 // Ввод в окне Nox руками не считается: это чат. Открытие ссылок и программ паузы не ждёт.
 const desktopLock = new DesktopLock({
   idleSeconds: () => powerMonitor.getSystemIdleTime(),
@@ -665,16 +712,27 @@ function presentationToolFor(index) {
     }, { timeoutMs: 5500, stepMs: 350, signal }),
   })], desktopLock)[0];
 }
-// Скрытый браузер: окно создаётся при первом вызове. У фона своё окно, входы на сайты общие.
-const browserPage = new BrowserPage({ createWindow: electronWindow });
-const backgroundBrowserPage = new BrowserPage({ createWindow: electronWindow });
+// Скрытый браузер: окно создаётся при первом вызове и освобождается через 2 мин простоя.
+const browserPage = new BrowserPage({ createWindow: electronWindow, idleMs: 2 * 60 * 1000 });
+const backgroundBrowserPage = new BrowserPage({ createWindow: electronWindow, idleMs: 2 * 60 * 1000 });
+// Модульный поисковый движок: Brave / SearXNG (если настроены) + Google News RSS + Wikipedia + Wikimedia Commons.
+const searchEngine = createSearchEngine({
+  braveApiKey: cfg('BRAVE_SEARCH_API_KEY') || readSettings().braveApiKey || '',
+  searxngUrl: cfg('NOX_SEARXNG_URL') || readSettings().searxngUrl || '',
+});
 // Запрет банков и почты срабатывает, если туда зашло любое из двух окон: так строже, а не слабее.
 modes.setBrowserHost(() => `${browserPage.host()} ${backgroundBrowserPage.host()}`);
+const allJarvisPids = () => [
+  process.pid,
+  ...(Number.isInteger(process.ppid) && process.ppid > 0 ? [process.ppid] : []),
+  ...app.getAppMetrics().map((m) => m.pid),
+];
+const desktopToolset = desktopToolsFactory({ runner: psHost.run, keepPids: allJarvisPids });
 const uiToolset = uiTools({ selfPid: process.pid, runner: psHost.run });
 const mouseToolset = mouseTools({ selfPid: process.pid });
 const baseTools = guardDesktopTools([
   ...systemTools,
-  ...windowsTools(),
+  ...windowsTools(psHost.run),
   ...diskTools(),
   ...ramTools(),
   ...memoryTools(memory),
@@ -684,22 +742,24 @@ const baseTools = guardDesktopTools([
   ...workspaceTools(workspaceIndex),
   ...projectTools(workspaceIndex),
   ...documentTools(workspaceIndex, { renderPdf, ocrPdf: ocrPdfFile }),
-  ...webTools(),
+  ...webTools({ searchEngine }),
   ...browserTools(browserPage, backgroundBrowserPage, {
     enableBookmarks: true,
     enablePayments: true,
+    enableReveal: true,
     bookmarkStore: new BrowserBookmarkStore(path.join(DATA_DIR, 'browser-bookmarks.json')),
   }),
   ...observeTools(uiToolset, { mouse: mouseToolset }),
   ...uiToolset,
   ...mouseToolset,
-  ...clipboardTools(),
-  ...displayTools(),
-  ...mediaTools(),
+  ...clipboardTools({ runner: psHost.run }),
+  ...displayTools({ runner: psHost.run }),
+  ...mediaTools({ runner: psHost.run }),
   ...imageTools({ workspace: WORKSPACE }),
   ...skillsTools(skills),
   ...inventoryTools({ inventory: appsInventory, usage: appsUsage }),
-  ...desktopTools,
+  ...desktopToolset,
+  ...messengerTools({ memory, runner: psHost.run }),
   ...weatherTools({ getCity: () => { const s = readSettings(); return typeof s.city === 'string' ? s.city.trim() : ''; } }),
   ...currencyTools(),
   ...calendarTools({
@@ -774,10 +834,9 @@ const browserBridge = new BrowserBridgeService({
 });
 if (browserBridge.isEnabled()) tools.register(browserTabReadTool(browserBridge));
 // YouTube и закрытие всех окон — только в окне чата: в фон, Telegram и команды не попадают.
-const allJarvisPids = () => [process.pid, ...app.getAppMetrics().map((m) => m.pid)];
 for (const tool of guardDesktopTools([
   ...youtubeTools(baseTools.find((t) => t.name === 'url_open'), { notePlay: (query) => rememberMusic('youtube', query) }),
-  ...windowsCloseTools({ keepPids: allJarvisPids }),
+  ...windowsCloseTools({ runner: psHost.run, keepPids: allJarvisPids, fastKeep: true }),
 ], desktopLock)) tools.register(tool);
 // Харнес терминала, ОС и файлов (уровень Codex) — только в чате, в фон и миссии не попадает.
 for (const tool of terminalTools({
@@ -827,10 +886,10 @@ for (const tool of autonomousTools(withOwnWorkspace(baseTools, ownWorkspaceTools
 // Автономных запусков команд нет: модель их не вызывает.
 const commandTools = new ToolRegistry();
 for (const tool of [...baseTools, ...libraryTools(library), ...youtubeTools(baseTools.find((t) => t.name === 'url_open'), { notePlay: (query) => rememberMusic('youtube', query) })]) {
-  if (tool.name !== 'browser_pay') commandTools.register(tool);
+  if (tool.name !== 'browser_pay' && tool.name !== 'telegram_send_desktop') commandTools.register(tool);
 }
 // Закрытие окон нужно и быстрым фразам («закрой окна», «закрой окно»): то же, что в чате, но с замком рук.
-for (const tool of guardDesktopTools(windowsCloseTools({ keepPids: allJarvisPids }), desktopLock)) commandTools.register(tool);
+for (const tool of guardDesktopTools(windowsCloseTools({ runner: psHost.run, keepPids: allJarvisPids, fastKeep: true }), desktopLock)) commandTools.register(tool);
 let workspaceCommandStores = null;
 
 function commandRuntimeForSpace(space) {
@@ -1220,7 +1279,9 @@ const watch = new WatchNotifier({
     missions: () => missions.list(),
     apps: async () => {
       if (process.platform !== 'win32') return [];
-      const probe = await runPowerShell(`Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class NoxHungWindow { [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr hWnd); }' -ErrorAction Stop; $items = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { if ([NoxHungWindow]::IsHungAppWindow($_.MainWindowHandle)) { [pscustomobject]@{ pid = $_.Id; name = $_.ProcessName } } }); ConvertTo-Json -InputObject $items -Compress`, {}, { timeoutMs: 5000 });
+      // Когда окно выгружено в трей, не поднимаем PowerShell вхолостую ради фоновой проверки окон.
+      if (trayLifecycle.state().unloaded || !win || win.isDestroyed() || !win.isVisible()) return [];
+      const probe = await psHost.run(`if (-not ([System.Management.Automation.PSTypeName]'NoxHungWindow').Type) { Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class NoxHungWindow { [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr hWnd); }' -ErrorAction Stop }; $items = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { if ([NoxHungWindow]::IsHungAppWindow($_.MainWindowHandle)) { [pscustomobject]@{ pid = $_.Id; name = $_.ProcessName } } }); ConvertTo-Json -InputObject $items -Compress`, {}, { timeoutMs: 5000 });
       if (!probe.ok) throw new Error(probe.summary);
       const raw = String(probe.data.stdout || '').trim();
       if (!raw) return [];
@@ -1582,10 +1643,7 @@ function notifyApproval(ev) {
     body: `${what}${risk ? ` (${risk})` : ''}. Без ответа действие не выполнится.`,
   });
   note.on('click', () => {
-    if (win && !win.isDestroyed()) {
-      win.show();
-      win.focus();
-    }
+    showWindow();
   });
   note.show();
 }
@@ -1647,27 +1705,49 @@ function sendToWindow(event) {
 
 // «Джарвис на рабочем столе»: маленькое мини-окно у края экрана, поверх остальных окон. Включается в настройках.
 let miniWin = null;
+let miniIdleTimer = null;
+const MINI_IDLE_DESTROY_MS = 30000;
 let quickChatOrigin = null;
 const { createQuickHotkey, normalizeQuickHotkey } = require('./src/control/quick-hotkey');
+const { createTrayLifecycle, DEFAULT_UNLOAD_DELAY_MS } = require('./src/control/tray-lifecycle');
 const quickHotkey = createQuickHotkey({
   register: (key, action) => globalShortcut.register(key, action),
   unregister: (key) => globalShortcut.unregister(key),
   activate: () => toggleQuickChat(),
 });
 const DEFAULT_QUICK_HOTKEY = 'Control+Alt+Space';
+function clearMiniIdleTimer() {
+  if (miniIdleTimer) { clearTimeout(miniIdleTimer); miniIdleTimer = null; }
+}
+function scheduleMiniIdleDestroy() {
+  clearMiniIdleTimer();
+  if (quitting || readSettings().desktopOverlay === true) return;
+  miniIdleTimer = setTimeout(() => {
+    miniIdleTimer = null;
+    if (quitting || readSettings().desktopOverlay === true) return;
+    if (miniWin && !miniWin.isDestroyed() && !miniWin.isVisible()) {
+      const stale = miniWin;
+      miniWin = null;
+      stale.destroy();
+    }
+  }, MINI_IDLE_DESTROY_MS);
+  if (miniIdleTimer.unref) miniIdleTimer.unref();
+}
 function openMini() {
   const focus = arguments.length ? arguments[0] : false;
+  clearMiniIdleTimer();
   if (miniWin && !miniWin.isDestroyed()) {
     if (focus) showQuickChat(); else miniWin.showInactive();
     return;
   }
   const { screen } = require('electron');
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-  const width = Math.min(640, area.width);
-  const height = Math.min(440, area.height);
+  const width = Math.min(620, area.width);
+  const height = Math.min(200, area.height);
   miniWin = new BrowserWindow({
     width, height,
-    x: Math.round(area.x + (area.width - width) / 2), y: Math.round(area.y + (area.height - height) / 2),
+    x: Math.round(area.x + (area.width - width) / 2),
+    y: Math.round(area.y + Math.min(180, Math.max(48, (area.height - height) * 0.28))),
     frame: false, transparent: true, resizable: false, minimizable: false, maximizable: false,
     fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, show: false, hasShadow: false,
     webPreferences: {
@@ -1680,16 +1760,20 @@ function openMini() {
   miniWin.setAlwaysOnTop(true, 'screen-saver');
   attachWindowGuards(miniWin);
   miniWin.once('ready-to-show', () => { if (miniWin && !miniWin.isDestroyed()) { if (focus) showQuickChat(); else if (focus === false) miniWin.showInactive(); } });
-  miniWin.on('closed', () => { miniWin = null; });
-  miniWin.loadFile(path.join(__dirname, 'renderer', 'mini.html'));
+  miniWin.on('hide', scheduleMiniIdleDestroy);
+  miniWin.on('closed', () => { clearMiniIdleTimer(); miniWin = null; });
+  miniWin.loadFile(APP_WINDOW_PAGES.mini);
 }
 
 function showQuickChat() {
+  clearMiniIdleTimer();
   if (!miniWin || miniWin.isDestroyed()) { openMini(true); return; }
   const { screen } = require('electron');
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const [width, height] = miniWin.getSize();
-  miniWin.setPosition(Math.round(area.x + (area.width - width) / 2), Math.round(area.y + (area.height - height) / 2));
+  const x = Math.round(area.x + (area.width - width) / 2);
+  const y = Math.max(area.y + 12, Math.min(area.y + area.height - height - 12, Math.round(area.y + Math.min(180, Math.max(48, (area.height - height) * 0.28)))));
+  miniWin.setPosition(x, y);
   miniWin.show();
   miniWin.focus();
   miniWin.webContents.send('quick:shown');
@@ -1791,9 +1875,18 @@ const agent = new Agent({
   emit: emitToWindow,
   mode,
   workspace: WORKSPACE,
-  systemPrompt: () => {
+  systemPrompt: (info = {}) => {
     const s = readSettings();
-    return [SYSTEM_PROMPT, STUDY_PROMPT, replyStyleNote(s.replyStyle || 'rich'), personaPromptNote(s), appsPromptNote(), profileNote(memory), goalsBrief(goals)].filter(Boolean).join('\n');
+    const style = replyStyleNote(s.replyStyle || 'rich');
+    const persona = personaPromptNote(s);
+    const prof = profileNote(memory);
+    if (info && info.compactPrompt && info.route === 'CHAT' && !(info.unlockedGroups && info.unlockedGroups.size)) {
+      return [COMPACT_CHAT_PROMPT, style, persona, prof].filter(Boolean).join('\n');
+    }
+    if (info && info.compactPrompt && info.route === 'SEARCH' && !(info.unlockedGroups && [...info.unlockedGroups].some((g) => g !== 'web'))) {
+      return [COMPACT_SEARCH_PROMPT, WEB_PROMPT, style, persona, prof].filter(Boolean).join('\n');
+    }
+    return [SYSTEM_PROMPT, STUDY_PROMPT, style, persona, appsPromptNote(), prof, goalsBrief(goals)].filter(Boolean).join('\n');
   },
   clock: () => `Сейчас: ${new Date().toLocaleString('ru-RU', { dateStyle: 'full', timeStyle: 'short' })} (локальное время владельца).`,
   history: chats.active().history,
@@ -1805,6 +1898,7 @@ const agent = new Agent({
   turnDeadlineMs: 6 * 60 * 1000,
   stream: true,
   chatReplies: true,
+  illustrator: illustrator.begin,
   plans: turnPlans,
   // Активный чат и пространство: по ним сохраняется план хода (функция — чат можно сменить).
   chatId: () => chats.list().activeId,
@@ -1818,7 +1912,7 @@ const agent = new Agent({
 function makeParallelAgentTools(space = null, emit = emitToWindow) {
   const index = space ? space.index : workspaceIndex;
   const files = [
-    ...workspaceTools(index), ...projectTools(index), ...documentTools(index, { renderPdf, ocrPdf: ocrPdfFile }), ...webTools(),
+    ...workspaceTools(index), ...projectTools(index), ...documentTools(index, { renderPdf, ocrPdf: ocrPdfFile }), ...webTools({ searchEngine }),
   ];
   const workerJournal = space
     ? { append: (entry) => journal.append({ ...entry, workspaceId: space.id }) }
@@ -1852,6 +1946,7 @@ function emitScoped(event) {
   if (event.type === 'approval_request') notifyApproval(event);
   if (event.type === 'text') replyText += event.delta;
   if (event.type === 'done') {
+    if (!event.background) escStop.disarm(event.runId);
     if (typeof event.replyText === 'string') replyText = event.replyText;
     scopedDone = true;
     const cancelled = event.cancelled === true || event.status === 'cancelled';
@@ -1876,6 +1971,7 @@ function initWorkspaceHub() {
     workspaceCommandStores = new WorkspaceCommandStores({ book, defaultStore: commands });
     workspaceDeals = new WorkspaceDeals({ book, tasks: () => runtime.queue.list(), reminders: () => reminders.list() });
     const makeChat = () => new WorkspaceChat({
+      illustrator: illustrator.begin,
       book, brain: runtime.guardedBrain, commonTools: tools.list(), builtinSkillsDir: path.join(__dirname, 'skills'), scopedTools: (space) => {
         const commandRuntime = commandRuntimeForSpace(space);
         const store = space.id === 'default' ? deals : workspaceDeals.store(space.id);
@@ -1918,13 +2014,13 @@ function initWorkspaceHub() {
   }
 }
 
-// Принимаем вызовы IPC только из нашего окна.
+// Принимаем вызовы IPC только из основного документа нужного окна.
 function fromWindow(event) {
-  return Boolean(win) && !win.isDestroyed() && event.sender === win.webContents;
+  return isTrustedWindowFrame(event, win, APP_WINDOW_PAGES.main);
 }
 
 function fromMini(event) {
-  return Boolean(miniWin) && !miniWin.isDestroyed() && event.sender === miniWin.webContents;
+  return isTrustedWindowFrame(event, miniWin, APP_WINDOW_PAGES.mini);
 }
 
 // Источник открывается только по нажатию в нашем окне и только как обычная веб-страница.
@@ -1944,6 +2040,7 @@ ipcMain.handle('source:open', async (event, value) => {
 });
 
 ipcMain.handle('source:icon', (event, host) => fromWindow(event) ? sourceIcon(host) : null);
+ipcMain.handle('illustration:thumbnail', (event, id) => fromWindow(event) && typeof id === 'string' ? illustrator.thumbnail(id) : null);
 
 ipcMain.handle('artifact:action', async (event, request) => {
   if (!fromWindow(event)) return { ok: false };
@@ -1971,9 +2068,14 @@ ipcMain.handle('artifact:action', async (event, request) => {
 ipcMain.handle('window:showMain', (event) => {
   if (!fromMini(event)) return { ok: false };
   miniWin.hide();
-  if (win && !win.isDestroyed()) {
-    win.show(); win.focus();
-    if (quickChatOrigin) win.webContents.send('agent:event', { type: 'quick_open_chat', ...quickChatOrigin });
+  const origin = quickChatOrigin ? { ...quickChatOrigin } : null;
+  const target = showWindow();
+  if (origin && target && !target.isDestroyed()) {
+    const deliver = () => {
+      if (!target.isDestroyed()) target.webContents.send('agent:event', { type: 'quick_open_chat', ...origin });
+    };
+    if (target.webContents.isLoading()) target.webContents.once('did-finish-load', deliver);
+    else deliver();
   }
   return { ok: true };
 });
@@ -1987,9 +2089,11 @@ ipcMain.handle('quick:resize', (event, requestedHeight) => {
   const { screen } = require('electron');
   const bounds = miniWin.getBounds();
   const area = screen.getDisplayMatching(bounds).workArea;
-  const height = Math.min(area.height, 500, Math.max(180, Math.ceil(requestedHeight)));
+  const maxHeight = Math.max(240, Math.min(area.height - 24, 680));
+  const height = Math.min(maxHeight, Math.max(140, Math.ceil(requestedHeight)));
   if (height !== bounds.height) {
-    const y = Math.max(area.y, Math.min(area.y + area.height - height, Math.round(bounds.y + (bounds.height - height) / 2)));
+    // Якорим верхнюю грань (как в Spotlight / Quick Entry), сдвигая вверх только если карточка упирается в нижний край экрана.
+    const y = Math.max(area.y + 12, Math.min(area.y + area.height - height - 12, bounds.y));
     miniWin.setBounds({ ...bounds, y, height });
   }
   return { ok: true };
@@ -2235,27 +2339,28 @@ function preferredMusicService() {
 // Программы: список читается сам, один раз при первом запуске, без вопросов. Повторно — по просьбе или когда
 // Джарвис сам решит (инструменты apps_scan и apps_usage). Возвращает ответ текстом или null.
 async function scanNow() {
-  const res = await appsInventory.scan(runPowerShell);
+  const res = await appsInventory.scan(psHost.run);
   if (!res.ok) return `Не получилось прочитать список программ: ${res.error}.`;
   // Сразу снимок запущенного: сколько программ и что из них используется.
-  await appsUsage.snapshot(appsInventory, runPowerShell, { force: true }).catch(() => {});
+  await appsUsage.snapshot(appsInventory, psHost.run, { force: true }).catch(() => {});
   return `Готово: нашёл ${res.count} записей о программах.`;
 }
 
 // Раз в час: если список старше суток, перечитываем; иначе снимок запущенного (сам проверит, не чаще раза в сутки).
 const APPS_CHECK_MS = 60 * 60 * 1000;
 function refreshAppsIfStale() {
+  if (trayLifecycle.state().unloaded) return;
   const last = appsInventory.scannedAt ? Date.parse(appsInventory.scannedAt) : 0;
   if (!last || Date.now() - last >= APPS_CHECK_MS * 24) {
     scanNow().catch(() => {});
   } else {
-    appsUsage.snapshot(appsInventory, runPowerShell).catch(() => {});
+    appsUsage.snapshot(appsInventory, psHost.run).catch(() => {});
   }
 }
 
 async function ensureInventoryScanned() {
   if (appsInventory.scannedAt) return appsInventory;
-  await appsInventory.scan(runPowerShell).catch(() => {});
+  await appsInventory.scan(psHost.run).catch(() => {});
   return appsInventory;
 }
 
@@ -2292,6 +2397,7 @@ function buildLocalTurnContext(extra = {}) {
     ensureInventoryScanned,
     libraryByPhrase: extra.scoped ? null : libraryByPhrase,
     scoped: Boolean(extra.scoped),
+    readingAloud: readAloudBusy(),
     musicService: preferredMusicService(),
     musicHistory: readMusicHistory(),
     history: compactMusicHistory(extra.history),
@@ -2318,8 +2424,14 @@ async function activeAppsForMusic() {
 
 async function buildLocalTurnContextAsync(phrase, extra = {}) {
   const ctx = buildLocalTurnContext(extra);
-  if (extra.activeApps === undefined && isContextualMusicQuery(phrase)) {
-    ctx.activeApps = await activeAppsForMusic();
+  const contextualMusic = isContextualMusicQuery(phrase) || isResumeMusicRequest(phrase);
+  if (contextualMusic) {
+    if (extra.mediaSession === undefined) {
+      ctx.mediaSession = await probeMediaSession({ runner: psHost.run, timeoutMs: 800 });
+    }
+    if (extra.activeApps === undefined && !(ctx.mediaSession && ctx.mediaSession.session)) {
+      ctx.activeApps = await activeAppsForMusic();
+    }
   }
   return ctx;
 }
@@ -2375,13 +2487,36 @@ function appsPromptNote() {
 
 // Короткая фраза, сценарий или составная цепочка без модели: единый ход с общим busy/abort/verify/итогом.
 async function runLocalSequence(plan, scope = {}) {
+  const begin = scope.receivedAt ?? performance.now();
+  const timer = new TurnTimer(begin);
+  timer.mark('route_selected');
   const emit = scope.emit || emitToWindow;
   const dealStore = scope.dealStore || deals;
   const store = scope.store || commands;
   const runId = require('crypto').randomUUID();
   const turnJournal = commandTurnJournal(scope.journal || journal, runId);
   const stepNumbers = new Map();
+  let runningTool = null;
+  let firstToolMs = null;
+  let toolWallMs = 0;
+  let toolCalls = 0;
   const emitTurn = (event) => {
+    if (event.type === 'tool_start') {
+      timer.toolStart(event.id, event.tool || event.name);
+      if (localTurnLog.enabled) {
+        runningTool = { id: event.id, at: performance.now() };
+        firstToolMs ??= Math.round(runningTool.at - begin);
+        toolCalls++;
+      }
+    } else if (event.type === 'tool_result') {
+      timer.toolEnd(event.id, { ok: event.ok !== false });
+      if (runningTool && runningTool.id === event.id) {
+        toolWallMs += performance.now() - runningTool.at;
+        runningTool = null;
+      }
+    } else if (event.type === 'text' && event.delta) {
+      timer.mark('first_meaningful_output');
+    }
     const extra = { runId };
     if (event.id && ['tool_start', 'tool_result', 'approval_request'].includes(event.type)) {
       if (!stepNumbers.has(event.id)) stepNumbers.set(event.id, stepNumbers.size + 1);
@@ -2424,6 +2559,7 @@ async function runLocalSequence(plan, scope = {}) {
       workspace,
       mode,
       ownerCommand: plan?.ownerCommand === true,
+      localFast: scope.localFast === true && plan?.source !== 'command' && plan?.ownerCommand !== true,
       ownerText: typeof scope.ownerText === 'string' ? scope.ownerText : '',
       stop: stopSwitch,
       signal: abort.signal,
@@ -2538,6 +2674,13 @@ async function runLocalSequence(plan, scope = {}) {
     ...(partial ? { partial } : {}),
   };
   emitTurn({ type: 'done', runId, status, outcome: status, cancelled: summary.cancelled, ...metadata });
+  const perf = timer.finish();
+  localTurnLog.write({
+    kind: 'turn', turn: runId, source: 'local', outcome: status,
+    ms: perf.totalMs, routeMs: perf.routeMs, firstOutputMs: perf.firstOutputMs,
+    firstToolMs: perf.firstToolMs ?? firstToolMs, toolCalls: perf.toolCalls || toolCalls,
+    toolWallMs: perf.toolWallMs || Math.round(toolWallMs), modelCalls: 0, modelMs: 0,
+  });
   return { ...summary, status, partial: isPartial, text: finalText, out, metadata };
 }
 
@@ -2643,6 +2786,7 @@ ipcMain.handle('chat:send', (event, text, files, opts) => {
 });
 
 async function runChatTurn(event, text, files, opts = {}, voiceCommand = '') {
+  const receivedAt = performance.now();
   if (typeof text !== 'string' || !text.trim()) return { ok: false, error: 'empty' };
   if (workspaceError) return { ok: false, error: workspaceError };
   // Пока включён аварийный стоп, даже музыка и команды не запускаются.
@@ -2697,16 +2841,19 @@ async function runChatTurn(event, text, files, opts = {}, voiceCommand = '') {
       }
       const currentSpace = workspaceHub.book.open(scoped.current().id);
       const commandRuntime = commandRuntimeForSpace(currentSpace);
-      // Короткие фразы, жизненные сценарии, команды пространства и их склейка идут без модели одним ходом.
-      const localPlan = (!files?.length && !forceAgentMode)
-        ? await resolveLocalTurnAsync(phrase, await buildLocalTurnContextAsync(phrase, {
-          store: commandRuntime.store,
-          scoped: true,
-          ...voiceContext,
-          history: scoped.history(),
-        }))
-        : null;
-      if (localPlan) {
+      // Единый Intelligence Router (FAST / CHAT / SEARCH / AGENT / ARTIFACT).
+      const scopedCtx = await buildLocalTurnContextAsync(phrase, {
+        store: commandRuntime.store,
+        scoped: true,
+        ...voiceContext,
+        history: scoped.history(),
+        forceAgentMode,
+        hasFiles: Boolean(files?.length),
+      });
+      const routedScoped = await routeTurn(phrase, scopedCtx);
+      if (routedScoped.route === 'FAST' && routedScoped.localPlan) {
+        const localPlan = routedScoped.localPlan;
+        emitScoped({ type: 'route_selected', route: 'FAST', reason: routedScoped.reason, confidence: routedScoped.confidence });
         if (localPlan.kind === 'reply') {
           scoped.remember(phrase, localPlan.text);
           await replyDirect(localPlan.text, emitScoped);
@@ -2715,6 +2862,8 @@ async function runChatTurn(event, text, files, opts = {}, voiceCommand = '') {
         const seqOut = await runLocalSequence(localPlan, {
           ...commandRunScope(commandRuntime),
           ownerText: phrase,
+          receivedAt,
+          localFast: localPlan.source !== 'command',
         });
         scoped.remember(phrase, seqOut.text, seqOut.metadata);
         return { ok: true, command: localPlan.title || localPlan.name || 'действие' };
@@ -2725,8 +2874,14 @@ async function runChatTurn(event, text, files, opts = {}, voiceCommand = '') {
       screenAllowed = forceAgentMode || readSettings().screenAuto === true || SCREEN_WORD.test(phrase);
       scopedDone = false;
       scoped.run(buildMessage(phrase, files), {
+        withIllustrations: !files?.length,
         ownerText: phrase,
         turnContext: forceAgentMode ? AGENT_MODE_NOTE : '',
+        route: routedScoped.route,
+        capabilityGroups: routedScoped.capabilityGroups,
+        compactPrompt: routedScoped.compactPrompt,
+        allowDynamicDiscovery: routedScoped.allowDynamicDiscovery,
+        routeMeta: { reason: routedScoped.reason, confidence: routedScoped.confidence, manual: forceAgentMode },
       }).catch((err) => {
         const message = `Не удалось завершить работу пространства: ${err.message}`;
         if (scopedDone) sendToWindow({ type: 'notice', message });
@@ -2757,22 +2912,30 @@ async function runChatTurn(event, text, files, opts = {}, voiceCommand = '') {
       await replyDirect(currencyText);
       return { ok: true, command: 'курс' };
     }
-    // Короткие фразы, сценарии, команды владельца и библиотеки (и их составные цепочки) — одним ходом без модели.
-    const localPlan = (!files?.length && !forceAgentMode)
-      ? await resolveLocalTurnAsync(phrase, await buildLocalTurnContextAsync(phrase, {
-        store: commands,
-        ...voiceContext,
-        history: agent.history,
-      }))
-      : null;
-    if (localPlan) {
+    // Единый Intelligence Router: FAST / CHAT / SEARCH / AGENT / ARTIFACT.
+    const routeCtx = await buildLocalTurnContextAsync(phrase, {
+      store: commands,
+      ...voiceContext,
+      history: agent.history,
+      forceAgentMode,
+      hasFiles: Boolean(files?.length),
+    });
+    const routed = await routeTurn(phrase, routeCtx);
+    if (routed.route === 'FAST' && routed.localPlan) {
+      const localPlan = routed.localPlan;
+      emitToWindow({ type: 'route_selected', route: 'FAST', reason: routed.reason, confidence: routed.confidence });
       if (localPlan.kind === 'reply') {
         agent.remember(phrase, localPlan.text);
         saveConversation({ touch: true });
         await replyDirect(localPlan.text);
         return { ok: true, command: localPlan.title || 'ответ' };
       }
-      const seqOut = await runLocalSequence(localPlan, { store: commands, ownerText: phrase });
+      const seqOut = await runLocalSequence(localPlan, {
+        store: commands,
+        ownerText: phrase,
+        receivedAt,
+        localFast: localPlan.source !== 'command',
+      });
       agent.remember(phrase, seqOut.text, seqOut.metadata);
       saveConversation({ touch: true });
       return { ok: true, command: localPlan.title || localPlan.name || 'действие' };
@@ -2812,8 +2975,14 @@ async function runChatTurn(event, text, files, opts = {}, voiceCommand = '') {
     const dealRef = dealOpen(phrase);
     agent
       .run(buildMessage(phrase, files), {
+        withIllustrations: !files?.length,
         ownerText: phrase,
         turnContext: forceAgentMode ? AGENT_MODE_NOTE : '',
+        route: routed.route,
+        capabilityGroups: routed.capabilityGroups,
+        compactPrompt: routed.compactPrompt,
+        allowDynamicDiscovery: routed.allowDynamicDiscovery,
+        routeMeta: { reason: routed.reason, confidence: routed.confidence, manual: forceAgentMode },
       })
       .then((res) => {
         dealClose(dealRef, res.outcome, agent.lastError);
@@ -3772,7 +3941,7 @@ ipcMain.handle('mode:set', (event, next) => {
 });
 
 // Переключатели главного экрана. Принимаем только известные ключи и логические значения.
-const SETTING_KEYS = new Set(['alwaysOnTop', 'quiet', 'restEnabled', 'autoStart', 'screenAuto', 'memoryAuto', 'motion', 'dictation', 'clipboardHistory', 'prefixMode', 'desktopOverlay', 'alwaysListen', 'terseReplies', 'sttCloudAllowed', 'commandOverlay', 'fieldDictation']);
+const SETTING_KEYS = new Set(['alwaysOnTop', 'quiet', 'restEnabled', 'autoStart', 'screenAuto', 'memoryAuto', 'chatIllustrations', 'motion', 'dictation', 'clipboardHistory', 'prefixMode', 'desktopOverlay', 'alwaysListen', 'terseReplies', 'sttCloudAllowed', 'commandOverlay', 'fieldDictation']);
 
 function stopSpeechOutput() {
   replySpeech.stop();
@@ -3817,11 +3986,11 @@ ipcMain.handle('settings:get', (event) => {
     replyStyle: styleId(s.replyStyle || 'rich'),
     screenAuto: s.screenAuto === true,
     memoryAuto: s.memoryAuto !== false,
+    chatIllustrations: s.chatIllustrations === true,
     // «Тише озвучивать очевидное» включено по умолчанию: выключается явным false.
     terseReplies: s.terseReplies !== false,
     // Режим «не спать» переживает перезапуск: без этого список снова показывал бы «Пока работает».
     keepAwake: ['off', 'while-working', 'always'].includes(s.keepAwake) ? s.keepAwake : 'while-working',
-    uiShell: s.uiShell === 'legacy' ? 'legacy' : 'aether',
     musicService: SERVICES[s.musicService] ? s.musicService : null,
     city: typeof s.city === 'string' ? s.city.trim().slice(0, 100) : '',
     addressAs: ['none', 'sir', 'miss', 'custom'].includes(s.addressAs) ? s.addressAs : 'none',
@@ -3931,7 +4100,7 @@ ipcMain.handle('settings:set', (event, key, value) => {
     else stopClipboardWatch();
   }
   if (key === 'motion' && win) applyMotion(win.webContents);
-  if (key === 'alwaysOnTop' && win) win.setAlwaysOnTop(value);
+  if (key === 'alwaysOnTop' && win && !win.isDestroyed()) win.setAlwaysOnTop(value);
   if (key === 'desktopOverlay') { if (value) openMini(); else closeMini(); }
   if (key === 'fieldDictation') applyFieldDictationHotkey();
   refreshTrayMenu();
@@ -4686,6 +4855,28 @@ ipcMain.handle('disk:free', async (event) => {
   }
 });
 
+// Безопасный локальный диагностический отчёт для бета-тестировщиков (без секретов, переписки и скрытой телеметрии).
+ipcMain.handle('diagnostics:export', (event, options) => {
+  if (!fromWindow(event)) return { ok: false };
+  const opts = options && typeof options === 'object' ? options : {};
+  try {
+    const report = buildDiagnosticReport({
+      appVersion: app.getVersion(),
+      mode,
+      turnsFile: TURNS_LOG,
+      journalFile: path.join(DATA_DIR, 'journal.jsonl'),
+      appMetrics: typeof app.getAppMetrics === 'function' ? app.getAppMetrics() : [],
+    });
+    const saved = writeDiagnosticReport(path.join(DATA_DIR, 'diagnostics'), report);
+    if (opts.reveal !== false && typeof shell.showItemInFolder === 'function') {
+      shell.showItemInFolder(saved.path);
+    }
+    return { ok: true, ...saved, summary: report.summary, version: report.app.version };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : String(err) };
+  }
+});
+
 const downloadsSession = downloadsCleanup.createDownloadsSession({ fs, path, now: () => Date.now() });
 
 ipcMain.handle('downloads:analyze', (event, options) => {
@@ -4931,7 +5122,12 @@ function resetPhraseCapture(session = dictationProc) {
 }
 
 function startDictation({ uiRequested }) {
-  if (dictationProc || !win || win.isDestroyed() || (dictationMode === 'off' && !fieldRunnerOwned)) return { ok: true };
+  if (dictationProc || (dictationMode === 'off' && !fieldRunnerOwned)) return { ok: true };
+  if (!win || win.isDestroyed()) {
+    // Окно было выгружено в трее: тихо поднимаем его для захвата микрофона без перехвата фокуса.
+    ensureMainWindow({ show: false });
+  }
+  if (!win || win.isDestroyed()) return { ok: false, error: 'Окно захвата звука недоступно' };
   const voice = voiceInputSettings(readSettings());
   if (!localStt.isAvailable() && !(voice.sttEngine !== 'local' &&
       (voice.sttEngine === 'cloud' || voice.sttCloudAllowed) && cloudStt.isAvailable() && net.isOnline())) {
@@ -4957,22 +5153,20 @@ function startDictation({ uiRequested }) {
     return { ok: false, error: 'Английский язык доступен только в облачном режиме.' };
   }
   if (localStt.isAvailable() && voice.sttLanguage !== 'en') {
-    const ready = localStt.warmup();
-    if (canUseCloud) {
-      ready.catch(() => {}); // локальный движок готовится на случай сбоя облака
-      beginCapture();
-    } else {
-      sendDictationEvent({ type: 'fallback', message: 'Подготавливаю локальное распознавание…' });
-      ready.then(beginCapture).catch((error) => captureError(error.message, session));
-    }
-  } else beginCapture();
+    // Микрофон открывается вместе с моделью. Если фраза уже записана, transcribe дождётся той же готовности.
+    localStt.warmup().catch((error) => {
+      if (!canUseCloud) captureError(error.message, session);
+    });
+  }
+  if (sender.isLoading()) sender.once('did-finish-load', beginCapture);
+  else beginCapture();
   sendDictationStatus();
   return { ok: true };
 }
 
 ipcMain.on('voice:capture-event', (event, id, type, payload) => {
   const session = dictationProc;
-  if (!session || session.id !== id || event.sender !== session.sender || event.senderFrame !== event.sender.mainFrame) return;
+  if (!session || session.id !== id || event.sender !== session.sender || !fromWindow(event)) return;
   if (type === 'error') {
     captureError(payload === 'NotAllowedError' ? 'Windows не даёт Nox доступ к микрофону. Проверьте разрешения в настройках.' : NO_AUDIO_MESSAGE, session);
   } else if (type === 'ready') {
@@ -5002,6 +5196,8 @@ function stopDictation() {
   session.pending?.abort();
   if (!session.sender.isDestroyed()) session.sender.send('voice:capture', null);
   sendDictationStatus();
+  // Если окно поднималось скрытым в трее только для диктовки — снова запускаем таймер выгрузки UI.
+  if (win && !win.isDestroyed() && !win.isVisible()) trayLifecycle.notifyHidden();
   return { ok: true };
 }
 
@@ -5083,7 +5279,7 @@ function showDictateWin() {
   dictateWin.once('ready-to-show', revealDictate);
   dictateWin.webContents.once('did-finish-load', revealDictate);
   dictateWin.on('closed', () => { dictateWin = null; });
-  dictateWin.loadFile(path.join(__dirname, 'renderer', 'dictate.html'));
+  dictateWin.loadFile(APP_WINDOW_PAGES.dictate);
 }
 
 // Клавиша диктовки: первый раз — запомнить поле и слушать; второй — вставить (без текста — отменить).
@@ -5123,7 +5319,7 @@ function applyFieldDictationHotkey() {
 
 // Действия принимаются только из окна-подсказки. Текст для вставки хранит ядро, окно его не присылает.
 ipcMain.handle('field-dictation:act', async (event, action) => {
-  if (!dictateWin || dictateWin.isDestroyed() || event.sender !== dictateWin.webContents) return { ok: false };
+  if (!isTrustedWindowFrame(event, dictateWin, APP_WINDOW_PAGES.dictate)) return { ok: false };
   if (action === 'insert') await fieldDictation.insert();
   else if (action === 'cancel') fieldDictation.cancel();
   else if (action === 'copy') {
@@ -5183,16 +5379,84 @@ function warmBrain() {
   agent.warm();
 }
 
+const TRAY_UNLOAD_MS = Number.isFinite(Number(process.env.NOX_TRAY_UNLOAD_MS)) && Number(process.env.NOX_TRAY_UNLOAD_MS) >= 500
+  ? Number(process.env.NOX_TRAY_UNLOAD_MS)
+  : DEFAULT_UNLOAD_DELAY_MS;
+
+const trayLifecycle = createTrayLifecycle({
+  unloadDelayMs: TRAY_UNLOAD_MS,
+  canUnload: () => !quitting
+    && Boolean(win && !win.isDestroyed() && !win.isVisible())
+    && !busy
+    && !dictationProc
+    && !fieldRecording()
+    && approvals.list().length === 0,
+  onHide: () => {
+    browserPage.suspendIfHidden();
+    backgroundBrowserPage.suspendIfHidden();
+    psHost.setIdleMs(15000);
+    refreshTrayMenu();
+  },
+  onUnload: () => {
+    browserPage.suspendIfHidden();
+    backgroundBrowserPage.suspendIfHidden();
+    psHost.setIdleMs(1500);
+    psHost.closeIfIdle();
+    if (win && !win.isDestroyed() && !win.isVisible()) {
+      const staleWin = win;
+      win = null;
+      staleWin.destroy();
+    }
+    if (miniWin && !miniWin.isDestroyed() && !miniWin.isVisible() && readSettings().desktopOverlay !== true) {
+      const staleMini = miniWin;
+      miniWin = null;
+      clearMiniIdleTimer();
+      staleMini.destroy();
+    }
+    if (dictateWin && !dictateWin.isDestroyed() && !dictateWin.isVisible() && !fieldRecording()) {
+      const staleDictate = dictateWin;
+      dictateWin = null;
+      staleDictate.destroy();
+    }
+    try {
+      session.defaultSession.clearCache().catch(() => {});
+      session.defaultSession.clearCodeCaches({}).catch(() => {});
+    } catch { /* ignore */ }
+    refreshTrayMenu();
+  },
+  onShow: () => {
+    psHost.setIdleMs(10 * 60 * 1000);
+    refreshTrayMenu();
+  },
+});
+
+function ensureMainWindow({ show = true, focus = false } = {}) {
+  if (win && !win.isDestroyed()) return win;
+  const created = createWindow({ show, focus });
+  if (!show) trayLifecycle.notifyHidden();
+  return created;
+}
+
 function showWindow() {
-  if (!win) return;
+  if (!win || win.isDestroyed()) {
+    const created = createWindow({ show: true, focus: true });
+    trayLifecycle.markReopened();
+    warmBrain();
+    return created;
+  }
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
+  trayLifecycle.notifyShown();
   warmBrain();
+  return win;
 }
 
 function toggleWindow() {
-  if (!win) return;
+  if (!win || win.isDestroyed()) {
+    showWindow();
+    return;
+  }
   if (win.isVisible()) win.hide();
   else showWindow();
 }
@@ -5221,9 +5485,11 @@ ipcMain.handle('window:control', (event, action) => {
       case 'minimize': win.minimize(); break;
       case 'maximize': if (win.isMaximized()) win.unmaximize(); else win.maximize(); break;
       case 'close': win.close(); break;
+      case 'tray': win.hide(); break;
+      case 'quit': app.quit(); break;
       default: return { ok: false };
     }
-    return { ok: true, maximized: win.isMaximized() };
+    return { ok: true, maximized: win && !win.isDestroyed() ? win.isMaximized() : false };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
   }
@@ -5234,6 +5500,7 @@ ipcMain.handle('window:control', (event, action) => {
 // («Уменьшение движения» в её настройках), поэтому no-preference окну не навязываем.
 async function applyMotion(contents) {
   try {
+    if (!contents || (typeof contents.isDestroyed === 'function' && contents.isDestroyed())) return;
     if (!contents.debugger.isAttached()) contents.debugger.attach('1.3');
     // Пустой список снимает прежнюю подмену и возвращает настоящую настройку Windows.
     await contents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: emulatedMotionFeatures(readSettings().motion) });
@@ -5279,8 +5546,8 @@ ipcMain.handle('mail:connect', async (event, options) => {
   finally { mailConnectPending = false; }
 });
 
-function createWindow() {
-  win = new BrowserWindow({
+function createWindow({ show = true, focus = false } = {}) {
+  const created = new BrowserWindow({
     // Экран Nox: 1200×720 по спецификации; окно без системной рамки, кнопки — в панели сферы.
     width: 1200,
     height: 720,
@@ -5305,41 +5572,53 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
-  win.setMenuBarVisibility(false);
-  win.on('focus', () => { if (win && !win.isDestroyed()) win.webContents.send('agent:event', { type: 'quick_rearm_approval' }); });
-  win.setAlwaysOnTop(readSettings().alwaysOnTop === true);
-  attachWindowGuards(win);
-  const allowedMic = (contents, permission) => contents === win?.webContents && permission === 'media';
-  win.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
-    callback(allowedMic(contents, permission) && details.isMainFrame && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio');
+  win = created;
+  created.setMenuBarVisibility(false);
+  created.on('focus', () => { if (!created.isDestroyed()) created.webContents.send('agent:event', { type: 'quick_rearm_approval' }); });
+  created.on('show', () => { trayLifecycle.notifyShown(); });
+  created.on('hide', () => { trayLifecycle.notifyHidden(); });
+  created.on('closed', () => { if (win === created) win = null; });
+  created.setAlwaysOnTop(readSettings().alwaysOnTop === true);
+  attachWindowGuards(created);
+  const allowedMic = (contents, permission, details) => contents === win?.webContents && permission === 'media'
+    && details.isMainFrame && isTrustedWindowDocument(details.requestingUrl, APP_WINDOW_PAGES.main);
+  created.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
+    callback(allowedMic(contents, permission, details) && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio');
   });
-  win.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) =>
-    allowedMic(contents, permission) && details.isMainFrame && details.mediaType === 'audio');
-  win.webContents.on('render-process-gone', () => stopDictation());
-  // Учёт расходов заблокирован — одна заметка после загрузки окна (раньше её некому показать).
-  if (meterNotice) win.webContents.once('did-finish-load', () => sendToWindow({ type: 'task', status: null, message: meterNotice }));
+  created.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    allowedMic(contents, permission, details) && details.mediaType === 'audio');
+  created.webContents.on('render-process-gone', () => stopDictation());
+  created.webContents.once('did-finish-load', () => {
+    if (created.isDestroyed()) return;
+    // Учёт расходов заблокирован — одна заметка после загрузки окна.
+    if (meterNotice) sendToWindow({ type: 'task', status: null, message: meterNotice });
+    // Восстанавливаем ожидающие подтверждения, если они пришли пока окно было выгружено в трее.
+    for (const pending of approvals.list()) sendToWindow({ type: 'approval_request', ...pending });
+  });
   applyMotion(win.webContents);
-  // В выпуске окно всегда открывает Aether. Классический экран — только скрытая отладка: NOX_UI=legacy.
-  const shellMode = chooseShell(process.env);
-  win.loadFile(path.join(__dirname, 'renderer', shellMode === 'legacy' ? 'index.html' : 'aether/index.html'));
-  // Раньше приложение стартовало только в трее, и окно приходилось искать горячей клавишей.
-  // Первый экран Nox показываем сразу; трей и Ctrl+Alt+J по-прежнему сворачивают и открывают окно.
-  win.once('ready-to-show', () => {
-    if (!quitting && win && !win.isDestroyed()) win.show();
-  });
-  // Закрытие крестиком прячет окно в трей, а не завершает приложение.
-  win.on('close', (event) => {
-    if (!quitting) {
-      event.preventDefault();
-      win.hide();
+  win.loadFile(APP_WINDOW_PAGES.main);
+  // Первый экран Nox показываем сразу (если не запрошен скрытый старт/режим); трей и Ctrl+Alt+J сворачивают и открывают окно.
+  created.once('ready-to-show', () => {
+    if (!quitting && show && !created.isDestroyed()) {
+      created.show();
+      if (focus) created.focus();
     }
   });
+  // Закрытие крестиком прячет окно в трей (с отложенной выгрузкой UI), а не завершает приложение.
+  created.on('close', (event) => {
+    if (!quitting) {
+      event.preventDefault();
+      created.hide();
+    }
+  });
+  return created;
 }
 
 function buildTrayMenu() {
   const openAtLogin = app.getLoginItemSettings().openAtLogin;
+  const visible = Boolean(win && !win.isDestroyed() && win.isVisible());
   return Menu.buildFromTemplate([
-    { label: 'Показать / скрыть', click: toggleWindow },
+    { label: visible ? 'Свернуть в трей' : 'Показать окно', click: toggleWindow },
     { type: 'separator' },
     {
       label: 'Режим',
@@ -5386,7 +5665,7 @@ function buildTrayMenu() {
     { label: 'Аварийный стоп (Ctrl+Alt+Shift+K)', enabled: !stopSwitch.isStopped(), click: emergencyStop },
     { label: 'Возобновить после стопа', enabled: stopSwitch.isStopped(), click: resumeAfterStop },
     { type: 'separator' },
-    { label: 'Выход', click: () => app.quit() },
+    { label: 'Полностью выйти', click: () => app.quit() },
   ]);
 }
 
@@ -5417,14 +5696,22 @@ if (!app.requestSingleInstanceLock()) {
     // Браузер для ссылок: из настроек, если указан и существует, иначе первый найденный.
     const savedBrowser = readSettings().browserPath;
     setBrowserExe(savedBrowser && fs.existsSync(savedBrowser) ? savedBrowser : findBrowserExe());
-    createWindow();
-    if (readSettings().desktopOverlay === true) openMini(); else openMini(null);
-    win.webContents.once('did-finish-load', () => {
-      if (readSettings().alwaysListen === true && readSettings().dictation !== false) {
-        const saved = readSettings().dictationMode;
-        setDictationMode(saved === 'quiet' ? 'quiet' : 'listening', { persist: false });
-      }
-    });
+    const startHidden = process.env.NOX_START_HIDDEN === '1' || process.argv.includes('--hidden');
+    const needsHiddenAudioWin = readSettings().alwaysListen === true && readSettings().dictation !== false;
+    if (!startHidden || needsHiddenAudioWin) {
+      createWindow({ show: !startHidden });
+    }
+    // Быстрое мини-окно создаётся лениво при нажатии горячей клавиши (экономит ~99 МБ RAM в простое),
+    // если владелец явно не включил постоянный виджет desktopOverlay.
+    if (readSettings().desktopOverlay === true) openMini();
+    if (win && !win.isDestroyed()) {
+      win.webContents.once('did-finish-load', () => {
+        if (readSettings().alwaysListen === true && readSettings().dictation !== false) {
+          const saved = readSettings().dictationMode;
+          setDictationMode(saved === 'quiet' ? 'quiet' : 'listening', { persist: false });
+        }
+      });
+    }
     createTray();
     // Список программ: при первом запуске читаем сами, без вопросов. Дальше — по просьбе или когда Джарвис решит.
     // Список программ: сразу, если его не было, потом раз в час проверяем, не пора ли обновить (сутки).
@@ -5477,8 +5764,16 @@ if (!app.requestSingleInstanceLock()) {
     }
     if (clipboardWatchWanted()) startClipboardWatch();
     warmBrain();
-    // Первый запуск живого PowerShell с UI Automation ~3 с: прогреваем заранее, чтобы первое действие было быстрым.
-    psHost.run('Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase', {}, { timeoutMs: 20000 });
+    // Первый запуск живого PowerShell с UI Automation ~3 с: прогреваем заранее только при видимом окне,
+    // чтобы скрытый старт в трее не держал лишние ~90 МБ RAM.
+    if (!startHidden) {
+      const warmTimer = setTimeout(() => {
+        if (!quitting && win && !win.isDestroyed() && win.isVisible() && !trayLifecycle.state().unloaded) {
+          psHost.run('Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase', {}, { timeoutMs: 20000 });
+        }
+      }, 1200);
+      if (typeof warmTimer.unref === 'function') warmTimer.unref();
+    }
     longTasks.resume();
     scheduler.start();
     watch.start();
@@ -5522,6 +5817,8 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('before-quit', () => {
     quitting = true;
+    trayLifecycle.dispose();
+    clearMiniIdleTimer();
     keepAwake.stop();
     agent.stop();
     saveConversation();
@@ -5541,6 +5838,8 @@ if (!app.requestSingleInstanceLock()) {
     if (telegramBridge) telegramBridge.stop();
     studyInboxClient?.stop();
     browserBridge.close().catch(() => {});
+    browserPage.close();
+    backgroundBrowserPage.close();
     mcpManager.close();
     stopClipboardWatch();
     psHost.close();

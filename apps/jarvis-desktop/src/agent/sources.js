@@ -85,12 +85,12 @@ function chatHistoryRows(history) {
     }
     const isReply = message.role === 'assistant' && !message.tool_calls?.length;
     const isIntermediate = message.role === 'assistant' && Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
-    const replyDetails = isReply && (message.artifacts?.length || message.clarification?.length || message.partial?.length);
+    const replyDetails = isReply && (message.artifacts?.length || message.clarification?.length || message.partial?.length || message.illustrations?.length || message.blocks?.length);
     if (!['user', 'assistant'].includes(message.role) || typeof message.content !== 'string' || (!message.content.trim() && !replyDetails)) continue;
     const row = { role: message.role, text: message.content.slice(0, 2000) };
     if (isIntermediate) row.intermediate = true;
     if (isReply) {
-      for (const field of ['artifacts', 'clarification', 'partial']) {
+      for (const field of ['artifacts', 'clarification', 'partial', 'illustrations', 'blocks']) {
         if (Array.isArray(message[field]) && message[field].length) row[field] = message[field];
       }
       if (Array.isArray(message.searchSources)) mergeSources(sources, message.searchSources);

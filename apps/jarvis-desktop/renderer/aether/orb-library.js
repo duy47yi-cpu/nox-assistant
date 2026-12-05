@@ -360,7 +360,6 @@
         : state.colorMode;
       let instance = null;
       if (spec.engine === 'custom' && typeof spec.create === 'function') {
-        if (w.NoxOrbsExtra && w.NoxOrbsExtra.ExtraOrb) w.NoxOrbsExtra.ExtraOrb.ignoreSystemMotion = true;
         instance = spec.create(canvas, {
           ...cfg,
           variant: spec.variant,
@@ -370,7 +369,6 @@
           userAnimated: cfg.animated !== false,
         });
       } else if (spec.engine === 'nox' && typeof w.NoxOrb === 'function') {
-        if (w.NoxOrb) w.NoxOrb.ignoreSystemMotion = true;
         instance = new w.NoxOrb(canvas, {
           variant: spec.variant,
           colorway: resolvedColorway,
@@ -379,7 +377,6 @@
           animated: globalAnim && cfg.animated !== false,
         });
       } else if (spec.engine === 'jarvis' && typeof w.JarvisOrb === 'function') {
-        if (w.JarvisOrb) w.JarvisOrb.ignoreSystemMotion = true;
         syncJarvisTuneStorage(spec.id);
         const baseDensity = Number.isFinite(Number(cfg.density)) ? Number(cfg.density) : 1;
         instance = new w.JarvisOrb(canvas, {
@@ -499,7 +496,7 @@
   }
 
   // Авторские сферы Aether живут отдельным файлом orbs-extra.js: он сам регистрирует
-  // шесть сфер через registerOrb(). Здесь мы только подключаем его рядом с собой,
+  // десять сфер через registerOrb(). Здесь мы только подключаем его рядом с собой,
   // чтобы не менять разметку экрана и не дублировать движки в библиотеке.
   function loadCompanionOrbs(doc) {
     if (!doc || typeof doc.createElement !== 'function') return false;

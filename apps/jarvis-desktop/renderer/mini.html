@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-aether>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -14,25 +14,84 @@
 </head>
 <body>
   <main class="quick" aria-label="Быстрый чат">
-    <header><strong>Nox</strong><span>Быстрый чат</span><button type="button" id="miniHide" aria-label="Скрыть">×</button></header>
-    <div class="quick-pet" aria-hidden="true"><canvas id="quickCore"></canvas></div>
-    <form id="quickForm">
-      <label class="sr" for="quickInput">Сообщение Джарвису</label>
-      <textarea id="quickInput" rows="2" placeholder="Что нужно сделать?"></textarea>
-      <div class="actions"><button type="button" id="quickMic" aria-label="Диктовка">Микрофон</button><span>Enter — отправить · Shift+Enter — новая строка</span><button class="primary" id="quickSend" type="submit">Отправить</button></div>
-      <section id="quickWork" aria-live="polite" hidden>
-        <div class="work-head"><span id="quickStep"></span><span id="quickStatus">Думаю</span><button id="miniStop" type="button">Стоп</button></div>
-        <p id="quickReply"></p><button type="button" id="miniExpand">Открыть в Nox</button>
+    <div class="quick-shell">
+      <header class="quick-bar">
+        <div class="quick-brand">
+          <span class="quick-orb-wrap" aria-hidden="true"><canvas id="quickCore" width="44" height="44"></canvas></span>
+          <strong class="quick-name">Nox</strong>
+          <span class="quick-tag">Быстрый чат</span>
+        </div>
+        <div class="quick-bar-actions">
+          <span class="quick-kbd" aria-hidden="true">Esc</span>
+          <button type="button" id="miniHide" class="quick-icon-btn" aria-label="Скрыть" title="Скрыть (Esc)">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4.25 4.25 11.75 11.75M11.75 4.25 4.25 11.75"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <form id="quickForm" novalidate>
+        <label class="sr" for="quickInput">Сообщение Джарвису</label>
+        <div class="quick-input-wrap">
+          <textarea id="quickInput" rows="1" placeholder="Чем помочь?"></textarea>
+        </div>
+        <div class="actions">
+          <div class="actions-left">
+            <button type="button" id="quickMic" class="quick-tool-btn" aria-label="Диктовка" title="Голосовой ввод">
+              <svg class="ico-mic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.75" y="2" width="4.5" height="7.5" rx="2.25"/><path d="M3.5 7.75a4.5 4.5 0 0 0 9 0M8 12.25V14.5M5.75 14.5h4.5"/></svg>
+              <span class="mic-label">Голос</span>
+            </button>
+          </div>
+          <div class="actions-right">
+            <span class="quick-hint" aria-hidden="true">Enter ↵</span>
+            <button class="primary quick-send-btn" id="quickSend" type="submit" aria-label="Отправить" title="Отправить (Enter)">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12.75V3.5M4.25 7.25 8 3.5l3.75 3.75"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <section id="quickWork" class="quick-work" aria-live="polite" hidden>
+          <div class="work-head">
+            <span class="work-dot" aria-hidden="true"></span>
+            <span id="quickStep" class="work-step"></span>
+            <span id="quickStatus" class="work-status">Думаю</span>
+            <div class="work-controls">
+              <button id="miniStop" class="quick-stop-btn" type="button" hidden>
+                <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="2.25" y="2.25" width="7.5" height="7.5" rx="1.6"/></svg>
+                <span>Стоп</span>
+              </button>
+              <button type="button" id="miniExpand" class="quick-ghost-btn" title="Перейти в основное окно Nox">
+                <span>Открыть в Nox</span>
+                <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.25h5.75V9M10.5 3.5 3.5 10.5"/></svg>
+              </button>
+            </div>
+          </div>
+          <p id="quickReply"></p>
+        </section>
+      </form>
+
+      <section id="miniApproval" class="quick-approval" aria-labelledby="approvalTitle" hidden>
+        <div class="approval-head">
+          <div class="approval-title-group">
+            <svg class="approval-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.75 13 3.75v4c0 3.2-2.15 5.45-5 6.5-2.85-1.05-5-3.3-5-6.5v-4L8 1.75Z"/><path d="M8 5.25v3M8 10.65h.01"/></svg>
+            <strong id="approvalTitle">Нужно ваше разрешение</strong>
+          </div>
+          <span id="approvalTime" class="approval-time"></span>
+        </div>
+        <div class="approval-body">
+          <p id="approvalAction" class="approval-action"></p>
+          <p id="approvalReason" class="approval-reason"></p>
+          <pre id="approvalArgs" tabindex="0"></pre>
+          <p id="approvalError" role="alert"></p>
+        </div>
+        <div class="approval-actions">
+          <button id="approvalReject" class="quick-ghost-btn" type="button">Отклонить</button>
+          <button id="approvalAllow" class="primary quick-allow-btn" type="button" disabled>Разрешить</button>
+        </div>
+        <button id="approvalNext" class="quick-next-btn" type="button" hidden>Показать следующий запрос</button>
       </section>
-    </form>
-    <section id="miniApproval" aria-labelledby="approvalTitle" hidden>
-      <div class="approval-head"><strong id="approvalTitle">Нужно ваше разрешение</strong><span id="approvalTime"></span></div>
-      <p id="approvalAction"></p><p id="approvalReason"></p><pre id="approvalArgs" tabindex="0"></pre>
-      <p id="approvalError" role="alert"></p>
-      <div class="approval-actions"><button id="approvalReject" type="button">Отклонить</button><button id="approvalAllow" type="button" class="primary" disabled>Разрешить</button></div>
-      <button id="approvalNext" type="button" hidden>Показать следующий запрос</button>
-    </section>
-    <p id="quickError" role="alert"></p>
+
+      <p id="quickError" role="alert"></p>
+    </div>
   </main>
 </body>
 </html>

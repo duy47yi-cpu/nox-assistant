@@ -47,6 +47,11 @@
     wrap.className = 'ae-composer';
     wrap.id = 'aeComposer';
 
+    // Декоративный морозный блик по краям капсулы (отдельный слой с overflow:hidden, не режет #pickPanel)
+    const frostLayer = document.createElement('div');
+    frostLayer.className = 'ae-composer-frost';
+    frostLayer.setAttribute('aria-hidden', 'true');
+
     // Полоса прикреплённых файлов
     const filesRow = document.createElement('div');
     filesRow.className = 'ae-files-row';
@@ -126,11 +131,11 @@
       ta.style.height = `${Math.min(maxH, Math.max(24, ta.scrollHeight))}px`;
     }
 
-    ta.addEventListener('input', () => {
+    ta.addEventListener('input', (event) => {
       syncHeight();
       store.setDraftText(ta.value);
       updateSendBtn(store.state);
-      if (typeof onTyping === 'function') onTyping(ta.value, ta.selectionStart || 0);
+      if (typeof onTyping === 'function') onTyping(ta.value, ta.selectionStart || 0, event);
     });
 
     ta.addEventListener('keydown', (e) => {
@@ -150,10 +155,10 @@
     const attachBtn = document.createElement('button');
     attachBtn.type = 'button';
     attachBtn.id = 'attachBtn';
-    attachBtn.className = 'ae-tool-btn';
+    attachBtn.className = 'ae-tool-btn ae-attach-btn';
     attachBtn.title = 'Прикрепить файл';
     attachBtn.setAttribute('aria-label', 'Прикрепить файл');
-    attachBtn.append(icon('paperclip'));
+    attachBtn.append(icon('plus'));
     attachBtn.addEventListener('click', async () => {
       if (!bridge.has('pickFiles')) return;
       try {
@@ -192,7 +197,7 @@
     micBtn.id = 'dictationBtn';
     micBtn.className = 'ae-mic-btn';
     micBtn.setAttribute('aria-label', 'Голосовой ввод');
-    micBtn.append(icon('mic'));
+    micBtn.append(icon('voiceSpark'));
     micBtn.addEventListener('click', () => store.toggleDictation());
 
     const dictModeBtn = document.createElement('button');
@@ -218,7 +223,7 @@
     agentBtn.title = 'Режим агента: пошаговые действия на экране и в системе';
     const agentLabel = document.createElement('span');
     agentLabel.textContent = 'Агент';
-    agentBtn.append(icon('sparkles'), agentLabel);
+    agentBtn.append(icon('shield'), agentLabel);
     agentBtn.addEventListener('click', () => {
       if (typeof store.toggleAgentMode === 'function') store.toggleAgentMode();
     });
@@ -234,9 +239,15 @@
     pickTrigger.setAttribute('aria-haspopup', 'dialog');
     pickTrigger.setAttribute('aria-expanded', 'false');
     pickTrigger.setAttribute('aria-controls', 'pickPanel');
+    const pickStar = icon('modelStar', 'ae-pick-star');
     const trigText = document.createElement('span');
     trigText.className = 'pick-trigger-text';
-    pickTrigger.append(trigText, icon('chevronDown', 'ae-chev-sm'));
+    const trigTier = document.createElement('span');
+    trigTier.className = 'pick-tier-name';
+    const trigLevel = document.createElement('span');
+    trigLevel.className = 'pick-level-name';
+    trigText.append(trigTier, trigLevel);
+    pickTrigger.append(pickStar, trigText, icon('chevronDown', 'ae-chev-sm'));
 
     const pickPanel = document.createElement('div');
     pickPanel.id = 'pickPanel';
@@ -375,17 +386,23 @@
 
     rightTools.append(dictModeBtn, micBtn, sendBtn);
     footer.append(leftTools, rightTools);
-    wrap.append(dropOverlay, filesRow, voiceBar, ta, footer);
+    wrap.append(frostLayer, dropOverlay, filesRow, voiceBar, ta, footer);
 
     async function triggerSend(rawToSend = ta.value, files = store.state.currentDraftFiles) {
       const st = store.state;
-      if (st.sendingLock || st.trackerBusy) return;
+      if (st.sendingLock) return;
       const text = rawToSend.trim();
       if (!text && !files.length) return;
       if (typeof onSendTrigger === 'function') onSendTrigger();
       ta.value = '';
       syncHeight();
-      await store.sendChatMessage(rawToSend, files);
+      const result = await store.sendChatMessage(rawToSend, files);
+      if (result && result.ok === false) {
+        ta.value = rawToSend;
+        syncHeight();
+        renderFiles(store.state.currentDraftFiles || []);
+        updateSendBtn(store.state);
+      }
       // Кнопка отправки после хода становится неактивной — фокус не должен пропасть.
       if (document.activeElement === sendBtn) ta.focus({ preventScroll: true });
     }
@@ -533,7 +550,9 @@
 
       const tLabel = MODELS.find(([k]) => k === tier)?.[1] || 'Быстрая';
       const lShort = SHORT[thinking] || SHORT.low;
-      trigText.textContent = `${tLabel} · ${lShort}`;
+      trigTier.textContent = tLabel;
+      trigLevel.textContent = lShort;
+      pickTrigger.dataset.tier = tier;
       pickTrigger.setAttribute('aria-label', `Модель: ${tLabel}, ${lShort}. Изменить`);
       modelNote.textContent = MODEL_HINT[tier] || MODEL_HINT.fast;
       costNote.textContent = `${COST[thinking] || COST.low}.`;

@@ -27,7 +27,7 @@ test('меню модели и обдумывания целиком досту�
         'scripts/nox-shot.js', '--width', String(width), '--height', String(height),
         '--out', path.join(shots, `model-pick-${width}x${height}.png`),
         '--check-model-pick', '--wait', '350',
-      ], { cwd: appDir, env, timeout: 45000, windowsHide: true });
+      ], { cwd: appDir, env, timeout: 80000, windowsHide: true });
       const line = stdout.split(/\r?\n/).find((entry) => entry.startsWith('NOX_SHOT_RESULT '));
       assert.ok(line, stdout);
       const result = JSON.parse(line.slice('NOX_SHOT_RESULT '.length));

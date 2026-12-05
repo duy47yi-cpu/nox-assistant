@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { readZip, writeZip } = require('./zip');
 const { writeTarget, reportsOnly } = require('./workspace');
-const { pptxBuffer, pptxCheck, normalizeSlides } = require('./pptx');
+const { pptxBuffer, pptxCheck, verifyPptxQuality, normalizeSlides, detectImageType } = require('./pptx');
 const { fillDocx, placeholdersIn } = require('./docx-fill');
 const { stem, looksSecret } = require('../memory/store');
 
@@ -518,7 +518,7 @@ function documentTools(index, { renderPdf, ocrPdf = null } = {}) {
 
   const write = {
     name: 'document_write',
-    description: 'Записать документ в рабочую папку: docx (title и text или rows), xlsx и csv (rows или text; title — имя листа), pdf (title и text), если подключена печать PDF, pptx (title и subtitle — обложка; slides — заголовок, пункты и необязательная раскладка: agenda — нумерованное содержание, cards — 2–3 карточки «Заголовок: текст», list — обычный список). Существующий файл заменяется только с overwrite: true.',
+    description: 'Записать документ в рабочую папку: docx (title и text или rows), xlsx и csv (rows или text; title — имя листа), pdf (title и text), если подключена печать PDF, pptx (title, subtitle, theme: nox/navy/light; slides — раскладки list, agenda, cards, two_column, table, stats, bars, image_split). Существующий файл заменяется только с overwrite: true.',
     risk: 'T1',
     parameters: {
       type: 'object',
@@ -527,6 +527,7 @@ function documentTools(index, { renderPdf, ocrPdf = null } = {}) {
         format: { type: 'string', enum: FORMATS },
         title: { type: 'string', maxLength: 200 },
         subtitle: { type: 'string', maxLength: 250 },
+        theme: { type: 'string', enum: ['nox', 'navy', 'light'] },
         text: { type: 'string', maxLength: MAX_TEXT },
         slides: {
           type: 'array',
@@ -535,8 +536,40 @@ function documentTools(index, { renderPdf, ocrPdf = null } = {}) {
             type: 'object',
             properties: {
               title: { type: 'string', maxLength: 200 },
-              layout: { type: 'string', enum: ['list', 'agenda', 'cards'] },
+              layout: { type: 'string', enum: ['list', 'agenda', 'cards', 'two_column', 'table', 'stats', 'bars', 'image_split'] },
               bullets: { type: 'array', maxItems: 12, items: { type: 'string', maxLength: 300 } },
+              leftTitle: { type: 'string', maxLength: 120 },
+              rightTitle: { type: 'string', maxLength: 120 },
+              leftBullets: { type: 'array', maxItems: 8, items: { type: 'string', maxLength: 240 } },
+              rightBullets: { type: 'array', maxItems: 8, items: { type: 'string', maxLength: 240 } },
+              columns: { type: 'array', maxItems: 6, items: { type: 'string', maxLength: 80 } },
+              rows: { type: 'array', maxItems: 10, items: { type: 'array', maxItems: 6, items: { anyOf: [{ type: 'string' }, { type: 'number' }] } } },
+              stats: {
+                type: 'array',
+                maxItems: 4,
+                items: {
+                  type: 'object',
+                  properties: {
+                    value: { type: 'string', maxLength: 40 },
+                    label: { type: 'string', maxLength: 100 },
+                    note: { type: 'string', maxLength: 180 },
+                  },
+                },
+              },
+              bars: {
+                type: 'array',
+                maxItems: 7,
+                items: {
+                  type: 'object',
+                  properties: {
+                    label: { type: 'string', maxLength: 80 },
+                    value: { type: 'number' },
+                    unit: { type: 'string', maxLength: 30 },
+                  },
+                },
+              },
+              imagePath: { type: 'string', maxLength: MAX_PATH },
+              imageCaption: { type: 'string', maxLength: 140 },
             },
           },
         },
@@ -560,8 +593,35 @@ function documentTools(index, { renderPdf, ocrPdf = null } = {}) {
         if (/[<>:"|?*\x00-\x1f]/.test(path.basename(rel))) return notOk('в имени файла есть символы, которых нет в Windows: < > : " | ? *');
         const rows = rowsOf(args);
         const title = typeof args.title === 'string' ? args.title.trim() : '';
+        // Презентация: безопасно подгружаем локальные изображения строго внутри рабочей папки (без симлинков и с лимитом 2 МБ до чтения).
+        let rawSlides = Array.isArray(args.slides) ? args.slides : [];
+        if (format === 'pptx' && rawSlides.length && index && typeof index.rootDir === 'string') {
+          let wsReal = null;
+          try { wsReal = fs.realpathSync(index.rootDir); } catch { wsReal = null; }
+          const denyAbs = typeof index.denyWrite === 'string' && index.denyWrite ? path.resolve(index.denyWrite) : null;
+          const insideDir = (root, file) => {
+            const r = path.relative(root, file);
+            return Boolean(r && r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r));
+          };
+          rawSlides = rawSlides.map((s) => {
+            if (!s || typeof s !== 'object' || typeof s.imagePath !== 'string' || !s.imagePath.trim() || !wsReal) return s;
+            try {
+              const candidate = path.resolve(index.rootDir, s.imagePath.trim());
+              if (!insideDir(index.rootDir, candidate)) return s;
+              const lst = fs.lstatSync(candidate);
+              if (!lst.isFile() || lst.isSymbolicLink()) return s;
+              if (lst.size <= 0 || lst.size > 2 * 1024 * 1024) return s;
+              const imgReal = fs.realpathSync(candidate);
+              if (!insideDir(wsReal, imgReal)) return s;
+              if (denyAbs && (imgReal.toLowerCase() === denyAbs.toLowerCase() || insideDir(denyAbs, imgReal))) return s;
+              const buf = fs.readFileSync(imgReal);
+              if (detectImageType(buf)) return { ...s, imageBuffer: buf };
+            } catch { /* вне рабочей папки, симлинк или слишком большой файл — безопасно игнорируем */ }
+            return s;
+          });
+        }
         // Презентация: слайды из slides, а без них — текст строками на одном слайде.
-        let slides = format === 'pptx' ? normalizeSlides(args.slides) : [];
+        let slides = format === 'pptx' ? normalizeSlides(rawSlides) : [];
         if (format === 'pptx' && !slides.length && rows.length) slides = [{ title: title || 'Слайд', bullets: rows.map(lineOf) }];
         if (!title && rows.length === 0 && slides.length === 0) return notOk('нет содержимого: передайте text, rows или slides');
         if (rows.length > MAX_ROWS) return notOk(`строк больше ${MAX_ROWS}`);
@@ -576,7 +636,12 @@ function documentTools(index, { renderPdf, ocrPdf = null } = {}) {
         let body;
         if (format === 'pptx') {
           if (slides.length > MAX_SLIDES) return notOk(`слайдов больше ${MAX_SLIDES}`);
-          body = pptxBuffer({ title, subtitle: typeof args.subtitle === 'string' ? args.subtitle.slice(0, 250) : '', slides });
+          body = pptxBuffer({
+            title,
+            subtitle: typeof args.subtitle === 'string' ? args.subtitle.slice(0, 250) : '',
+            theme: typeof args.theme === 'string' ? args.theme : 'nox',
+            slides,
+          });
         } else if (format === 'docx') body = docxBuffer(title, rows);
         else if (format === 'xlsx') body = xlsxBuffer(title, rows.length ? rows : [['']]);
         else if (format === 'csv') body = csvBuffer(rows);
@@ -608,17 +673,17 @@ function documentTools(index, { renderPdf, ocrPdf = null } = {}) {
         return fail(err);
       }
     },
-    // Проверка эффекта: файл есть; docx, xlsx и csv читаются обратно через document_read; pdf начинается с %PDF.
+    // Проверка эффекта: файл есть; docx, xlsx и csv читаются обратно через document_read; pdf начинается с %PDF;
+    // pptx проходит полную проверку структуры, медиа, безопасности, перекрытий и читаемости.
     async verify(args = {}, result = {}) {
       if (!result.data || !result.data.path) return { status: 'unknown', evidence: 'нет пути результата' };
       const abs = index.resolveInside(result.data.path);
       if (!fs.existsSync(abs)) return { status: 'failed', evidence: `файла ${result.data.path} нет на диске` };
       if (result.data.format === 'pptx') {
-        // Презентация не читается как текст: проверяем архив и число слайдов.
-        const check = pptxCheck(fs.readFileSync(abs), result.data.slides);
+        const check = verifyPptxQuality(fs.readFileSync(abs), result.data.slides);
         return check.ok
-          ? { status: 'confirmed', evidence: `структура презентации ${result.data.path} проверена: ${check.evidence}` }
-          : { status: 'failed', evidence: `презентация ${result.data.path} повреждена или неполна: ${check.evidence}` };
+          ? { status: 'confirmed', evidence: `презентация ${result.data.path} проверена (структура, раскладка, читаемость): ${check.evidence}` }
+          : { status: 'failed', evidence: `презентация ${result.data.path} не прошла проверку качества: ${check.evidence}` };
       }
       if (result.data.format === 'pdf') {
         const head = fs.readFileSync(abs).subarray(0, 5).toString('latin1');

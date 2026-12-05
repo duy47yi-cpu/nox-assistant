@@ -1168,9 +1168,211 @@ html[data-aether] *::-webkit-scrollbar-thumb:hover {
   color: var(--lx-text);
 }
 
+.lx-mcp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .lx-mcp-form-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.lx-mcp-form-row .lx-input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.lx-mcp-form-error,
+.lx-mcp-error {
+  margin: 0;
+  color: var(--err);
+  font-size: var(--lx-fs-small);
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+.lx-mcp-installed,
+.lx-mcp-installed-head,
+.lx-mcp-server-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lx-mcp-installed-head {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lx-mcp-server-controls {
+  flex-direction: row;
+  align-items: center;
+}
+
+.lx-mcp-server-controls .lx-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lx-mcp-server-card {
+  align-items: flex-start;
+}
+
+.lx-mcp-server-card .lx-addon-desc,
+.lx-mcp-server-card .lx-hint {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.lx-mcp-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(4, 8, 18, 0.68);
+  backdrop-filter: blur(10px);
+}
+
+.lx-mcp-modal-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100%);
+  max-height: min(760px, calc(100vh - 48px));
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--lx-r-card);
+  background: var(--surface);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.38);
+}
+
+.lx-mcp-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.lx-mcp-modal-head h2 {
+  margin: 0;
+  color: var(--lx-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.lx-mcp-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.lx-mcp-modal-body > p {
+  margin: 0;
+}
+
+.lx-mcp-modal-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+}
+
+.lx-mcp-modal-footer .lx-mcp-error {
+  flex: 1 1 240px;
+}
+
+.lx-mcp-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.lx-mcp-detail-section h3 {
+  margin: 0;
+  color: var(--lx-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.lx-mcp-target-box {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.lx-mcp-target-box code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.lx-mcp-tool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lx-mcp-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.lx-mcp-tool p {
+  margin: 0;
+}
+
+.lx-mcp-tool pre {
+  max-height: 220px;
+  margin: 4px 0 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--lx-text-3);
+  font-size: 11px;
+}
+
+.lx-mcp-delete-input {
+  width: 100%;
+}
+
+@media (max-width: 720px) {
+  .lx-mcp-modal {
+    padding: 12px;
+  }
+
+  .lx-mcp-modal-panel {
+    max-height: calc(100vh - 24px);
+  }
+
+  .lx-mcp-server-controls,
+  .lx-mcp-target-box {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 
 .lx-empty-box {

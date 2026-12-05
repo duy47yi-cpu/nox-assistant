@@ -1,6 +1,6 @@
 'use strict';
 
-// Один живой PowerShell для скриптов рук (ui_*): новый powershell.exe стоит ~0,4 с, запрос в живой процесс — ~10 мс.
+// Один живой PowerShell для встроенных сценариев Windows. Произвольные команды запускаются отдельно.
 // Тот же вызов, что runPowerShell(script, env, opts): скрипт — постоянный текст из кода, значения — только через env.
 // В stdin пишет только этот процесс. Запросы идут строго по одному. Сбой запуска — обычный runPowerShell.
 const { spawn } = require('child_process');
@@ -37,15 +37,53 @@ const asciiJson = (value) => JSON.stringify(value).replace(/[\u007f-￿]/g, (c) 
 function createPsHost({ spawnFn = spawn, fallback = runPowerShell, idleMs = IDLE_MS } = {}) {
   let child = null;
   let buf = '';
-  let pending = null; // { id, resolve }
+  let pending = null; // { id, resolve, maxOutput }
   let chain = Promise.resolve();
   let idle = null;
+  let currentIdleMs = idleMs;
+  let closeWhenIdle = false;
+
+  function armIdleTimer() {
+    clearTimeout(idle);
+    idle = null;
+    if (closeWhenIdle && child && !pending) {
+      kill();
+      return;
+    }
+    if (currentIdleMs > 0 && child && !pending) {
+      idle = setTimeout(kill, currentIdleMs);
+      if (idle.unref) idle.unref();
+    }
+  }
 
   function kill() {
+    clearTimeout(idle);
+    idle = null;
+    closeWhenIdle = false;
     const c = child;
     child = null;
     buf = '';
     if (c) try { c.kill(); } catch {}
+  }
+
+  function closeIfIdle() {
+    if (!child) return false;
+    if (pending) {
+      closeWhenIdle = true;
+      return false;
+    }
+    kill();
+    return true;
+  }
+
+  function setIdleMs(ms) {
+    currentIdleMs = Math.max(0, Number(ms) || 0);
+    if (currentIdleMs > 5000) closeWhenIdle = false;
+    armIdleTimer();
+  }
+
+  function isRunning() {
+    return Boolean(child);
   }
 
   function start() {
@@ -55,13 +93,13 @@ function createPsHost({ spawnFn = spawn, fallback = runPowerShell, idleMs = IDLE
       if (c !== child) return;
       buf += d;
       if (!pending) return;
-      const m = buf.match(new RegExp(`<<${pending.id}:([01])>>`));
+      const m = buf.match(new RegExp(`<<${pending.id}:([01])>>\\r?\\n`));
       if (!m) return;
       const text = buf.slice(0, m.index).replace(/\r?\n$/, '');
       buf = '';
       const p = pending;
       pending = null;
-      p.resolve({ ok: m[1] === '1', summary: m[1] === '1' ? 'готово' : 'ошибка скрипта', data: { stdout: text.slice(0, MAX_OUTPUT), stderr: '' } });
+      p.resolve({ ok: m[1] === '1', summary: m[1] === '1' ? 'готово' : 'ошибка скрипта', data: { stdout: text.slice(0, p.maxOutput), stderr: '' } });
     });
     const gone = (summary) => {
       if (c !== child) return;
@@ -70,16 +108,17 @@ function createPsHost({ spawnFn = spawn, fallback = runPowerShell, idleMs = IDLE
     };
     c.on('error', (err) => gone(err.message));
     c.on('close', () => gone('PowerShell закрылся'));
+    c.stderr?.resume?.();
     if (c.stdin && c.stdin.on) c.stdin.on('error', () => {});
     child = c;
   }
 
-  function once(script, env, { timeoutMs = 30000, signal } = {}) {
+  function once(script, env, { timeoutMs = 30000, signal, maxOutput = MAX_OUTPUT } = {}) {
     if (signal && signal.aborted) return Promise.resolve({ ok: false, summary: 'остановлено', data: {} });
     try {
       if (!child) start();
     } catch {
-      return fallback(script, env, { timeoutMs, signal });
+      return fallback(script, env, { timeoutMs, signal, maxOutput });
     }
     clearTimeout(idle);
     return new Promise((resolve) => {
@@ -91,10 +130,10 @@ function createPsHost({ spawnFn = spawn, fallback = runPowerShell, idleMs = IDLE
         if (signal) signal.removeEventListener('abort', onAbort);
         if (pending && pending.id === id) pending = null;
         if (restart) kill(); // зависший или прерванный скрипт: процесс заменяется новым при следующем вызове
-        if (idleMs > 0) { idle = setTimeout(kill, idleMs); if (idle.unref) idle.unref(); }
+        armIdleTimer();
         resolve(res);
       }
-      pending = { id, resolve: (res) => finish(res, false) };
+      pending = { id, maxOutput, resolve: (res) => finish(res, false) };
       timer = setTimeout(() => finish({ ok: false, summary: `таймаут ${timeoutMs} мс`, data: {} }, true), timeoutMs);
       if (signal) signal.addEventListener('abort', onAbort, { once: true });
       child.stdin.write(`${asciiJson({ id, script, env: env || {} })}\n`);
@@ -108,7 +147,7 @@ function createPsHost({ spawnFn = spawn, fallback = runPowerShell, idleMs = IDLE
     return next;
   }
 
-  return { run, close: kill };
+  return { run, close: kill, closeIfIdle, setIdleMs, isRunning };
 }
 
 module.exports = { createPsHost, HOST_SCRIPT, asciiJson };

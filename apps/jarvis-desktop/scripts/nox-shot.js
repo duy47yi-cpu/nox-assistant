@@ -11,8 +11,7 @@
 // --state full   — временный data/conversation.json в формате ChatBook ({activeId, chats}),
 //                  содержимое похоже на кадр muse/01-chat-full.png.
 // --state empty  — файла разговора нет: свежий чат, состояние «С чего начнём?».
-// --orb          — вид шара: window.NoxScreen.setVariant(name) (или window.NoxOrbScreen),
-//                  если API ещё нет — пишем localStorage 'noxOrb' и не падаем.
+// --orb          — сфера Aether: window.NoxOrbLibrary.setActive('nox:wire'|'nox:nox').
 // Печатает одну строку NOX_SHOT_RESULT <json> и выходит: 0 — снимок сохранён, 1 — ошибка.
 // По умолчанию файл: docs/reconstruction/screenshots/nox-<W>x<H>-<state>-<orb>.png
 
@@ -35,7 +34,7 @@ const { app, globalShortcut } = electron;
 const APP_DIR = path.resolve(__dirname, '..');
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const SHOTS_DIR = path.join(REPO_ROOT, 'docs', 'reconstruction', 'screenshots');
-const TIMEOUT_MS = 30000;
+const TIMEOUT_MS = 60000;
 
 function arg(name, fallback) {
   const at = process.argv.indexOf(`--${name}`);
@@ -259,19 +258,17 @@ async function settle(win) {
   })()`).catch(() => ({}));
   if (cleaned && (cleaned.banner || cleaned.blurred)) await sleep(350);
 
-  // Вид шара. API может появиться позже загрузки — ждём до 2 с; без API просто пишем localStorage.
   const variant = await win.webContents.executeJavaScript(`(async () => {
-    const name = ${JSON.stringify(orb)};
+    const id = ${JSON.stringify(`nox:${orb}`)};
     for (let i = 0; i < 20; i += 1) {
-      const api = window.NoxScreen || window.NoxOrbScreen || null;
-      if (api && typeof api.setVariant === 'function') {
-        try { api.setVariant(name); return { applied: 'api', name }; }
-        catch (e) { return { applied: 'api-error', name, error: String(e && e.message || e) }; }
+      if (window.NoxOrbLibrary) {
+        const applied = window.NoxOrbLibrary.setActive(id);
+        return { applied: applied ? 'api' : 'unknown', name: ${JSON.stringify(orb)}, id,
+          activeId: window.NoxOrbLibrary.getSnapshot().activeId };
       }
-      try { localStorage.setItem('noxOrb', name); } catch (e) {}
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    return { applied: 'localStorage', name };
+    return { applied: 'unavailable', name: ${JSON.stringify(orb)}, id };
   })()`).catch((err) => ({ applied: 'error', name: orb, error: err.message }));
 
   const lookApplied = await win.webContents.executeJavaScript(`(async () => {
@@ -304,9 +301,9 @@ async function readGeometry(win) {
   const geometry = await win.webContents.executeJavaScript(`(() => {
     const out = { inner: [innerWidth, innerHeight], dpr: window.devicePixelRatio || 1, elements: {} };
     const selectors = [
-      '.app', '.rail', '.history', '.chat', '.sphere', '.convo', '.stage', '.composer',
-      '#stage', '#orbWrap', '#orb', '#feed', '#chatTabs', '#chatInput', '#chatEmpty',
-      '.orb-wrap', '.scene', '[data-nox-panel]', '[data-panel]', '[data-screen]',
+      '#aeAppRoot', '.ae-utility-rail', '.ae-topbar', '#aeMain', '#aeChatWorkspace',
+      '.ae-sidebar-wrap', '.ae-sidebar', '.ae-chat-column', '.ae-orb-stage', '#aeOrbCanvas',
+      '.ae-composer-dock', '.ae-composer', '#noxChat', '#feed', '.ae-empty-hero',
     ];
     for (const sel of selectors) {
       const el = document.querySelector(sel);
@@ -471,7 +468,7 @@ app.on('browser-window-created', (_event, win) => {
   win.webContents.once('did-finish-load', () => {
     if (mainWin) return;
     const url = win.webContents.getURL();
-    if (!/renderer[\\/](?:aether[\\/])?index\.html/i.test(url)) return;
+    if (!/renderer[\\/]aether[\\/]index\.html/i.test(url)) return;
     mainWin = win;
     capture(win).catch((err) => finish({ ok: false, error: err && err.message ? err.message : String(err) }));
   });

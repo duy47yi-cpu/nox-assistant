@@ -10,6 +10,7 @@ const vm = require('node:vm');
 const { draftCommandFromTurn } = require('../src/commands/builder');
 const { CommandStore } = require('../src/commands/store');
 const AetherStore = require('../renderer/aether/store');
+const CmdSteps = require('../renderer/cmd-steps');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 
@@ -242,13 +243,7 @@ function loadRendererEnv(doc) {
       copyPlain: async () => true,
     },
     NoxAetherBridge: null,
-    CmdSteps: {
-      TRIGGER_EVENT_OPTIONS: [],
-      stepTitle: (t) => String(t || ''),
-      stepDetail: () => '',
-      moveStep: (arr) => arr,
-      parseSchedule: () => ({}),
-    },
+    CmdSteps,
     console,
     Map,
     Set,
@@ -570,6 +565,127 @@ test('composer renders #agentModeBtn before #pickWrap and updates placeholder on
   assert.equal(ta.placeholder, 'Опишите действие на экране или в системе — агент выполнит по шагам…');
 });
 
+test('composer passes native input events to typing feedback and saves the draft', () => {
+  const doc = createFakeDom();
+  const ctx = loadRendererEnv(doc);
+  const store = ctx.NoxAetherStore.createStore({
+    bridge: { has: () => false, call: async () => ({}), errText: String },
+    storage: null,
+  });
+  const typing = [];
+  const composer = ctx.NoxAetherComposer.createComposer({
+    store,
+    bridge: { has: () => false, call: async () => ({}), errText: String },
+    onTyping: (...args) => typing.push(args),
+  });
+  doc.body.append(composer.el);
+  const ta = composer.el.querySelector('.ae-textarea');
+  const input = { type: 'input', target: ta, inputType: 'insertText', data: 'Н' };
+
+  ta.value = 'Н';
+  ta.selectionStart = 1;
+  ta.dispatchEvent(input);
+
+  assert.equal(store.state.currentDraftText, 'Н');
+  assert.equal(typing.length, 1);
+  assert.equal(typing[0][0], 'Н');
+  assert.equal(typing[0][1], 1);
+  assert.equal(typing[0][2], input);
+});
+
+test('composer does not send during IME composition and blocks a double Enter', async () => {
+  const doc = createFakeDom();
+  const ctx = loadRendererEnv(doc);
+  let sends = 0;
+  const bridge = {
+    has: (m) => m === 'send',
+    call: async () => { sends += 1; return { ok: true }; },
+    errText: String,
+  };
+  const store = ctx.NoxAetherStore.createStore({ bridge, storage: null });
+  const composer = ctx.NoxAetherComposer.createComposer({ store, bridge });
+  doc.body.append(composer.el);
+  const ta = composer.el.querySelector('.ae-textarea');
+
+  ta.value = 'Привет';
+  ta.selectionStart = 6;
+  ta.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, isComposing: true, preventDefault() {} });
+  assert.equal(sends, 0, 'Enter внутри IME остаётся внутри редактора');
+
+  ta.dispatchEvent({ type: 'compositionend', data: 'Привет' });
+  ta.dispatchEvent({ type: 'input', inputType: 'insertFromComposition', data: 'Привет' });
+  ta.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, isComposing: false, preventDefault() {} });
+  ta.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, isComposing: false, preventDefault() {} });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.equal(sends, 1);
+  assert.equal(ta.value, '');
+  assert.equal(store.state.currentDraftText, '');
+});
+
+test('composer restores text and attachments when sending is refused', async () => {
+  const doc = createFakeDom();
+  const ctx = loadRendererEnv(doc);
+  const bridge = {
+    has: (m) => m === 'send',
+    call: async () => ({ ok: false, error: 'Соединение закрыто' }),
+    errText: String,
+  };
+  const store = ctx.NoxAetherStore.createStore({ bridge, storage: null });
+  const composer = ctx.NoxAetherComposer.createComposer({ store, bridge });
+  doc.body.append(composer.el);
+  const ta = composer.el.querySelector('.ae-textarea');
+  const file = { path: 'C:/Temp/report.txt', name: 'report.txt', size: 12 };
+  store.addDraftFiles([file]);
+  ta.value = 'Отправь отчёт';
+  ta.selectionStart = ta.value.length;
+  ta.dispatchEvent({ type: 'input', inputType: 'insertText', data: 'Отправь отчёт' });
+  ta.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, isComposing: false, preventDefault() {} });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.equal(ta.value, 'Отправь отчёт');
+  assert.equal(store.state.currentDraftText, 'Отправь отчёт');
+  assert.equal(store.state.currentDraftFiles.length, 1);
+  assert.equal(store.state.currentDraftFiles[0].path, file.path);
+});
+
+test('chat-view drives orb focus, text and input gestures with the real composer contract', () => {
+  const doc = createFakeDom();
+  const ctx = loadRendererEnv(doc);
+  const bridge = { has: () => false, call: async () => ({}), errText: String };
+  const store = ctx.NoxAetherStore.createStore({ bridge, storage: null });
+  const composerCalls = [];
+  const gestures = [];
+  const orbStage = {
+    el: doc.createElement('div'),
+    render() {},
+    setComposer: (...args) => composerCalls.push(args),
+    gesture: (...args) => gestures.push(args),
+  };
+  const chatView = ctx.NoxAetherChatView.createChatView({ store, bridge, orbStage });
+  doc.body.append(chatView.el);
+  chatView.render(store.state);
+  const ta = chatView.el.querySelector('.ae-textarea');
+  const cases = [
+    ['Н', 'insertText', 'Н', 1, 'type'],
+    ['Н ', 'insertText', ' ', 2, 'space'],
+    ['Н', 'deleteContentBackward', null, 1, 'delete'],
+    ['Н текст', 'insertFromPaste', null, 8, 'paste'],
+    ['日本語', 'insertFromComposition', '日本語', 3, 'type'],
+  ];
+
+  for (const [text, inputType, data, caret, gesture] of cases) {
+    ta.value = text;
+    ta.selectionStart = caret;
+    ta.dispatchEvent({ type: 'input', target: ta, inputType, data });
+    assert.deepEqual(composerCalls.at(-1), [true, text.length > 0, caret]);
+    assert.deepEqual(gestures.at(-1), [gesture, caret]);
+  }
+
+  const stageSource = fs.readFileSync(path.join(ROOT_DIR, 'renderer/aether/components/orb-stage.js'), 'utf8');
+  assert.match(stageSource, /setComposer: \(focused, hasText, caret = 0\) => mounted && mounted\.setComposer\(focused, hasText, caret\)/);
+});
+
 test('chat-view shows Save as command button on repeatable turns, transitions to Saved, and opens in commands-view editor', async () => {
   const doc = createFakeDom();
   const ctx = loadRendererEnv(doc);
@@ -699,4 +815,133 @@ test('dev-stub supports agentMode 3rd arg and draftCommandFromTurn', async () =>
   assert.equal(sendRes.ok, true);
   await new Promise((r) => setTimeout(r, 150));
   await stub.stop();
+});
+
+test('commands-view сохраняет выключенную горячую клавишу выключенной', async () => {
+  const doc = createFakeDom();
+  const ctx = loadRendererEnv(doc);
+  const command = {
+    id: 'cmd-trigger-off',
+    name: 'Открыть заметки',
+    phrases: ['открой заметки'],
+    hotkey: 'Ctrl+Alt+1',
+    enabled: true,
+    folder: '',
+    steps: [{ tool: 'app_open', args: { name: 'notepad' } }],
+    triggers: {
+      hotkey: { enabled: false, key: 'Ctrl+Alt+1', cooldownMs: 0 },
+      schedule: { enabled: false },
+      event: { enabled: false },
+    },
+  };
+  let saved = null;
+  const bridge = {
+    has: () => true,
+    call: async (method, ...args) => {
+      if (method === 'listCommands') return { ok: true, commands: [command] };
+      if (method === 'installPack') return { ok: true, packs: [] };
+      if (method === 'toolCatalog') return [];
+      if (method === 'saveCommand') {
+        saved = args[0];
+        return { ok: true, command: { ...args[0], id: command.id } };
+      }
+      return { ok: true };
+    },
+    errText: String,
+  };
+  const store = { state: { route: 'commands' }, toast() {}, consumePendingCommandId() { return null; } };
+  const view = ctx.NoxAetherCommandsView.createCommandsView({ store, bridge });
+  doc.body.append(view.el);
+  await view.refresh();
+  await view.openCommand(command.id);
+
+  const nameInput = view.el.querySelectorAll('.lx-cmd-input')[0];
+  assert.equal(nameInput.value, command.name);
+  nameInput.value = 'Открыть заметки и таймер';
+  nameInput.dispatchEvent({ type: 'input', target: nameInput });
+  view.el.querySelector('#lxCmdSave').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.ok(saved, 'команда должна быть сохранена');
+  assert.equal(saved.triggers.hotkey.key, 'Ctrl+Alt+1');
+  assert.equal(saved.triggers.hotkey.enabled, false);
+});
+
+test('commands-view управляет триггерами, проверяет запуски, события и очистку журнала', async () => {
+  const doc = createFakeDom();
+  const ctx = loadRendererEnv(doc);
+  const command = {
+    id: 'cmd-launch',
+    name: 'Рабочий режим',
+    phrases: ['рабочий режим'],
+    enabled: true,
+    folder: 'Работа',
+    steps: [{ tool: 'volume_set', args: { percent: 30 } }],
+    triggers: {
+      hotkey: { enabled: false, key: null, cooldownMs: 0 },
+      schedule: { enabled: false },
+      event: { enabled: false },
+    },
+  };
+  const calls = [];
+  let overview = () => ({
+    ok: true,
+    commands: [command],
+    log: [{ id: 'run-1', ts: Date.now(), commandId: command.id, commandName: command.name, trigger: 'manual', status: 'succeeded' }],
+  });
+  const bridge = {
+    has: () => true,
+    call: async (method, ...args) => {
+      calls.push({ method, args });
+      if (method === 'listCommands') return { ok: true, commands: [command] };
+      if (method === 'installPack') return { ok: true, packs: [] };
+      if (method === 'getCommandLaunches') return overview();
+      if (method === 'updateCommandTriggers') {
+        command.triggers = args[1];
+        return { ok: true, command };
+      }
+      if (method === 'triggerCommandLaunch') return { ok: true, reason: 'проверка выполнена' };
+      if (method === 'fireCommandEvent') return { ok: true, matched: 0, ran: 0 };
+      if (method === 'clearCommandLaunchLog') {
+        overview = () => ({ ok: true, commands: [command], log: [] });
+        return { ok: true };
+      }
+      return { ok: true };
+    },
+    errText: String,
+  };
+  const store = { state: { route: 'commands' }, toast() {}, consumePendingCommandId() { return null; } };
+  const view = ctx.NoxAetherCommandsView.createCommandsView({ store, bridge });
+  doc.body.append(view.el);
+  await view.getUiDebugApi().setMode('launches');
+
+  let card = view.el.querySelector('.lx-launch-card');
+  let methods = card.querySelectorAll('.lx-launch-method');
+  const scheduleToggle = methods[1].querySelector('input');
+  scheduleToggle.checked = true;
+  scheduleToggle.dispatchEvent({ type: 'change', target: scheduleToggle });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(calls.find((c) => c.method === 'updateCommandTriggers').args[1].schedule.enabled, true);
+
+  card = view.el.querySelector('.lx-launch-card');
+  methods = card.querySelectorAll('.lx-launch-method');
+  methods[2].querySelector('button').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(calls.some((c) => c.method === 'triggerCommandLaunch' && c.args[0].id === command.id && c.args[0].trigger === 'event'));
+
+  card.querySelectorAll('.is-primary')[0].click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(calls.some((c) => c.method === 'triggerCommandLaunch' && c.args[0].trigger === 'manual'));
+
+  const eventType = view.el.querySelector('#lxLaunchEventType');
+  eventType.value = 'user:custom';
+  view.el.querySelector('#lxLaunchEventName').value = 'утро';
+  view.el.querySelector('#lxLaunchFireEvent').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(calls.some((c) => c.method === 'fireCommandEvent' && c.args[0].eventType === 'user:custom' && c.args[0].eventName === 'утро'));
+
+  view.el.querySelector('#lxLaunchClear').click();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(calls.some((c) => c.method === 'clearCommandLaunchLog' && c.args[0] === null));
+  assert.equal(view.el.querySelector('#lx-launch-table').textContent.trim(), 'Записей запусков пока нет.');
 });

@@ -182,6 +182,67 @@ test('Store: диктовка text дописывает черновик, оши
   assert.equal(store.state.lastSentPayload.text, 'Проверь почту');
 });
 
+test('Store: занятый ход показывает короткий ответ side, не запуская новый send и не меняя текущий ход', async () => {
+  const { bridge, calls } = makeFakeBridge({
+    side: async () => ({ ok: true, side: true, command: 'дела', reply: 'Ничего не висит.' }),
+  });
+  const store = createStore({ bridge, storage: makeMemStorage(), ui: { scrub: (s) => s, toolTitle: (t) => t } });
+  await store.loadInitial();
+  store.onAgentEvent({ type: 'quick_user', text: 'Открой почту' });
+  store.onAgentEvent({ type: 'status', state: 'thinking' });
+  Object.assign(store.state, { trackerBusy: true, trackerState: 'thinking' });
+  store.onAgentEvent({ type: 'text', delta: 'Ищу почту' });
+  const turn = store.state.activeTurn;
+
+  const result = await store.sendChatMessage('что повисло?', []);
+  assert.equal(result.side, true);
+  assert.equal(calls.filter(([name]) => name === 'send').length, 0);
+  assert.equal(calls.filter(([name]) => name === 'side').length, 1);
+  assert.equal(store.state.activeTurn, turn);
+  assert.equal(turn.text, 'Ищу почту');
+  assert.equal(store.state.feedItems.some((item) => item.kind === 'user' && item.text === 'что повисло?'), true);
+  assert.equal(store.state.feedItems.some((item) => item.kind === 'assistant' && item.text === 'Ничего не висит.'), true);
+});
+
+test('Store: обычная фраза во время занятого хода остаётся черновиком без новой реплики', async () => {
+  const { bridge, calls } = makeFakeBridge({
+    side: async () => ({ ok: false, error: 'busy' }),
+  });
+  const store = createStore({ bridge, storage: makeMemStorage(), ui: { scrub: (s) => s, toolTitle: (t) => t } });
+  await store.loadInitial();
+  store.onAgentEvent({ type: 'quick_user', text: 'Открой почту' });
+  store.onAgentEvent({ type: 'status', state: 'thinking' });
+  Object.assign(store.state, { trackerBusy: true, trackerState: 'thinking' });
+  store.setDraftText('Открой ещё одно окно');
+
+  const result = await store.sendChatMessage('Открой ещё одно окно', []);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'busy');
+  assert.equal(calls.filter(([name]) => name === 'send').length, 0);
+  assert.equal(store.state.feedItems.filter((item) => item.kind === 'user').length, 1);
+  assert.equal(store.state.currentDraftText, 'Открой ещё одно окно');
+});
+
+test('Store: отказ отправки убирает оптимистичную реплику и возвращает текст с файлами в черновик', async () => {
+  const { bridge } = makeFakeBridge({
+    send: async () => ({ ok: false, error: 'Сервер недоступен' }),
+  });
+  const store = createStore({ bridge, storage: makeMemStorage(), ui: { scrub: (s) => s, toolTitle: (t) => t } });
+  await store.loadInitial();
+  const file = { path: 'C:/Temp/report.txt', name: 'report.txt', size: 12 };
+  store.setDraftText('Проверь почту');
+  store.addDraftFiles([file]);
+
+  const result = await store.sendChatMessage('Проверь почту', [file]);
+  assert.equal(result.ok, false);
+  assert.equal(store.state.feedItems.some((item) => item.kind === 'user'), false);
+  assert.equal(store.state.activeTurn, null);
+  assert.equal(store.state.feedItems.some((item) => item.kind === 'error'), true);
+  assert.equal(store.state.currentDraftText, 'Проверь почту');
+  assert.deepEqual(store.state.currentDraftFiles, [file]);
+  assert.equal(store.isEmptyChat(), false, 'карточка ошибки остаётся доступной для повтора');
+});
+
 test('Store: запоздавший итог действия после стопа не воскрешает ход и не оставляет «Думаю…»', async () => {
   const { bridge } = makeFakeBridge();
   const store = createStore({ bridge, storage: makeMemStorage(), ui: { scrub: (s) => s, toolTitle: (t) => t } });
@@ -278,5 +339,19 @@ test('Store: обычный итог действия без активного 
   store.onAgentEvent({ type: 'done', status: 'succeeded', replyText: 'Готово.' });
   assert.equal(store.state.activeTurn, null);
   assert.equal(store.state.feedItems.filter((i) => i.kind === 'assistant').at(-1).text, 'Готово.');
+});
+
+test('Store: quick_open_chat принудительно вызывает chatSelect даже при совпадении локального activeChatId', async () => {
+  const { bridge, calls } = makeFakeBridge();
+  const store = createStore({ bridge, storage: makeMemStorage(), ui: { scrub: (s) => s, toolTitle: (t) => t } });
+  await store.loadInitial();
+  const originChatId = store.state.activeChatId;
+  store.setRoute('personal');
+
+  store.onAgentEvent({ type: 'quick_open_chat', workspaceId: store.state.currentWorkspaceId, chatId: originChatId });
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  assert.ok(calls.some(([name, id]) => name === 'chatSelect' && id === originChatId), 'должен принудительно переключить чат в ядре');
+  assert.equal(store.state.route, 'chat');
 });
 

@@ -70,18 +70,25 @@ test('terminal_start / read / write / stop: живая интерактивна�
   });
   assert.equal(started.ok, true);
   assert.equal(started.data.status, 'running');
-  assert.ok(started.data.sessionId);
-  assert.match(started.data.output, /READY/);
+  const sessionId = started.data.sessionId;
+  assert.ok(sessionId);
+  let ready = started.data.output;
+  if (!ready.includes('READY')) {
+    const next = await byName.terminal_read.run({ session_id: sessionId, wait_ms: 10000 });
+    assert.equal(next.ok, true);
+    ready += next.data.output;
+  }
+  assert.match(ready, /READY/);
 
   const listRes = await byName.terminal_read.run({});
   assert.equal(listRes.ok, true);
-  assert.ok(listRes.data.sessions.some((s) => s.sessionId === started.data.sessionId));
+  assert.ok(listRes.data.sessions.some((s) => s.sessionId === sessionId));
 
-  const wrote = await byName.terminal_write.run({ session_id: started.data.sessionId, input: 'ping\n', wait_ms: 800 });
+  const wrote = await byName.terminal_write.run({ session_id: sessionId, input: 'ping\n', wait_ms: 5000 });
   assert.equal(wrote.ok, true);
   assert.match(wrote.data.output, /ECHO:ping/);
 
-  const stopped = await byName.terminal_stop.run({ session_id: started.data.sessionId });
+  const stopped = await byName.terminal_stop.run({ session_id: sessionId });
   assert.equal(stopped.ok, true);
   const ver = await byName.terminal_stop.verify({}, stopped);
   assert.equal(ver.status, 'confirmed');

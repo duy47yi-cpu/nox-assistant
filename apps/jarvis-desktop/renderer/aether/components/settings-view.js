@@ -9,6 +9,8 @@
 (() => {
   'use strict';
 
+  const QUICK_HOTKEY_PRESETS = ['Ctrl+Alt+Space', 'Alt+Space', 'Ctrl+Shift+Space'];
+
   const THEME_LABELS = {
     dark: 'Тёмная (Nox)',
     light: 'Светлая',
@@ -91,7 +93,7 @@
       theme: 'obsidian',
       accent: 'theme',
       look: { ui: 'inter', head: 'plex', reply: 'ui', mono: 'jetbrains', round: 'm', blur: 'm', panel: 'm', fx: 'theme', winAlpha: '0' },
-      orbId: 'extra:astrolabe',
+      orbId: 'aether:astrolabe',
       orbColor: 'theme',
     },
     {
@@ -102,7 +104,7 @@
       theme: 'espresso',
       accent: 'theme',
       look: { ui: 'manrope', head: 'source', reply: 'ui', mono: 'jetbrains', round: 'l', blur: 'm', panel: 'm', fx: 'off', winAlpha: '0' },
-      orbId: 'extra:horizon',
+      orbId: 'aether:horizon',
       orbColor: 'gold',
     },
     {
@@ -124,7 +126,7 @@
       theme: 'paper',
       accent: 'theme',
       look: { ui: 'book', head: 'source', reply: 'head', mono: 'system', round: 'm', blur: 'm', panel: 'm', fx: 'off', winAlpha: '0' },
-      orbId: 'extra:aperture',
+      orbId: 'aether:aperture',
       orbColor: 'theme',
     },
     {
@@ -135,7 +137,7 @@
       theme: 'nord',
       accent: 'theme',
       look: { ui: 'rubik', head: 'ui', reply: 'ui', mono: 'jetbrains', round: 'm', blur: 'm', panel: 'l', fx: 'off', winAlpha: '0' },
-      orbId: 'extra:mercury',
+      orbId: 'aether:mercury',
       orbColor: 'silver',
     },
     {
@@ -146,7 +148,7 @@
       theme: 'lavender',
       accent: 'theme',
       look: { ui: 'inter', head: 'plex', reply: 'ui', mono: 'jetbrains', round: 'l', blur: 'm', panel: 'm', fx: 'off', artBg: 'none', winAlpha: '0' },
-      orbId: 'extra:mercury',
+      orbId: 'aether:mercury',
       orbColor: 'theme',
     },
     {
@@ -157,7 +159,7 @@
       theme: 'liquid',
       accent: 'theme',
       look: { ui: 'inter', head: 'manrope', reply: 'ui', mono: 'jetbrains', round: 'l', blur: 'l', panel: 'm', fx: 'off', artBg: 'aurora', winAlpha: '10' },
-      orbId: 'extra:horizon',
+      orbId: 'aether:horizon',
       orbColor: 'theme',
     },
     {
@@ -168,7 +170,7 @@
       theme: 'frost',
       accent: 'theme',
       look: { ui: 'inter', head: 'manrope', reply: 'ui', mono: 'jetbrains', round: 'l', blur: 'l', panel: 'xl', fx: 'off', artBg: 'none', winAlpha: '0' },
-      orbId: 'extra:aperture',
+      orbId: 'aether:aperture',
       orbColor: 'theme',
     },
     {
@@ -471,7 +473,7 @@
     const unsubModelProgress = window.jarvis?.onVoiceModelProgress?.((percent) => {
       if (modelMessage?.isConnected) modelMessage.textContent = `Загрузка · ${percent}%`;
     });
-    let quickHotkeyText = '';
+    let quickHotkeyState;
     let previewHandle = null;
     let previewOrbId = null;
 
@@ -1801,7 +1803,7 @@
         const panel = makePanel('Движение');
         panel.append(makeToggleRow(
           'Плавные анимации интерфейса и сфер',
-          'Выключите для экономии заряда или строгого уменьшения движения.',
+          'Выключите для экономии заряда. Настройка Windows «Уменьшение движения» действует всегда.',
           store.state.settings.motion !== false,
           (v) => store.setSetting('motion', v)
         ));
@@ -1864,7 +1866,7 @@
         wrap.append(p);
       }
 
-      if (matchesSearch('Поведение автозапуск поверх окон экран память краткие ответы стиль оформление оверлей буфер')) {
+      if (matchesSearch('Поведение автозапуск поверх окон экран память краткие ответы стиль оформление оверлей буфер иллюстрации wikimedia картинки приватность')) {
         const p = makePanel('Поведение и стиль ответов');
         const styleRow = document.createElement('label');
         styleRow.className = 'ae-field ae-mb-sm';
@@ -1896,6 +1898,7 @@
           makeToggleRow('Мини-оверлей поверх других программ', '', s.desktopOverlay, (v) => store.setSetting('desktopOverlay', v)),
           makeToggleRow('Смотреть экран без отдельной просьбы', 'Только если вопрос связан с тем, что сейчас на экране.', s.screenAuto, (v) => store.setSetting('screenAuto', v)),
           makeToggleRow('Автоматически запоминать важное', '', s.memoryAuto !== false, (v) => store.setSetting('memoryAuto', v)),
+          makeToggleRow('Подбирать иллюстрации из Wikimedia Commons', 'Отправляет краткую тему вопроса на commons.wikimedia.org. Встроенные иллюстрации работают локально.', s.chatIllustrations === true, (v) => store.setSetting('chatIllustrations', v)),
           makeToggleRow('Краткие ответы по умолчанию', '', s.terseReplies !== false, (v) => store.setSetting('terseReplies', v)),
           makeToggleRow('Вести историю буфера обмена', '', s.clipboardHistory, (v) => store.setSetting('clipboardHistory', v))
         );
@@ -2045,28 +2048,113 @@
 
         const hkBox = document.createElement('div');
         hkBox.className = 'ae-field ae-mt-sm';
-        const hkTitle = document.createElement('span');
+        const hkTitle = document.createElement('label');
         hkTitle.className = 'ae-group-label';
-        hkTitle.textContent = `Горячая клавиша быстрого чата: ${quickHotkeyText || 'Ctrl+Alt+Space'}`;
+        hkTitle.htmlFor = 'quickHotkeyInput';
+        hkTitle.textContent = 'Горячая клавиша быстрого чата';
+        const hkEditor = document.createElement('form');
+        hkEditor.className = 'ae-w-inline-row';
+        const hkInput = document.createElement('input');
+        hkInput.type = 'text';
+        hkInput.id = 'quickHotkeyInput';
+        hkInput.className = 'ae-input';
+        hkInput.maxLength = 60;
+        hkInput.required = true;
+        hkInput.placeholder = QUICK_HOTKEY_PRESETS[0];
+        hkInput.setAttribute('aria-describedby', 'quickHotkeyStatus');
+        const configuredHotkey = quickHotkeyState?.configured;
+        hkInput.value = typeof configuredHotkey === 'string' ? configuredHotkey.replace(/^Control\+/, 'Ctrl+') : QUICK_HOTKEY_PRESETS[0];
+        const hkSave = document.createElement('button');
+        hkSave.type = 'submit';
+        hkSave.id = 'quickHotkeySave';
+        hkSave.className = 'ae-btn ae-btn-secondary ae-btn-sm';
+        hkSave.textContent = 'Сохранить';
+        const hkStatus = document.createElement('span');
+        hkStatus.id = 'quickHotkeyStatus';
+        hkStatus.className = 'ae-muted';
+        hkStatus.setAttribute('role', 'status');
+        if (quickHotkeyState === undefined) hkStatus.textContent = 'Проверяю сочетание…';
+        else if (!quickHotkeyState) hkStatus.textContent = 'Не удалось проверить сочетание.';
+        else if (quickHotkeyState.registered) hkStatus.textContent = 'Сочетание работает.';
+        else hkStatus.textContent = 'Сочетание занято или недоступно. Выберите другое.';
+        hkSave.disabled = !bridge.has('setQuickHotkey');
+
+        async function saveHotkey(value) {
+          if (hkSave.disabled) return;
+          hkSave.disabled = true;
+          try {
+            const result = await bridge.call('setQuickHotkey', value);
+            if (result?.ok !== true || typeof result.key !== 'string') {
+              hkStatus.textContent = result?.error || 'Не удалось сохранить сочетание.';
+              return;
+            }
+            quickHotkeyState = { configured: result.key, registered: true };
+            hkInput.value = result.key.replace(/^Control\+/, 'Ctrl+');
+            hkStatus.textContent = 'Сочетание работает.';
+          } catch (error) {
+            hkStatus.textContent = bridge.errText(error);
+          } finally {
+            hkSave.disabled = false;
+          }
+        }
+        hkEditor.addEventListener('submit', (event) => {
+          event.preventDefault();
+          return saveHotkey(hkInput.value);
+        });
+        hkEditor.append(hkInput, hkSave);
         const hkRow = document.createElement('div');
         hkRow.className = 'ae-chips-row';
-        for (const combo of ['CommandOrControl+Alt+Space', 'Alt+Space', 'CommandOrControl+Shift+Space']) {
-          const label = combo.replace('CommandOrControl', 'Ctrl');
+        for (const combo of QUICK_HOTKEY_PRESETS) {
           const b = document.createElement('button');
           b.type = 'button';
           b.className = 'ae-subtab';
-          b.textContent = label;
-          b.addEventListener('click', async () => {
-            if (!bridge.has('setQuickHotkey')) return;
-            const r = await bridge.call('setQuickHotkey', combo).catch(() => null);
-            await loadQuickHotkey();
-            store.toast(r?.ok === false ? (r.error || 'Комбинация занята') : `Клавиша: ${label}`, r?.ok === false ? 'error' : 'ok');
-            renderBody();
-          });
+          b.textContent = combo;
+          b.disabled = hkSave.disabled;
+          b.addEventListener('click', () => saveHotkey(combo));
           hkRow.append(b);
         }
-        hkBox.append(hkTitle, hkRow);
+        hkBox.append(hkTitle, hkEditor, hkStatus, hkRow);
         p.append(hkBox);
+        wrap.append(p);
+      }
+
+      if (matchesSearch('Диагностика отчёт ошибка баг бета фидбек отзыв лог поддержка')) {
+        const p = makePanel(
+          'Диагностический отчёт',
+          'Сохраняет локальный JSON-отчёт (версия, маршруты, длительность этапов, инструменты, категории ошибок и ресурсы) без API-ключей, переписки, содержимого файлов и скриншотов. Никуда ничего не отправляется автоматически.',
+        );
+        const row = document.createElement('div');
+        row.className = 'ae-w-inline-row';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'aeExportDiagnosticsBtn';
+        btn.className = 'ae-btn ae-btn-secondary ae-btn-sm';
+        btn.textContent = 'Сохранить диагностический отчёт';
+        const status = document.createElement('span');
+        status.className = 'ae-item-meta';
+        btn.addEventListener('click', async () => {
+          if (!bridge.has('exportDiagnostics')) {
+            status.textContent = 'Доступно в приложении Nox.';
+            return;
+          }
+          btn.disabled = true;
+          try {
+            const res = await bridge.call('exportDiagnostics', { reveal: true });
+            if (res && res.ok) {
+              status.textContent = `Сохранено: ${res.filename}`;
+              store.toast(`Отчёт сохранён: ${res.filename}`, 'ok');
+            } else {
+              status.textContent = res?.error || 'Не удалось сохранить отчёт.';
+              store.toast('Не удалось сохранить диагностический отчёт', 'error');
+            }
+          } catch {
+            status.textContent = 'Не удалось сохранить отчёт.';
+          } finally {
+            btn.disabled = false;
+          }
+        });
+        row.append(btn, status);
+        p.append(row);
         wrap.append(p);
       }
 
@@ -2540,14 +2628,9 @@
 
     async function loadQuickHotkey() {
       try {
-        if (!bridge.has('quickHotkey')) {
-          quickHotkeyText = 'Не определено';
-          return;
-        }
-        const r = await bridge.call('quickHotkey');
-        quickHotkeyText = (r && r.accelerator) ? `${r.accelerator}${r.ok === false ? ' (занята другой программой)' : ''}` : 'По умолчанию';
+        quickHotkeyState = bridge.has('quickHotkey') ? (await bridge.call('quickHotkey')) || null : null;
       } catch {
-        quickHotkeyText = 'Не определено';
+        quickHotkeyState = null;
       }
     }
 
@@ -2560,7 +2643,9 @@
         snap ? snap.activeId : '',
         document.documentElement.dataset.theme || '',
         typeof T?.getAccent === 'function' ? T.getAccent() : '',
-        quickHotkeyText,
+        quickHotkeyState?.configured,
+        quickHotkeyState?.registered,
+        quickHotkeyState === null,
         s.sttEngine, s.sttLanguage, s.sttCloudAllowed, s.speechCloudAvailable, s.speechModelInstalled,
         s.sttModelFolder, s.microphone, s.commandOverlay, s.voiceYes, s.voiceNo, s.voiceLinkWords,
         s.voiceOutput, s.voiceCloudAvailable, s.quiet,
@@ -2601,7 +2686,7 @@
         destroyPreview();
         return;
       }
-      if (wasHidden && !quickHotkeyText) loadQuickHotkey().then(() => { if (!root.hidden) render(store.state); });
+      if (wasHidden) loadQuickHotkey().then(() => { if (!root.hidden) render(store.state); });
       if ((wasHidden || section === 'memory') && !memItems.length && !calInfo) {
         loadMemoryData().then(() => { if (!root.hidden && section === 'memory') renderBody(); });
       }

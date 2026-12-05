@@ -31,6 +31,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const now = Date.now();
   const ago = (min) => new Date(now - min * 60000).toISOString();
+  let quickHotkeyKey = 'Control+Alt+Space';
 
   const state = {
     mode: ['full', 'ask', 'auto'].includes(params.get('mode')) ? params.get('mode') : 'ask',
@@ -972,10 +973,20 @@ const stubReminders = params.get('reminders') === '0' ? [] : [
     openMini: async () => { location.href = 'mini.html' + location.search; return { ok: true }; },
     closeMini: async () => { location.href = 'index.html' + location.search; return { ok: true }; },
     resizeQuick: async () => ({ ok: true }),
-    quickHotkey: async () => ({ configured: 'Control+Alt+Space', registered: true }),
-    setQuickHotkey: async () => ({ ok: true }),
+    quickHotkey: async () => ({ key: quickHotkeyKey, configured: quickHotkeyKey, registered: true }),
+    setQuickHotkey: async (value) => {
+      quickHotkeyKey = String(value).trim().replace(/^Ctrl\+/i, 'Control+');
+      return { ok: true, key: quickHotkeyKey };
+    },
     onQuickShown: () => {},
     showMain: async () => { location.href = 'index.html' + location.search; return { ok: true }; },
+    exportDiagnostics: async () => ({
+      ok: true,
+      filename: 'nox-diagnostics-demo.json',
+      path: 'diagnostics/nox-diagnostics-demo.json',
+      bytes: 512,
+      summary: { turnsIncluded: 0, toolEventsIncluded: 0, routeCounts: {}, errorCategoryCounts: {} },
+    }),
   };
 
   if (params.get('oldcore') === '1') {

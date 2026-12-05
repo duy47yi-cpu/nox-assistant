@@ -278,6 +278,11 @@
     workspace_list: 'Список файлов',
     mail_send: 'Отправка письма',
     mail_unread: 'Непрочитанные письма',
+    messenger_contacts: 'Поиск контакта',
+    telegram_send_desktop: 'Отправка в Telegram Desktop',
+    web_images: 'Подбор изображений',
+    browser_show: 'Показ окна браузера',
+    tools_discover: 'Подключение инструментов',
     terminal_exec: 'Команда терминала',
     terminal_start: 'Запуск процесса в терминале',
     terminal_read: 'Чтение вывода терминала',
@@ -351,7 +356,7 @@
   // Убираем из видимого текста названия моделей и поставщиков, код риска из причины и имена инструментов.
   function scrub(s) {
     return humanize(String(s == null ? '' : s)
-      .replace(/[\w.-]*\/?(?:deepseek|minimax|deepinfra)[\w./-]*/gi, 'модель')
+      .replace(/[\w.-]*\/?(?:deepseek|minimax|deepinfra|do-ai\.run)[\w./-]*/gi, 'модель')
       .replace(/deepinfra/gi, 'модель')
       .replace(/,?\s*риск T[0-3]\b/g, ''));
   }

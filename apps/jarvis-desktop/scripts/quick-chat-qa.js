@@ -31,12 +31,25 @@ async function run() {
     mini = BrowserWindow.getAllWindows().find((w) => /mini\.html/.test(w.webContents.getURL()));
   }
   if (!main || !mini) throw new Error('Окна не созданы');
+  const openHotkeySettings = () => main.webContents.executeJavaScript(`(() => {
+    window.__noxAether.setRoute('settings');
+    document.querySelector('#aeSettingsView [data-section="general"]').click();
+  })()`);
   if (busyStart) {
+    await openHotkeySettings();
     let status = '';
     for (let i = 0; i < 40 && !/занято/.test(status); i++) { await sleep(250); status = await main.webContents.executeJavaScript("document.querySelector('#quickHotkeyStatus').textContent"); }
     const hotkey = await main.webContents.executeJavaScript('window.jarvis.quickHotkey()');
-    const ok = /занято/.test(status) && hotkey.registered === false && !main.isDestroyed();
-    console.log('QUICK_QA_BUSY ' + JSON.stringify({ ok, status, hotkey }));
+    await main.webContents.executeJavaScript(`(() => {
+      [...document.querySelectorAll('#aeSettingsView button')].find((button) => button.textContent === 'Ctrl+Shift+Space').click();
+    })()`);
+    const recovered = await main.webContents.executeJavaScript(`(async () => {
+      const current = await window.jarvis.quickHotkey();
+      return { ...current, status: document.querySelector('#quickHotkeyStatus').textContent };
+    })()`);
+    const ok = /занято/.test(status) && hotkey.registered === false && !main.isDestroyed()
+      && recovered.registered === true && recovered.key === 'Control+Shift+Space' && /работает/.test(recovered.status);
+    console.log('QUICK_QA_BUSY ' + JSON.stringify({ ok, status, hotkey, recovered }));
     clearTimeout(deadline); app.exit(ok ? 0 : 1); return;
   }
   const open = shortcuts.get('Control+Alt+Space');
@@ -49,6 +62,8 @@ async function run() {
   await mini.webContents.executeJavaScript("window.JarvisTheme.apply('light')");
   await sleep(300);
   fs.writeFileSync(path.join(out, 'quick-light.png'), (await mini.webContents.capturePage()).toPNG());
+  await mini.webContents.executeJavaScript("window.JarvisTheme.apply('dark')");
+  await sleep(250);
   await mini.webContents.executeJavaScript("document.querySelector('#quickInput').value='какая погода'; document.querySelector('#quickInput').focus()");
   mini.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' });
   mini.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
@@ -63,7 +78,9 @@ async function run() {
   shortcuts.set('Control+Alt+X', () => {});
   const conflict = await main.webContents.executeJavaScript("(async () => { const result = await window.jarvis.setQuickHotkey('Ctrl+Alt+X'); const state = await window.jarvis.quickHotkey(); return result.ok === false && state.registered && state.key === 'Control+Alt+Space'; })()");
   // То же через кнопку в Настройках: отказ виден словами.
+  await openHotkeySettings();
   const conflictText = await main.webContents.executeJavaScript("(async () => { document.querySelector('#quickHotkeyInput').value = 'Ctrl+Alt+X'; document.querySelector('#quickHotkeySave').click(); await new Promise((r) => setTimeout(r, 500)); return document.querySelector('#quickHotkeyStatus').textContent; })()");
+  await main.webContents.executeJavaScript("window.__noxAether.setRoute('chat')");
   async function send(text) {
     mini.focus();
     await mini.webContents.executeJavaScript(`document.querySelector('#quickInput').value=${JSON.stringify(text)}; document.querySelector('#quickForm').requestSubmit()`);
@@ -84,9 +101,16 @@ async function run() {
   await sleep(400);
   await send('проверка разрешения отклонить');
   const shown = await until("!document.querySelector('#miniApproval').hidden && !document.querySelector('#approvalAllow').disabled");
-  let exact = false, rejected = false, allowed = false, expired = false, stopped = false, resumed = false, escapeStopped = false, allowDetail = null;
+  let exact = false, approvalFits = false, rejected = false, allowed = false, expired = false, stopped = false, resumed = false, escapeStopped = false, allowDetail = null;
   if (shown) {
+    await sleep(250);
     exact = await mini.webContents.executeJavaScript("document.querySelector('#approvalArgs').textContent.includes('Точный тестовый текст')");
+    approvalFits = await mini.webContents.executeJavaScript(`(() => {
+      const q = document.querySelector('.quick');
+      const allow = document.querySelector('#approvalAllow').getBoundingClientRect();
+      const reject = document.querySelector('#approvalReject').getBoundingClientRect();
+      return q.scrollHeight <= q.clientHeight + 2 && allow.top >= 0 && allow.bottom <= window.innerHeight && reject.bottom <= window.innerHeight;
+    })()`);
     fs.writeFileSync(path.join(out, 'quick-approval.png'), (await mini.webContents.capturePage()).toPNG());
     await click('#approvalReject');
     rejected = await until("document.querySelector('#miniApproval').hidden");
@@ -150,8 +174,8 @@ async function run() {
     await sleep(250);
     if (await main.webContents.executeJavaScript(`(async () => (await window.jarvis.chatList()).activeId === ${JSON.stringify(originalChat)})()`)) { reopened = true; break; }
   }
-  const ok = initial.visible && initial.focus === 'quickInput' && !initial.errors && state.work && !!state.reply && !state.error && !state.fatal && common && hidden && reopened && conflict && /недоступно/.test(conflictText) && shown && exact && rejected && allowed && (expired || process.argv.includes('--fast')) && stopped && resumed && escapeStopped && gateWorks;
-  console.log('QUICK_QA ' + JSON.stringify({ ok, initial, state, common, hidden, reopened, conflict, conflictText, shown, exact, rejected, allowed, expired, stopped, resumed, escapeStopped, gateWorks, allowDetail, out }));
+  const ok = initial.visible && initial.focus === 'quickInput' && !initial.errors && state.work && !!state.reply && !state.error && !state.fatal && common && hidden && reopened && conflict && /недоступно/.test(conflictText) && shown && exact && approvalFits && rejected && allowed && (expired || process.argv.includes('--fast')) && stopped && resumed && escapeStopped && gateWorks;
+  console.log('QUICK_QA ' + JSON.stringify({ ok, initial, state, common, hidden, reopened, conflict, conflictText, shown, exact, approvalFits, rejected, allowed, expired, stopped, resumed, escapeStopped, gateWorks, allowDetail, out }));
   clearTimeout(deadline); app.exit(ok ? 0 : 1);
 }
 const server = require('http').createServer((req, res) => {

@@ -28,8 +28,7 @@
  * редкий флейк не должен прятать настоящую ошибку. Если повтор упал снова — честный FAIL,
  * в отчёте обе попытки и полный лог.
  *
- * Id: voice, orbs, aether, a11y, commands, connections, motion, legacy-verify, legacy-screens.
- * Классическая оболочка проверяется с NOX_UI=legacy (стенды сами пишут временные настройки).
+ * Id: voice, orbs, aether, a11y, commands, connections, motion.
  *
  * Код выхода: 0 — все выбранные проверки прошли; 1 — есть сбой или ни одна не запускалась;
  * 2 — неверные параметры. Ничего не коммитит, пакеты не ставит, .env и настоящую data/ не читает.
@@ -286,14 +285,13 @@ const CHECKS = [
   },
   {
     id: 'connections',
-    title: 'Раздел «Подключения» (классическая оболочка)',
+    title: 'Дополнения Aether и MCP',
     model: () => 'без модели',
     timeoutMs: 240000,
     build(ctx) {
       return {
         runs: [{
-          label: 'QA с живым MCP-сервером · NOX_UI=legacy',
-          env: { NOX_UI: 'legacy' },
+          label: 'QA с живым MCP-сервером · Aether',
           args: [path.join('scripts', 'nox-connections-shot.js'), '--mode', 'qa', '--out', path.join(ctx.outDir, 'connections', 'connections-qa.png')],
         }],
       };
@@ -331,65 +329,7 @@ const CHECKS = [
       return {
         ok: !run.timedOut && run.code === 0 && Boolean(payload) && payload.ok !== false,
         counts: countsOf(payload),
-        detail: payload && payload.error ? String(payload.error) : (payload ? 'prefers-reduced-motion, девять эффектов фона, переключатель «Анимации»' : 'нет строки NOX_MOTION_QA_RESULT'),
-      };
-    },
-  },
-  {
-    id: 'legacy-verify',
-    title: 'Классический экран Nox (проверка)',
-    model: () => 'локальная заглушка',
-    timeoutMs: 360000,
-    build(ctx) {
-      return {
-        runs: [{
-          label: 'NOX_UI=legacy',
-          env: { NOX_UI: 'legacy' },
-          args: [path.join('scripts', 'nox-qa-verify.js'), '--out-dir', path.join(ctx.outDir, 'legacy-verify')],
-        }],
-      };
-    },
-    parse(run) {
-      const payload = lastJsonLine(run.stdout, 'NOX_QA_RESULT');
-      const checks = payload && Array.isArray(payload.checks) ? payload.checks : null;
-      const counts = checks ? {
-        passed: checks.filter((item) => item && item.ok).length,
-        failed: checks.filter((item) => item && !item.ok).length,
-        skipped: 0,
-      } : countsOf(payload);
-      return {
-        ok: !run.timedOut && run.code === 0 && Boolean(payload) && payload.ok !== false,
-        counts,
-        detail: payload && payload.error ? String(payload.error) : (payload ? 'чат, отправка, отмена, прокрутка, resize, копирование, FPS' : 'нет строки NOX_QA_RESULT'),
-      };
-    },
-  },
-  {
-    id: 'legacy-screens',
-    title: 'Классические разделы Nox (снимки)',
-    model: () => 'без модели',
-    timeoutMs: 330000,
-    build(ctx) {
-      return {
-        runs: [{
-          label: 'NOX_UI=legacy',
-          env: { NOX_UI: 'legacy' },
-          args: [path.join('scripts', 'nox-screens-shot.js'), '--out', path.join(ctx.outDir, 'legacy-screens')],
-        }],
-      };
-    },
-    parse(run) {
-      const payload = lastJsonLine(run.stdout, 'NOX_SCREENS_RESULT');
-      const checks = payload && Array.isArray(payload.checks) ? payload.checks : null;
-      const counts = checks ? {
-        passed: checks.filter((item) => item && item.ok).length,
-        failed: checks.filter((item) => item && !item.ok).length,
-        skipped: 0,
-      } : null;
-      return {
-        ok: !run.timedOut && run.code === 0 && Boolean(payload) && payload.ok !== false,
-        counts,
-        detail: payload && payload.error ? String(payload.error) : (payload ? 'шесть разделов на трёх размерах, навигация и отсутствие переполнения' : 'нет строки NOX_SCREENS_RESULT'),
+        detail: payload && payload.error ? String(payload.error) : (payload ? 'Aether, prefers-reduced-motion, переходы интерфейса, движение сферы, переключатель «Анимации»' : 'нет строки NOX_MOTION_QA_RESULT'),
       };
     },
   },

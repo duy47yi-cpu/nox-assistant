@@ -105,12 +105,12 @@ async function runDriver() {
       const shot = path.join(root, `phase-${phase}.png`);
       if (fs.existsSync(shot)) fs.copyFileSync(shot, path.join(outDir, `plan-resume-${brain}-phase-${phase}.png`));
     }
+    report.ok = report.checks.every((item) => item.ok);
     if (saved) fs.writeFileSync(path.join(outDir, `plan-resume-${brain}-plans-after-a.json`), JSON.stringify(saved, null, 2), 'utf8');
     fs.writeFileSync(path.join(outDir, `plan-resume-${brain}-live-report.json`), JSON.stringify(report, null, 2), 'utf8');
     fs.writeFileSync(path.join(outDir, `plan-resume-${brain}-phase-a.json`), JSON.stringify(report.phases.a, null, 2), 'utf8');
     fs.writeFileSync(path.join(outDir, `plan-resume-${brain}-phase-b.json`), JSON.stringify(report.phases.b, null, 2), 'utf8');
 
-    report.ok = report.checks.every((item) => item.ok);
     console.error(`[QA] ${report.ok ? 'PASS' : 'FAIL'} живой стенд ${report.ok ? 'зелёный' : 'не зелёный'}: ${report.checks.filter((c) => c.ok).length}/${report.checks.length}`);
     console.log(`NOX_PLAN_RESUME_RESULT ${JSON.stringify({ ok: report.ok, brain, root, checks: report.checks })})`);
     process.exit(report.ok ? 0 : 1);

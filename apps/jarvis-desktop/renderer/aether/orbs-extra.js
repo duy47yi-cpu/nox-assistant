@@ -1,6 +1,7 @@
-/* Авторские сферы Nox Aether: Поток, Мембрана, Резонанс, Кристалл, Плазма, Соты.
+/* Авторские сферы Nox Aether: Астролябия, Диафрагма, Ртуть, Горизонт,
+ * Поток, Мембрана, Резонанс, Кристалл, Плазма, Соты.
  *
- * Шесть самостоятельных сфер на canvas 2D с общей машиной состояний. Подключаются
+ * Десять самостоятельных сфер на canvas 2D с общей машиной состояний. Подключаются
  * к «Библиотеке сфер» Nox Aether через registerOrb() как пользовательские движки
  * (engine: 'custom'), поэтому не меняют nox:nox и nox:wire; по умолчанию остаётся wire.
  *
@@ -304,7 +305,11 @@
       const win = typeof window !== 'undefined' ? window : null;
       if (doc && doc.removeEventListener) doc.removeEventListener('visibilitychange', this._onVisibility);
       if (doc && doc.removeEventListener) doc.removeEventListener('jarvis:themechange', this._onTheme);
-      if (win && win.removeEventListener) win.removeEventListener('resize', this._onWinResize);
+      if (win && win.removeEventListener) {
+        win.removeEventListener('resize', this._onWinResize);
+        win.removeEventListener('blur', this._onBlur);
+        win.removeEventListener('focus', this._onFocus);
+      }
       if (this._reduceQuery && this._reduceQuery.removeEventListener) this._reduceQuery.removeEventListener('change', this._onReduce);
       if (this._ro) this._ro.disconnect();
       if (this._io) this._io.disconnect();
@@ -455,7 +460,10 @@
     _bind() {
       const doc = typeof document !== 'undefined' ? document : null;
       const win = typeof window !== 'undefined' ? window : null;
+      this._blurred = false;
       this._onVisibility = () => this._sync();
+      this._onBlur = () => { this._blurred = true; this._sync(); };
+      this._onFocus = () => { this._blurred = false; this._sync(); };
       this._onWinResize = () => this._resize();
       this._onReduce = () => {
         if (this._still()) this._snap();
@@ -470,7 +478,11 @@
         doc.addEventListener('visibilitychange', this._onVisibility);
         doc.addEventListener('jarvis:themechange', this._onTheme);
       }
-      if (win && win.addEventListener) win.addEventListener('resize', this._onWinResize);
+      if (win && win.addEventListener) {
+        win.addEventListener('resize', this._onWinResize);
+        win.addEventListener('blur', this._onBlur);
+        win.addEventListener('focus', this._onFocus);
+      }
       this._reduceQuery = win && typeof win.matchMedia === 'function'
         ? win.matchMedia('(prefers-reduced-motion: reduce)')
         : null;
@@ -504,7 +516,8 @@
 
     _sync() {
       const doc = typeof document !== 'undefined' ? document : null;
-      const run = !this._still() && !(doc && doc.hidden) && this._visible && this.w > 1 && this.h > 1;
+      const idleBlurPause = this._blurred === true && this.state === 'idle';
+      const run = !this._still() && !(doc && doc.hidden) && !idleBlurPause && this._visible && this.w > 1 && this.h > 1;
       if (run && !this._raf) {
         this._last = performance.now();
         this._statAt = this._last;
@@ -1890,8 +1903,8 @@
       const voice = this._voiceOut();
       const rows = geo.rows || 15;
       const cols = geo.cols || 48;
-      const ink = this._light ? darken(this.col, 0.18) : this.col;
-      const plateCol = this._light ? mixRgb(this.col, [248, 249, 251], 0.92) : mixRgb(this.col, [10, 12, 16], 0.9);
+      const ink = this._light ? darken(this.col, 0.18) : lighten(this.col, 0.34);
+      const plateCol = this._light ? mixRgb(this.col, [248, 249, 251], 0.92) : mixRgb(this.col, [5, 7, 11], 0.9);
 
       // Диск-основа прибора с тонким кантом
       ctx.beginPath();
@@ -1934,6 +1947,15 @@
         ctx.stroke();
       }
       ctx.restore();
+
+      if (!this._light) {
+        const focus = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 0.24);
+        focus.addColorStop(0, this._rgbaOf(ink, 0.42 * bright));
+        focus.addColorStop(0.45, this._rgbaOf(ink, 0.14 * bright));
+        focus.addColorStop(1, this._rgbaOf(ink, 0));
+        ctx.fillStyle = focus;
+        ctx.fillRect(cx - R * 0.24, cy - R * 0.24, R * 0.48, R * 0.48);
+      }
 
       // Спокойный экваториальный маркер по бокам
       ctx.beginPath();

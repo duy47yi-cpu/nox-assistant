@@ -512,7 +512,7 @@ test('бюджет кадра: все шесть сфер укладываютс
   }
 });
 
-test('авторские сферы: множитель speed меняет скорость фазы и вращения; при mount системное reduce-motion не морозит сферу', () => {
+test('авторские сферы: множитель speed меняет скорость фазы и вращения; mount уважает системное reduce-motion', () => {
   const env = makeEnv();
   const slow = env.makeOrb('crystal', { state: 'idle', speed: 0.5, animated: true });
   const fast = env.makeOrb('crystal', { state: 'idle', speed: 2.0, animated: true });
@@ -535,7 +535,7 @@ test('авторские сферы: множитель speed меняет ск�
   const redEnv = makeEnv({ reduced: true });
   const handle = redEnv.lib.mount(redEnv.canvas(), 'aether:flux', { globalAnimated: true, state: 'idle' });
   assert.equal(handle.engine, 'custom');
-  assert.equal(handle.raw._still(), false, 'через библиотеку движок анимируется и при системном reduce-motion');
+  assert.equal(handle.raw._still(), true, 'через библиотеку движок уважает системный reduce-motion');
   handle.applySettings({ animated: false });
   assert.equal(handle.raw._still(), true, 'per-orb animated:false всё равно останавливает сферу');
   handle.destroy();

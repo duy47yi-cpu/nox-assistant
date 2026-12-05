@@ -1,13 +1,13 @@
 {
   "name": "jarvis-desktop",
-  "version": "0.1.0",
+  "version": "0.1.0-beta.1",
   "private": true,
   "description": "Jarvis: трей-ассистент проекта Nox Assistant",
   "license": "Apache-2.0",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win nsis",
+    "dist": "electron-builder --win nsis --publish never",
     "test": "node --test",
     "check-brain": "node scripts/check-brain.js",
     "check-tools": "node scripts/check-tools.js",
@@ -32,22 +32,43 @@
       "output": "dist"
     },
     "files": [
-      "**/*",
-      "!.env",
-      "!.env.*",
-      "!data/**",
-      "!workspace/**",
-      "!docs/**",
-      "!.claude/**",
-      "!.megapowers/**",
-      "!dist/**",
-      "!tests/**",
+      "main.js",
+      "preload.js",
+      "icon.js",
+      "src/**/*",
+      "renderer/**/*",
+      "skills/**/*",
+      "scripts/commands/**/*",
+      "scripts/tts/*.py",
+      "!**/.env*",
+      "!**/__pycache__/**",
       "!**/*.test.js",
-      "!scripts/tts/voice-out/**",
-      "!scripts/tts/__pycache__/**",
+      "!skills/replica/scripts/test/**",
+      "!skills/**/node_modules/**",
       "!**/*.{pem,key,p12,pfx,bin,log,jsonl}",
       "!**/[[]object Object[]]"
     ],
+    "extraResources": [
+      {
+        "from": "../nox-browser-bridge",
+        "to": "nox-browser-bridge",
+        "filter": [
+          "bridge.js",
+          "protocol.js"
+        ]
+      },
+      {
+        "from": "../nox-browser-bridge/node_modules/ws",
+        "to": "nox-browser-bridge/node_modules/ws",
+        "filter": [
+          "package.json",
+          "LICENSE",
+          "index.js",
+          "lib/**/*"
+        ]
+      }
+    ],
+    "afterPack": "./scripts/verify-win-package.js",
     "asarUnpack": [
       "scripts/commands/**",
       "scripts/tts/**"

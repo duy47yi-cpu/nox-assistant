@@ -11,6 +11,9 @@ const { makeToolContext } = require('./tool-context');
 const { uniqueSearchMatch } = require('../tools/install');
 const { collectSearchSources } = require('./sources');
 const { CLARIFY_SPEC, clarificationFrom, artifactFrom, actionReport, partialReport, verifiedReceipt, isReadOnlyStatusTool, stripServiceTokens, stripButtonLocationTail } = require('./chat-reply');
+const { TOOLS_DISCOVER_NAME, createDiscoverTool, selectToolsForRoute } = require('../tools/discovery');
+const { createActivityEmitter, buildAdaptiveBlocks } = require('./activity');
+const { planRoundBatches, createIdempotencyGuard } = require('./orchestrator');
 
 // Лимит вызовов инструментов за один ход: защита от зацикливания модели.
 const MAX_TOOL_STEPS = 12;
@@ -239,10 +242,26 @@ function compactOld(m) {
       const parsed = JSON.parse(m.content);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         const summary = typeof parsed.summary === 'string' ? parsed.summary.slice(0, 300) : undefined;
+        // Сохраняем компактный якорь ссылок и путей для контекстной непрерывности («открой второй», «сделай таблицу по ним»).
+        const rawList = Array.isArray(parsed.data?.results)
+          ? parsed.data.results
+          : (Array.isArray(parsed.data?.sources) ? parsed.data.sources : null);
+        const links = rawList
+          ? rawList
+            .filter((item) => item && typeof item.url === 'string' && /^https?:\/\//i.test(item.url))
+            .slice(0, 5)
+            .map((item) => ({
+              title: typeof item.title === 'string' ? item.title.slice(0, 80) : '',
+              url: item.url.slice(0, 220),
+            }))
+          : undefined;
+        const filePath = typeof parsed.data?.path === 'string' ? parsed.data.path.slice(0, 200) : undefined;
         const compact = {
           ok: parsed.ok === true,
           ...(summary ? { summary } : {}),
           ...(parsed.verified ? { verified: parsed.verified } : {}),
+          ...(links && links.length ? { links } : {}),
+          ...(filePath ? { path: filePath } : {}),
           truncated: true,
         };
         return { ...m, content: JSON.stringify(compact) };
@@ -301,7 +320,7 @@ function repeatFailureHint(history) {
 // Сообщение для запроса. Картинка от инструмента (поле image) уходит модели только в текущем ходу,
 // в прошлых ходах остаётся текстом. Поле image в запрос не попадает.
 function wireMessage(m, current) {
-  const { provenance, searchSources, artifacts, clarification, partial, ...base } = m;
+  const { provenance, searchSources, artifacts, clarification, partial, illustrations, ...base } = m;
   if (!base.image) return current ? base : compactOld(base);
   if (!current) return { role: base.role, content: base.content };
   return {
@@ -333,9 +352,11 @@ class Agent {
     // Чат владельца: при лимите с незакрытым планом предложить доделать в фоне.
     backgroundOffer = false,
     chatReplies = false,
+    illustrator = null,
   } = {}) {
     this.backgroundOffer = Boolean(backgroundOffer);
     this.chatReplies = chatReplies;
+    this.illustrator = illustrator;
     this._planRequest = ''; // просьба, с которой начался план
     this._planHands = false; // план уже работал руками: в фон без владельца его не отдаём
     this.toolView = typeof toolView === 'function' ? toolView : null;
@@ -408,6 +429,7 @@ class Agent {
     this._webLookupFailures = 0;
     this._unverifiedActions = 0; // действия (не чтения и не автоснимки) без подтверждения: понижают итог хода
     this._unverifiedStreak = 0; // сколько действий подряд осталось без подтверждения (для подсказки модели)
+    this._idempotency = createIdempotencyGuard();
   }
 
   // Первый запрос после простоя в разы медленнее: соединение и кэш промпта холодные. Прогрев тем же началом запроса, один токен ответа.
@@ -449,6 +471,7 @@ class Agent {
   forgetPlan() {
     this._lastPlan = null;
     this._planResume = null;
+    this._idempotency = createIdempotencyGuard();
   }
 
   // «Продолжай в фоне»: план уходит в долгое поручение. Его надо убрать и из памяти, и с диска,
@@ -501,11 +524,26 @@ class Agent {
 
   // ownerText — то, что владелец сам написал в чате (без приложенных файлов). Только по нему политика узнаёт его слова;
   // у фоновых агентов его нет, и запись профиля там всегда с вопросом.
-  async run(userText, { ownerText = '', turnContext = '' } = {}) {
+  async run(userText, { ownerText = '', turnContext = '', withIllustrations = true, route = null, capabilityGroups = null, compactPrompt = false, allowDynamicDiscovery = true, routeMeta = null } = {}) {
     if (this._controller) throw new Error('ход уже выполняется');
     const controller = new AbortController();
     this._controller = controller;
     this._ownerText = String(ownerText || '');
+    this._route = route || null;
+    this._capabilityGroups = Array.isArray(capabilityGroups) ? [...capabilityGroups] : null;
+    this._compactPrompt = Boolean(compactPrompt);
+    this._allowDynamicDiscovery = allowDynamicDiscovery !== false;
+    this._unlockedGroups = new Set();
+    this._discoverTool = this._route
+      ? createDiscoverTool(
+        () => this.tools.list(),
+        (groups) => {
+          for (const g of groups) this._unlockedGroups.add(g);
+          // Как только модель открыла инструменты, снимаем компактный режим промпта для безопасности и правил действий.
+          if (groups.some((g) => g !== 'web')) this._compactPrompt = false;
+        }
+      )
+      : null;
     this._installEvidence = null;
     this._tainted = this._hasTaintHistory(); // в этом ходу или ранее в истории уже был недоверенный текст
     this._foreign = this._hasForeignHistory(); // а это — именно чужой текст (страница, файл, буфер, MCP), после которого руки идут с вопросом
@@ -543,6 +581,39 @@ class Agent {
     // runId связан с ходом: тот же id пишется в turns.jsonl, события окна и журнал действий.
     this._runId = this._turn.id;
     this._startedAt = new Date(this._turn.started).toISOString();
+    this._activity = (this.chatReplies || this._route)
+      ? createActivityEmitter(this._runId, (ev) => (
+        ev?.event?.kind?.startsWith('task.') ? this._emitRaw(ev) : this._emit(ev)
+      ))
+      : null;
+    if (this._activity) this._activity.emit('accepted', { summary: 'Запрос принят' });
+    if (withIllustrations && this.illustrator && this._ownerText) {
+      this._turn.illustration = this.illustrator(this._ownerText, controller.signal, {
+        onReady: (cards) => {
+          if (this._runClosed || controller.signal.aborted || !Array.isArray(cards) || !cards.length) return;
+          this._activity?.emit('images.ready', {
+            summary: `Подбираю фотографии (${cards.length})`,
+            payload: { items: cards },
+          });
+        },
+      });
+    }
+    if (this._route) {
+      this._activity.emit('route.selected', {
+        summary: `Маршрут: ${this._route}`,
+        payload: { route: this._route, reason: routeMeta?.reason, manual: Boolean(routeMeta?.manual) },
+      });
+      this._emit({
+        type: 'route_selected',
+        runId: this._runId,
+        route: this._route,
+        ...(routeMeta && typeof routeMeta === 'object' ? {
+          reason: routeMeta.reason || null,
+          confidence: routeMeta.confidence ?? null,
+          manual: Boolean(routeMeta.manual),
+        } : {}),
+      });
+    }
     this.history.push({ role: 'user', content: text });
     this._turnContext = '';
     if (this.context) {
@@ -695,21 +766,32 @@ class Agent {
       }
 
       let calls = (res.toolCalls || []).map((c) => {
-        const tool = c && c.name ? this.tools.get(c.name) : null;
+        const tool = c && c.name ? this._resolveTool(c.name) : null;
         const args = !c.argsError && tool ? coerceToolArgs(tool, c.args) : c.args;
         return { ...c, id: c.id || randomUUID(), args };
       });
       // Инструменты на этом шаге запрещены: вызовы, если модель их всё же прислала, не выполняем.
       if (answerOnly) calls = [];
       if (this.chatReplies) {
-        const clarification = calls.filter((call) => call.name === CLARIFY_SPEC.function.name && !call.argsError)
-          .map((call) => clarificationFrom(call.args)).find(Boolean);
+        const clarifyCalls = calls.filter((call) => call.name === CLARIFY_SPEC.function.name && !call.argsError);
+        const clarification = clarifyCalls.map((call) => clarificationFrom(call.args)).find(Boolean);
         if (clarification) {
           const { question, options } = clarification;
           this.history.push({ role: 'assistant', content: question, clarification: options });
           this._turn.answerChars = question.length;
           this._turn.outcome = 'answer';
           this._emit({ type: 'text', delta: `${this._streamedChars ? '\n\n' : ''}${question}`, runId: this._runId });
+          return this._endTurn();
+        }
+        // Открытый уточняющий вопрос без готовых вариантов (например, имя контакта): не падаем с «неизвестный инструмент: clarify».
+        const openQuestion = clarifyCalls
+          .map((call) => (typeof call.args?.question === 'string' ? call.args.question.trim() : ''))
+          .find(Boolean);
+        if (openQuestion) {
+          this.history.push({ role: 'assistant', content: openQuestion });
+          this._turn.answerChars = openQuestion.length;
+          this._turn.outcome = 'answer';
+          this._emit({ type: 'text', delta: `${this._streamedChars ? '\n\n' : ''}${openQuestion}`, runId: this._runId });
           return this._endTurn();
         }
       }
@@ -742,6 +824,8 @@ class Agent {
         // ответ с незакрытым планом — «не уверен».
         this._closeResumeNote();
         this._closePlanNote();
+        const imageWait = this._turn.illustration?.wait?.();
+        if (imageWait) await imageWait;
         return this._endTurn();
       }
 
@@ -759,43 +843,50 @@ class Agent {
         if (stop && !turnStop && STOP_WORDS[stop.kind]) turnStop = stop;
         return result;
       };
-      // Одновременно идут только вызовы чтения (T0), разрешённые без вопроса. Действия с эффектом (ввод, клавиши, запуск) — по очереди.
-      if (!signal.aborted && calls.every((call) => this._canRunWithoutAsk(call) && this.tools.get(call.name).risk === 'T0')) {
-        // Все вызовы — чтение без вопросов: выполняем их одновременно, порядок ответов сохраняем.
-        const room = Math.max(0, this.maxSteps - steps);
-        const runNow = calls.slice(0, room);
-        steps += runNow.length;
-        const results = await Promise.all(runNow.map(run));
-        runNow.forEach((call, i) => this._pushToolResult(call.id, results[i]));
-        for (const call of calls.slice(room)) {
-          limitHit = true;
-          this._pushToolResult(call.id, { ok: false, summary: `лимит шагов (${this.maxSteps}) исчерпан` });
+      // Зависимостный планировщик раунда: независимые вызовы чтения (T0 без вопроса) идут параллельно
+      // даже в смешанных раундах, а действия с эффектом — строго последовательно с сохранением порядка ответов.
+      const roundResults = new Array(calls.length);
+      const batches = planRoundBatches(calls, (call) => !signal.aborted && this._canRunWithoutAsk(call) && this._resolveTool(call.name)?.risk === 'T0');
+      let broken = false;
+      for (const batch of batches) {
+        if (batch.kind === 'parallel' && !signal.aborted) {
+          const room = Math.max(0, this.maxSteps - steps);
+          const runNow = batch.items.slice(0, room);
+          const overflow = batch.items.slice(room);
+          steps += runNow.length;
+          const results = await Promise.all(runNow.map((entry) => run(entry.call)));
+          runNow.forEach((entry, i) => { roundResults[entry.index] = results[i]; });
+          for (const entry of overflow) {
+            limitHit = true;
+            roundResults[entry.index] = { ok: false, summary: `лимит шагов (${this.maxSteps}) исчерпан` };
+          }
+          continue;
         }
-      } else {
-        // Серия действий одним ответом идёт подряд без модели; после неудачного шага остальные действия не выполняются.
-        let broken = false;
-        for (const call of calls) {
-          const tool = this.tools.get(call.name);
+        for (const { index, call } of batch.items) {
+          const tool = this._resolveTool(call.name);
           if (signal.aborted) {
-            this._pushToolResult(call.id, { ok: false, summary: 'остановлено' });
+            roundResults[index] = { ok: false, summary: 'остановлено' };
           } else if (broken && tool && tool.risk !== 'T0') {
             const skipped = { ...(this._runId ? { runId: this._runId } : {}), step: ++this._step, status: 'cancelled', target: safeTarget(call.args) };
             const skippedResult = { ok: false, summary: 'пропущено: предыдущий шаг серии не удался' };
             this._emit({ type: 'tool_start', id: call.id, name: call.name, args: call.args, risk: tool.risk, ...skipped });
             this._emit({ type: 'tool_result', id: call.id, name: call.name, ...skippedResult, decision: 'skip', ...skipped });
             this._recordChatAction(call, skipped.step, skipped.target, 'failed', skippedResult);
-            this._pushToolResult(call.id, { ok: false, summary: 'не выполнено: предыдущий шаг серии не удался. Сверь состояние чтением и реши заново' });
+            roundResults[index] = { ok: false, summary: 'не выполнено: предыдущий шаг серии не удался. Сверь состояние чтением и реши заново' };
           } else if (steps >= this.maxSteps) {
             limitHit = true;
             if (tool && tool.risk !== 'T0') this._recordChatAction(call, ++this._step, safeTarget(call.args), 'failed', { summary: 'Достигнут предел шагов' });
-            this._pushToolResult(call.id, { ok: false, summary: `лимит шагов (${this.maxSteps}) исчерпан` });
+            roundResults[index] = { ok: false, summary: `лимит шагов (${this.maxSteps}) исчерпан` };
           } else {
             steps += 1;
             const result = await run(call);
             if (!result.ok) broken = true;
-            this._pushToolResult(call.id, result);
+            roundResults[index] = result;
           }
         }
+      }
+      for (let i = 0; i < calls.length; i += 1) {
+        this._pushToolResult(calls[i].id, roundResults[i] || { ok: false, summary: 'остановлено' });
       }
       this._pendingCallIds.clear();
       this._flushImages();
@@ -869,10 +960,12 @@ class Agent {
     t.reasoningTokens += stats.reasoningTokens || 0;
     const reasoningChars = res && res.reasoningContent ? String(res.reasoningContent).length : 0;
     t.reasoningChars += reasoningChars;
-    if (this.turnLog.enabled) {
+      if (this.turnLog.enabled) {
       this.turnLog.write({
         ...base,
+        route: this._route || null,
         ms,
+        ttftMs: stats.ttftMs ?? null,
         ok: true,
         requestChars: stats.requestChars != null ? stats.requestChars : JSON.stringify({ messages, tools }).length,
         promptTokens: stats.promptTokens ?? null,
@@ -895,7 +988,7 @@ class Agent {
       return { ok: false, summary: 'остановлено: ход прерван', cancelled: true };
     }
     if (call.name === 'app_search') this._installEvidence = null;
-    const tool = this.tools.get(call.name);
+    const tool = this._resolveTool(call.name);
     const risk = tool ? tool.risk : null;
     const started = Date.now();
     let waitMs = 0;
@@ -909,6 +1002,28 @@ class Agent {
       ...(this._runId ? { runId: this._runId } : {}), step, status: 'running',
       label: STEP_WORDS.running, ...(target ? { target } : {}), startedAt: stepStartedAt,
     });
+    if (this._activity && call.name !== TOOLS_DISCOVER_NAME) {
+      if (call.name === 'web_search' || call.name === 'web_research' || call.name === 'web_wiki') {
+        const q = (call.args && (call.args.query || (Array.isArray(call.args.queries) && call.args.queries[0]) || call.args.title)) || '';
+        this._activity.emit('search.started', {
+          stepId: call.id,
+          summary: q ? `Ищу актуальную информацию: ${String(q).slice(0, 90)}` : 'Ищу актуальную информацию',
+          payload: { query: q, news: Boolean(call.args && call.args.news) },
+        });
+      } else if (call.name === 'web_fetch') {
+        this._activity.emit('page.read', {
+          stepId: call.id,
+          summary: 'Изучаю найденный материал',
+          payload: { host: target && target.url ? String(target.url).slice(0, 80) : undefined },
+        });
+      } else {
+        this._activity.emit('tool.started', {
+          stepId: call.id,
+          summary: STEP_WORDS.running,
+          payload: { tool: call.name },
+        });
+      }
+    }
     // Старт вызова пишем до выполнения: если конец не появится (перезапуск, сбой), вызов был прерван.
     if (this._turn) this.turnLog.write({ kind: 'tool_start', turn: this._turn.id, round, callId: call.id, name: call.name, risk });
 
@@ -962,6 +1077,10 @@ class Agent {
     } else if (this._handsUnclosed(call)) {
       resolution = 'deny';
       result = { ok: false, summary: 'в прошлом ходу действие на экране осталось без подтверждения (журнал). Сначала прочитай состояние (screen_look, desktop_observe, ui_elements) и спроси владельца, потом повторяй' };
+    } else if (this._idempotency.check(this._runId, call.name, call.args, tool.source).duplicate) {
+      const dup = this._idempotency.check(this._runId, call.name, call.args, tool.source);
+      resolution = 'deny';
+      result = { ok: false, summary: dup.reason };
     } else {
       resolution = this._verdict(tool, call.args);
       if (resolution === 'ask' && tool.prepareApproval) {
@@ -994,60 +1113,73 @@ class Agent {
         resolution = 'stop';
         result = { ok: false, summary: 'остановлено: аварийный стоп или отмена' };
       } else {
-        this._status('acting', { status: 'running', step, label: STEP_WORDS.running, ...(target ? { target } : {}), startedAt: stepStartedAt });
-        const execStarted = Date.now();
-        // Потолок шага: одно действие не должно держать ход бесконечно (E-1). Отмена шага
-        // не отменяет начатую доставку — такой исход уходит как unknown (E-2).
-        const stepAbort = new AbortController();
-        const onTurnAbort = () => stepAbort.abort();
-        signal.addEventListener('abort', onTurnAbort, { once: true });
-        const stepLimit = (call.name === 'ui_wait' || call.name === 'app_open') ? 0 : this.stepDeadlineMs;
-        const stepTimer = stepLimit ? setTimeout(() => stepAbort.abort(), stepLimit) : null;
-        let exec;
-        try {
-          if (call.name === 'browser_pay' && resolution === 'once' && this._turn) this._turn.paymentAttempted = true;
-          exec = this._execute(tool, call.args, stepAbort.signal, { step, target, startedAt: stepStartedAt, callId: call.id,
-            approvalToken: resolution === 'once' ? approvalToken : undefined });
-          result = await this._settleOrGiveUp(exec, stepAbort.signal);
-        } finally {
-          if (stepTimer) clearTimeout(stepTimer);
-          signal.removeEventListener('abort', onTurnAbort);
-        }
-        execMs = Date.now() - execStarted;
-        if (result === HUNG) {
-          hung = true;
-          result = { ok: false, summary: 'не удалось остановить: действие не отвечает, его исход неизвестен', verified: 'unknown', evidence: `действие не ответило за ${Math.round(this.stopGraceMs / 1000)} с после остановки` };
-          // Зависшие руки держат новые действия, пока процесс не завершится (E-3).
-          hungHands = { callId: call.id, name: call.name, since: Date.now() };
-          // Если действие всё же завершится, его настоящий итог допишется отдельной записью.
-          const base = { call, risk, step, target, startedAt: stepStartedAt, runId: this._runId, mode: this.mode, decision: resolution };
-          exec.then((real) => { hungHands = null; this._reportLate(base, real); });
-        }
-        // Инструмент ответил уже после остановки хода: это не успех и не повод продолжать запуск.
-        if (signal.aborted || this._runClosed) {
-          // Ход не продолжается, но правду о действии не прячем: если оно всё же завершилось,
-          // владелец и журнал видят его настоящий итог, а не «остановлено».
-          afterStop = true;
-          if (result.ok) result = { ...result, summary: `завершилось после запроса остановки: ${result.summary}` };
-          else resolution = 'stop';
-          // Отмена в полёте: действие могло быть доставлено — повторять нельзя (E-2, C-1).
-          if (result.verified === 'unknown' && risk !== 'T0' && !STATE_READERS.has(call.name)) {
-            this._unknownCalls.set(key, { name: call.name, args: call.args });
-          }
+        const idem = this._idempotency.acquire(this._runId, call.name, call.args, tool.source);
+        if (!idem.allowed) {
+          resolution = 'deny';
+          result = { ok: false, summary: idem.reason };
         } else {
-          if (tool.name === 'app_search' && result.ok) {
-            const query = String((call.args && call.args.query) || '').trim();
-            const id = uniqueSearchMatch(query, result.data && result.data.text);
-            if (id) this._installEvidence = { query, id };
+          this._status('acting', { status: 'running', step, label: STEP_WORDS.running, ...(target ? { target } : {}), startedAt: stepStartedAt });
+          const execStarted = Date.now();
+          // Потолок шага: одно действие не должно держать ход бесконечно (E-1). Отмена шага
+          // не отменяет начатую доставку — такой исход уходит как unknown (E-2).
+          const stepAbort = new AbortController();
+          const onTurnAbort = () => stepAbort.abort();
+          signal.addEventListener('abort', onTurnAbort, { once: true });
+          const stepLimit = (call.name === 'ui_wait' || call.name === 'app_open') ? 0 : this.stepDeadlineMs;
+          const stepTimer = stepLimit ? setTimeout(() => stepAbort.abort(), stepLimit) : null;
+          let exec;
+          try {
+            if (call.name === 'browser_pay' && resolution === 'once' && this._turn) this._turn.paymentAttempted = true;
+            exec = this._execute(tool, call.args, stepAbort.signal, { step, target, startedAt: stepStartedAt, callId: call.id,
+              approvalToken: resolution === 'once' ? approvalToken : undefined });
+            result = await this._settleOrGiveUp(exec, stepAbort.signal);
+            this._idempotency.commit(idem.key, {
+              ok: Boolean(result === HUNG || (result && (result.ok || result.verified === 'unknown'))),
+              summary: result && result !== HUNG ? result.summary : '',
+            });
+          } catch (err) {
+            this._idempotency.commit(idem.key, { ok: false });
+            throw err;
+          } finally {
+            if (stepTimer) clearTimeout(stepTimer);
+            signal.removeEventListener('abort', onTurnAbort);
           }
-          const reader = STATE_READERS.has(call.name);
-          // Сбой посреди действия (таймаут, обрыв) — тоже неизвестный исход: оно могло успеть сработать.
-          if ((result.verified === 'unknown' || result.thrown) && risk !== 'T0' && !reader) this._unknownCalls.set(key, { name: call.name, args: call.args });
-          if (reader && result.ok) this._stateRead(call.name, call.args);
-          // Дальше в этом ходу исходящие действия спрашиваем: текст извне мог содержать чужие указания.
-          // Руки (клики, ввод, клавиши) — только после именно чужого текста: свой снимок экрана чужим не считаем.
-          if (result.ok && isTaintSource(call.name, tool.source)) this._tainted = true;
-          if (result.ok && isForeignTextSource(call.name, tool.source)) this._foreign = true;
+          execMs = Date.now() - execStarted;
+          if (result === HUNG) {
+            hung = true;
+            result = { ok: false, summary: 'не удалось остановить: действие не отвечает, его исход неизвестен', verified: 'unknown', evidence: `действие не ответило за ${Math.round(this.stopGraceMs / 1000)} с после остановки` };
+            // Зависшие руки держат новые действия, пока процесс не завершится (E-3).
+            hungHands = { callId: call.id, name: call.name, since: Date.now() };
+            // Если действие всё же завершится, его настоящий итог допишется отдельной записью.
+            const base = { call, risk, step, target, startedAt: stepStartedAt, runId: this._runId, mode: this.mode, decision: resolution };
+            exec.then((real) => { hungHands = null; this._reportLate(base, real); });
+          }
+          // Инструмент ответил уже после остановки хода: это не успех и не повод продолжать запуск.
+          if (signal.aborted || this._runClosed) {
+            // Ход не продолжается, но правду о действии не прячем: если оно всё же завершилось,
+            // владелец и журнал видят его настоящий итог, а не «остановлено».
+            afterStop = true;
+            if (result.ok) result = { ...result, summary: `завершилось после запроса остановки: ${result.summary}` };
+            else resolution = 'stop';
+            // Отмена в полёте: действие могло быть доставлено — повторять нельзя (E-2, C-1).
+            if (result.verified === 'unknown' && risk !== 'T0' && !STATE_READERS.has(call.name)) {
+              this._unknownCalls.set(key, { name: call.name, args: call.args });
+            }
+          } else {
+            if (tool.name === 'app_search' && result.ok) {
+              const query = String((call.args && call.args.query) || '').trim();
+              const id = uniqueSearchMatch(query, result.data && result.data.text);
+              if (id) this._installEvidence = { query, id };
+            }
+            const reader = STATE_READERS.has(call.name);
+            // Сбой посреди действия (таймаут, обрыв) — тоже неизвестный исход: оно могло успеть сработать.
+            if ((result.verified === 'unknown' || result.thrown) && risk !== 'T0' && !reader) this._unknownCalls.set(key, { name: call.name, args: call.args });
+            if (reader && result.ok) this._stateRead(call.name, call.args);
+            // Дальше в этом ходу исходящие действия спрашиваем: текст извне мог содержать чужие указания.
+            // Руки (клики, ввод, клавиши) — только после именно чужого текста: свой снимок экрана чужим не считаем.
+            if (result.ok && isTaintSource(call.name, tool.source)) this._tainted = true;
+            if (result.ok && isForeignTextSource(call.name, tool.source)) this._foreign = true;
+          }
         }
       }
     }
@@ -1159,6 +1291,50 @@ class Agent {
     // Итог позднего действия идёт в обход защиты от поздних событий: done уже отправлен, второго не будет.
     const sources = sourcesForWindow(result);
     if (!afterStop && this._turn) collectSearchSources(this._turn.searchSources, call.name, result);
+    if (!afterStop && this._activity && call.name !== TOOLS_DISCOVER_NAME) {
+      if (result.ok && (call.name === 'web_search' || call.name === 'web_research' || call.name === 'web_wiki')) {
+        const rawItems = Array.isArray(result.data?.results)
+          ? result.data.results
+          : (Array.isArray(result.data?.sources) ? result.data.sources : (result.data?.url ? [result.data] : []));
+        const mapped = rawItems.slice(0, 5).map((item) => {
+          let host = '';
+          try { host = item.host || new URL(item.url).hostname; } catch {}
+          return {
+            title: item.title || host,
+            url: item.url,
+            host,
+            snippet: item.snippet || item.extract || '',
+            publishedAt: item.publishedAt || item.published || null,
+          };
+        }).filter((it) => it.title);
+        if (mapped.length) {
+          this._activity.emit('search.results', {
+            stepId: call.id,
+            summary: `Найдено источников: ${mapped.length}. Изучаю материалы`,
+            evidenceIds: mapped.map((it) => it.host).filter(Boolean),
+            payload: { count: mapped.length, items: mapped },
+          });
+        }
+      } else if (result.ok && call.name === 'web_fetch') {
+        this._activity.emit('page.read', {
+          stepId: call.id,
+          summary: result.data?.title ? `Прочитано: ${String(result.data.title).slice(0, 90)}` : 'Материал изучен',
+          payload: { title: result.data?.title },
+        });
+      } else if (result.ok && call.name === 'document_write' && result.data?.path) {
+        this._activity.emit('artifact.ready', {
+          stepId: call.id,
+          summary: `Файл создан: ${result.data.path}`,
+          payload: { path: result.data.path, name: path.basename(String(result.data.path)), size: result.data.size || 0 },
+        });
+      } else {
+        this._activity.emit(callStatus === 'failed' ? 'tool.failed' : 'tool.completed', {
+          stepId: call.id,
+          summary: STEP_WORDS[callStatus] || STEP_WORDS.succeeded,
+          payload: { tool: call.name, status: callStatus, verified: result.verified || null },
+        });
+      }
+    }
     (afterStop ? this._emitRaw : this._emit).call(this, {
       ...(afterStop ? { afterStop: true } : {}),
       ...(hung ? { hung: true } : {}),
@@ -1221,9 +1397,14 @@ class Agent {
   }
 
   // true, если вызов можно выполнить сразу: инструмент есть, аргументы верные и политика разрешает без вопроса.
+  _resolveTool(name) {
+    if (name === TOOLS_DISCOVER_NAME && this._discoverTool && this._allowDynamicDiscovery) return this._discoverTool;
+    return this.tools.get(name);
+  }
+
   _canRunWithoutAsk(call) {
     if (call.argsError) return false;
-    const tool = this.tools.get(call.name);
+    const tool = this._resolveTool(call.name);
     if (!tool) return false;
     return this._verdict(tool, call.args) === 'allow';
   }
@@ -1423,9 +1604,16 @@ class Agent {
         approvalToken: info.approvalToken,
         step: info && Number.isInteger(info.step) ? info.step : null,
         reportProgress: tool.name === 'web_research' ? (completed, total) => {
-          if (!signal.aborted && info.callId) this._emit({
-            type: 'tool_progress', id: info.callId, runId: this._runId, completed, total,
-          });
+          if (!signal.aborted && info.callId) {
+            this._emit({
+              type: 'tool_progress', id: info.callId, runId: this._runId, completed, total,
+            });
+            this._activity?.emit('page.read', {
+              stepId: info.callId,
+              summary: `Изучаю найденные материалы (${completed} из ${total})`,
+              payload: { completed, total },
+            });
+          }
         } : undefined,
       });
       const r = await tool.run(args, ctx);
@@ -1563,14 +1751,20 @@ class Agent {
   }
 
   _messages() {
-    // systemPrompt может быть строкой или функцией: функция вызывается на каждом ходу (нужно для времени).
-    const text = typeof this.systemPrompt === 'function' ? this.systemPrompt() : this.systemPrompt;
+    // systemPrompt может быть строкой или функцией: передаём сведения о маршруте для компактного промпта в CHAT/SEARCH.
+    const promptInfo = {
+      route: this._route || null,
+      compactPrompt: Boolean(this._compactPrompt),
+      unlockedGroups: this._unlockedGroups || new Set(),
+    };
+    const text = typeof this.systemPrompt === 'function' ? this.systemPrompt(promptInfo) : this.systemPrompt;
     const head = text ? [{ role: 'system', content: text }] : [];
     const recent = this._recentHistory();
     // Всё, что до последнего сообщения пользователя, — прошлые ходы: их отправляем сжатыми.
     let lastUser = recent.length - 1;
     while (lastUser >= 0 && (recent[lastUser].role !== 'user' || recent[lastUser].fromTool)) lastUser -= 1;
-    const stamp = [this.clock ? this.clock() : '', this._turnContext, this._steerHint(), this._repeatFailureHint()].filter(Boolean).join('\n');
+    const imageNote = this._turn?.illustration?.explicit ? 'Приложение само подбирает изображение параллельно. Дай пояснение по теме. Не обещай, что изображение найдено, и не запускай отдельный поиск картинок.' : '';
+    const stamp = [this.clock ? this.clock() : '', this._turnContext, this._steerHint(), this._repeatFailureHint(), imageNote].filter(Boolean).join('\n');
     return head.concat(recent.map((m, i) => {
       const msg = stamp && i === lastUser ? stampMessage(m, stamp) : m;
       return wireMessage(msg, i >= lastUser);
@@ -1596,9 +1790,23 @@ class Agent {
   }
 
   _toolSpecs() {
-    // toolView(список, история) — какие инструменты показать модели в этом запросе; запуск идёт по полному реестру.
+    // Динамический выбор по маршруту Intelligence Router; если маршрут не передан — прежний toolView.
     const all = this.tools.list();
-    const specs = (this.toolView ? this.toolView(all, this.history) : all).map((t) => ({
+    let chosen;
+    if (this._route) {
+      chosen = selectToolsForRoute(all, {
+        route: this._route,
+        capabilityGroups: this._capabilityGroups || [],
+        history: this.history,
+        unlockedGroups: this._unlockedGroups,
+        includeDiscover: this._allowDynamicDiscovery,
+        discoverTool: this._discoverTool,
+        forceAll: false,
+      });
+    } else {
+      chosen = this.toolView ? this.toolView(all, this.history) : all;
+    }
+    const specs = chosen.map((t) => ({
       type: 'function',
       function: {
         name: t.name,
@@ -1606,7 +1814,7 @@ class Agent {
         parameters: t.parameters || { type: 'object', properties: {} },
       },
     }));
-    if (this.chatReplies) specs.push(CLARIFY_SPEC);
+    if (this.chatReplies && (this._route !== 'CHAT' || specs.length > 0)) specs.push(CLARIFY_SPEC);
     return specs;
   }
 
@@ -1616,6 +1824,7 @@ class Agent {
     this.turnLog.write({
       kind: 'turn',
       turn: t.id,
+      route: this._route || null,
       ms: Date.now() - t.started,
       outcome: t.outcome || 'unknown',
       modelCalls: t.modelCalls,
@@ -1696,6 +1905,24 @@ class Agent {
     if (searchSources) last.searchSources = searchSources;
     const metadata = {};
     let replyText;
+    const illustration = this._turn?.illustration;
+    const cards = illustration?.finish(last?.content);
+    if (['succeeded', 'answered'].includes(status) && last?.role === 'assistant' && !last.tool_calls?.length && !last.clarification) {
+      if (cards?.length) last.illustrations = metadata.illustrations = cards;
+      else if (illustration?.explicit) {
+        const note = 'Подходящее изображение с проверяемым источником не нашлось.';
+        last.content = replyText = [last.content, note].filter(Boolean).join('\n\n');
+      }
+      if (typeof last.content === 'string' && last.content.trim()) {
+        const adaptive = buildAdaptiveBlocks({ text: last.content, illustrations: cards || [] });
+        if (adaptive.text !== last.content) {
+          last.content = replyText = adaptive.text;
+        }
+        if (adaptive.blocks.length) {
+          last.blocks = metadata.blocks = adaptive.blocks;
+        }
+      }
+    }
     if (this.chatReplies && status !== 'cancelled') {
       const turn = this._turn;
       if (turn.artifacts.size) metadata.artifacts = [...turn.artifacts.values()];
@@ -1723,6 +1950,13 @@ class Agent {
         else this.history.push({ role: 'assistant', content: '', ...metadata });
       }
     }
+    if (this._activity && !this._activity.closed) {
+      const terminalKind = status === 'cancelled' ? 'task.cancelled' : (status === 'failed' ? 'task.failed' : 'task.completed');
+      this._activity.emit(terminalKind, {
+        summary: status === 'cancelled' ? 'Остановлено' : (status === 'failed' ? 'Завершено с ошибкой' : 'Готово'),
+        payload: { status, route: this._route || undefined },
+      });
+    }
     this._emitRaw({
       type: 'done',
       ...(this._runId ? { runId: this._runId } : {}),
@@ -1733,7 +1967,7 @@ class Agent {
       ...(this._startedAt ? { startedAt: this._startedAt } : {}),
       ...(searchSources ? { searchSources } : {}),
       ...metadata,
-      ...(replyText ? { replyText } : {}),
+      ...(typeof replyText === 'string' ? { replyText } : {}),
       verification: this._verificationSummary(),
       ...(plan ? { plan } : {}),
       ...(this._turn ? { steps: this._turn.toolCalls } : {}),

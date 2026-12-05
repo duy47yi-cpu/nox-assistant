@@ -38,7 +38,7 @@
       && !(turn.searchSources?.length && WEB_LOOKUPS.has(action.tool) && action.status !== 'refused'));
   }
   const SAVE_DENY_TOOLS = new Set([
-    'mail_send', 'pc_shutdown', 'shell_run', 'terminal_exec', 'terminal_start', 'terminal_write', 'terminal_stop',
+    'mail_send', 'telegram_send_desktop', 'pc_shutdown', 'shell_run', 'terminal_exec', 'terminal_start', 'terminal_write', 'terminal_stop',
     'os_kill', 'app_close', 'ui_close_window',
     'app_install', 'windows_close_all', 'window_close_active',
     'forget', 'deal_clear', 'cancel_reminder', 'study_session',
@@ -58,6 +58,7 @@
     'list_reminders', 'library_list', 'skills_list', 'skill_read',
     'goal_list', 'long_task_list', 'task_list', 'command_list',
     'terminal_read', 'os_sysinfo', 'os_processes', 'fs_glob', 'fs_grep', 'fs_read_lines',
+    'messenger_contacts', 'web_images', 'tools_discover',
   ]);
   const SAVE_FAILED_STATUSES = new Set(['error', 'failed', 'refused', 'unverified', 'cancelled', 'canceled', 'pending', 'running', 'skipped']);
 
@@ -194,12 +195,19 @@
       bridge,
       onSendTrigger: () => {
         stickBottom = true;
+        if (orbStage) orbStage.gesture('send', 0);
       },
-      onTyping: (text, caret) => {
+      onTyping: (text, caret, input) => {
         if (store.isEmptyChat()) renderGreeting(store.state);
         if (orbStage) {
-          orbStage.setComposer(text);
-          if (text.length) orbStage.gesture('type', caret);
+          orbStage.setComposer(true, text.length > 0, caret);
+          if (!text.length || !input) return;
+          const inputType = String(input.inputType || '');
+          let gesture = 'type';
+          if (inputType.startsWith('delete')) gesture = 'delete';
+          else if (input.data === ' ' || inputType === 'insertSpaceName') gesture = 'space';
+          else if (inputType.startsWith('insertFromPaste')) gesture = 'paste';
+          orbStage.gesture(gesture, caret);
         }
       },
     });
@@ -520,6 +528,375 @@
       return actionsBar;
     }
 
+    const thumbCache = new Map();
+    const BUNDLED_THUMBS = new Set(['cyrus-cylinder', 'crab-nebula']);
+
+    function loadSafeThumb(card, image, onReady) {
+      if (!card || typeof card.id !== 'string') return false;
+      if (BUNDLED_THUMBS.has(card.id)) {
+        image.src = `${card.id}.jpg`;
+        return true;
+      }
+      if (!/^[a-f0-9]{64}$/.test(card.id) || !bridge.has('illustrationThumbnail')) return false;
+      const cached = thumbCache.get(card.id);
+      if (cached) {
+        image.src = cached;
+        if (typeof onReady === 'function') onReady();
+        return true;
+      }
+      bridge.call('illustrationThumbnail', card.id).then((data) => {
+        if (/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(data || '')) {
+          if (thumbCache.size >= 64) thumbCache.delete(thumbCache.keys().next().value);
+          thumbCache.set(card.id, data);
+          image.src = data;
+          if (typeof onReady === 'function') onReady();
+        }
+      }).catch(() => {});
+      return true;
+    }
+
+    function buildIllustration(card) {
+      if (!card || typeof card.caption !== 'string' || typeof card.sourceUrl !== 'string') return null;
+      const bundled = BUNDLED_THUMBS.has(card.id);
+      if (!bundled && (!/^[a-f0-9]{64}$/.test(card.id) || !bridge.has('illustrationThumbnail'))) return null;
+      const figure = document.createElement('figure');
+      figure.className = 'ae-illustration';
+      figure.hidden = true;
+      const preview = document.createElement('button');
+      preview.type = 'button';
+      preview.title = 'Открыть источник изображения';
+      preview.addEventListener('click', () => openSourceUrl(card.sourceUrl));
+      const image = document.createElement('img');
+      image.alt = card.caption;
+      image.decoding = 'async';
+      image.addEventListener('load', () => { figure.hidden = false; }, { once: true });
+      preview.append(image);
+      const caption = document.createElement('figcaption');
+      caption.textContent = card.caption;
+      const attribution = document.createElement('button');
+      attribution.type = 'button';
+      attribution.className = 'ae-illustration-license';
+      attribution.textContent = `${card.author} · ${card.license}`;
+      attribution.addEventListener('click', () => openSourceUrl(card.licenseUrl));
+      caption.append(attribution);
+      figure.append(preview, caption);
+      loadSafeThumb(card, image);
+      return figure;
+    }
+
+    function buildImageGalleryBlock(block, { live = false } = {}) {
+      const items = Array.isArray(block?.items) ? block.items.filter((c) => c && typeof c.id === 'string') : [];
+      if (!items.length) return null;
+      const layout = live
+        ? (items.length >= 2 ? 'strip' : 'single')
+        : (['bento', 'strip', 'single'].includes(block.layout)
+          ? block.layout
+          : (items.length >= 3 ? 'bento' : items.length === 2 ? 'strip' : 'single'));
+      const visible = layout === 'bento' ? items.slice(0, 3) : layout === 'strip' ? items.slice(0, 2) : items.slice(0, 1);
+      const totalCount = Number.isInteger(block.totalCount) && block.totalCount >= visible.length ? block.totalCount : items.length;
+      const extraCount = totalCount > visible.length ? totalCount - visible.length : 0;
+
+      const wrap = document.createElement('div');
+      wrap.className = `ae-gallery is-${layout}${live ? ' is-live' : ''}`;
+
+      const grid = document.createElement('div');
+      grid.className = 'ae-gallery-grid';
+      let anyValid = false;
+      visible.forEach((card, idx) => {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = `ae-gallery-tile${layout === 'bento' && idx === 0 ? ' is-hero' : ''}`;
+        tile.title = card.caption ? `${card.caption} — открыть источник` : 'Открыть источник изображения';
+        tile.addEventListener('click', () => openSourceUrl(card.sourceUrl));
+
+        const img = document.createElement('img');
+        img.alt = card.caption || 'Иллюстрация';
+        img.decoding = 'async';
+        img.className = 'ae-gallery-img';
+        const ok = loadSafeThumb(card, img, () => { tile.classList.add('is-loaded'); });
+        if (!ok) return;
+        anyValid = true;
+        tile.append(img);
+
+        if (extraCount > 0 && idx === visible.length - 1) {
+          const badge = document.createElement('span');
+          badge.className = 'ae-gallery-more';
+          badge.append(icon('image', 'ae-gallery-more-ico'), document.createTextNode(`+${extraCount}`));
+          tile.append(badge);
+        }
+        grid.append(tile);
+      });
+      if (!anyValid) return null;
+      wrap.append(grid);
+
+      if (!live) {
+        const credit = document.createElement('div');
+        credit.className = 'ae-gallery-credit';
+        const first = visible[0];
+        if (first?.author || first?.license) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'ae-illustration-license';
+          btn.textContent = `Фото: ${[first.author, first.license].filter(Boolean).join(' · ')}`;
+          btn.addEventListener('click', () => openSourceUrl(first.licenseUrl || first.sourceUrl));
+          credit.append(btn);
+          wrap.append(credit);
+        }
+      }
+      return wrap;
+    }
+
+    function buildAdaptiveBlock(block) {
+      if (!block || typeof block !== 'object') return null;
+      if (block.type === 'image_gallery') return buildImageGalleryBlock(block);
+      if (block.type === 'fact_table') {
+        if (!Array.isArray(block.columns) || block.columns.length < 2 || !Array.isArray(block.rows) || block.rows.length < 2) return null;
+        const wrap = document.createElement('div');
+        wrap.className = 'ae-block ae-fact-card';
+        if (block.title) {
+          const head = document.createElement('div');
+          head.className = 'ae-block-title';
+          head.textContent = scrub(block.title);
+          wrap.append(head);
+        }
+        const scroll = document.createElement('div');
+        scroll.className = 'md-table-wrap';
+        const table = document.createElement('table');
+        table.className = 'ae-fact-table';
+        const thead = document.createElement('thead');
+        const htr = document.createElement('tr');
+        for (const col of block.columns) {
+          const th = document.createElement('th');
+          th.textContent = scrub(col);
+          htr.append(th);
+        }
+        thead.append(htr);
+        const tbody = document.createElement('tbody');
+        for (const row of block.rows) {
+          if (!Array.isArray(row)) continue;
+          const tr = document.createElement('tr');
+          for (let i = 0; i < block.columns.length; i += 1) {
+            const td = document.createElement('td');
+            td.textContent = scrub(row[i] ?? '');
+            tr.append(td);
+          }
+          tbody.append(tr);
+        }
+        table.append(thead, tbody);
+        scroll.append(table);
+        wrap.append(scroll);
+        return wrap;
+      }
+      if (block.type === 'pros_cons') {
+        const pros = Array.isArray(block.pros) ? block.pros.filter(Boolean) : [];
+        const cons = Array.isArray(block.cons) ? block.cons.filter(Boolean) : [];
+        if (!pros.length && !cons.length) return null;
+        const wrap = document.createElement('div');
+        wrap.className = 'ae-block ae-pros-cons';
+        if (block.title) {
+          const head = document.createElement('div');
+          head.className = 'ae-block-title';
+          head.textContent = scrub(block.title);
+          wrap.append(head);
+        }
+        const cols = document.createElement('div');
+        cols.className = 'ae-pros-cons-grid';
+        for (const [cls, heading, list] of [
+          ['is-pros', 'Плюсы', pros],
+          ['is-cons', 'Минусы', cons],
+        ]) {
+          if (!list.length) continue;
+          const col = document.createElement('div');
+          col.className = `ae-pros-cons-col ${cls}`;
+          const h = document.createElement('div');
+          h.className = 'ae-pros-cons-head';
+          h.textContent = heading;
+          const ul = document.createElement('ul');
+          for (const entry of list) {
+            const li = document.createElement('li');
+            li.textContent = scrub(entry);
+            ul.append(li);
+          }
+          col.append(h, ul);
+          cols.append(col);
+        }
+        wrap.append(cols);
+        return wrap;
+      }
+      if (block.type === 'callout' && block.text) {
+        const wrap = document.createElement('div');
+        wrap.className = 'ae-block ae-callout';
+        wrap.dataset.tone = ['info', 'note', 'warn'].includes(block.tone) ? block.tone : 'info';
+        if (block.title) {
+          const h = document.createElement('div');
+          h.className = 'ae-callout-title';
+          h.textContent = scrub(block.title);
+          wrap.append(h);
+        }
+        const p = document.createElement('p');
+        p.className = 'ae-callout-text';
+        p.textContent = scrub(block.text);
+        wrap.append(p);
+        return wrap;
+      }
+      return null;
+    }
+
+    function buildLiveActivityPanel(item, isActive, liveWork = null) {
+      const steps = Array.isArray(item.activitySteps) ? item.activitySteps : [];
+      const findings = Array.isArray(item.liveFindings) ? item.liveFindings : [];
+      const liveImgs = Array.isArray(item.liveIllustrations) ? item.liveIllustrations : [];
+      const acts = Array.isArray(item.actions) ? item.actions : [];
+      if (isActive) {
+        if (!steps.length && !findings.length && !liveImgs.length) return null;
+        const box = document.createElement('div');
+        box.className = 'ae-activity-live';
+        box.setAttribute('role', 'status');
+        box.setAttribute('aria-live', 'polite');
+
+        const latest = steps.at(-1);
+        if (latest) {
+          const head = document.createElement('div');
+          head.className = 'ae-activity-head';
+          head.dataset.status = latest.status || 'running';
+          head.append(icon(latest.icon || 'search', 'ae-activity-ico'));
+          const lbl = document.createElement('span');
+          lbl.className = 'ae-activity-label';
+          lbl.textContent = scrub(latest.label || 'Работаю…');
+          head.append(lbl);
+
+          const right = document.createElement('div');
+          right.className = 'ae-activity-head-right';
+          const elapsedMs = Number.isFinite(item.startedAt) ? Date.now() - item.startedAt : null;
+          if (Number.isFinite(elapsedMs)) {
+            const elapsed = document.createElement('span');
+            elapsed.className = 'ae-work-time';
+            elapsed.setAttribute('aria-hidden', 'true');
+            elapsed.textContent = elapsedLabel(elapsedMs);
+            right.append(elapsed);
+          }
+          if (liveWork) {
+            const stop = document.createElement('button');
+            stop.type = 'button';
+            stop.className = 'ae-btn ae-btn-ghost ae-live-stop';
+            stop.setAttribute('aria-keyshortcuts', 'Escape');
+            stop.title = 'Остановить текущий ход (Esc)';
+            stop.append(icon('stop'), 'Стоп');
+            stop.addEventListener('click', async () => {
+              stop.disabled = true;
+              try {
+                await store.stopRun();
+                announce('Выполнение остановлено.');
+              } finally {
+                stop.disabled = false;
+              }
+              if (!document.activeElement || document.activeElement === document.body
+                || document.activeElement === stop) composer.focus();
+            });
+            right.append(stop);
+          }
+          if (right.children.length) head.append(right);
+
+          box.append(head);
+          if (latest.detail) {
+            const det = document.createElement('div');
+            det.className = 'ae-activity-sub';
+            det.textContent = scrub(latest.detail);
+            box.append(det);
+          }
+        }
+        if (findings.length && !item.text?.trim()) {
+          const preview = document.createElement('div');
+          preview.className = 'ae-activity-findings';
+          for (const f of findings.slice(0, 2)) {
+            const line = document.createElement('div');
+            line.className = 'ae-activity-finding';
+            line.textContent = f.snippet ? `${f.title} — ${f.snippet}` : f.title;
+            preview.append(line);
+          }
+          box.append(preview);
+        }
+        if (liveImgs.length) {
+          const strip = buildImageGalleryBlock({ items: liveImgs.slice(0, 2), layout: liveImgs.length >= 2 ? 'strip' : 'single' }, { live: true });
+          if (strip) box.append(strip);
+          if (!item.text?.trim()) {
+            const foot = document.createElement('div');
+            foot.className = 'ae-activity-sub';
+            foot.textContent = 'Подготовка итогового ответа…';
+            box.append(foot);
+          }
+        }
+        return box;
+      }
+
+      if (!steps.length) return null;
+      const details = document.createElement('details');
+      details.className = 'ae-activity-fold';
+      const summary = document.createElement('summary');
+      summary.className = 'ae-activity-fold-summary';
+      const isSearch = item.route === 'SEARCH' || steps.some((s) => s.kind === 'search.started' || s.kind === 'search.results');
+      const lead = item.cancelled
+        ? 'Остановлено'
+        : isSearch
+          ? 'Поиск завершён'
+          : 'Готово';
+      const n = steps.length;
+      const word = countLabel(n, { one: 'этап', few: 'этапа', many: 'этапов' });
+      const timePart = Number.isFinite(item.workElapsedMs) ? ` · ${elapsedLabel(item.workElapsedMs)}` : '';
+      summary.append(
+        icon(item.cancelled ? 'alert' : 'checkCircle', 'ae-activity-done-ico'),
+        (() => { const s = document.createElement('span'); s.textContent = `${lead} · ${word}${timePart}`; return s; })(),
+        icon('chevronDown', 'ae-process-chev'),
+      );
+      const list = document.createElement('ul');
+      list.className = 'ae-activity-fold-list';
+      for (const st of steps) {
+        const li = document.createElement('li');
+        li.className = 'ae-activity-fold-item';
+        li.dataset.status = st.status || 'done';
+        li.append(icon(st.icon || 'check', 'ae-activity-item-ico'));
+        const txt = document.createElement('span');
+        txt.textContent = st.detail ? `${scrub(st.label)} — ${scrub(st.detail)}` : scrub(st.label);
+        li.append(txt);
+        list.append(li);
+      }
+      details.append(summary, list);
+      // Технические подробности шагов убираем в отдельный раскрываемый блок «Подробности», не загромождая основной ответ.
+      if (acts.length) {
+        const tech = document.createElement('details');
+        tech.className = 'ae-activity-tech';
+        const techSum = document.createElement('summary');
+        techSum.textContent = `Подробности (${acts.length})`;
+        const techList = document.createElement('div');
+        techList.className = 'ae-details-actions';
+        for (const a of acts) {
+          const row = document.createElement('div');
+          row.className = 'ae-act-row';
+          const top = document.createElement('div');
+          top.className = 'ae-act-top';
+          const title = document.createElement('span');
+          title.className = 'ae-act-name';
+          title.textContent = toolTitle(a.tool);
+          const badge = document.createElement('span');
+          badge.className = 'ae-act-state';
+          badge.dataset.status = a.status || '';
+          badge.textContent = ACTION_LABELS[a.status] || 'Статус неизвестен';
+          top.append(title, badge);
+          row.append(top);
+          if (a.summary) {
+            const sum = document.createElement('div');
+            sum.className = 'ae-act-summary';
+            sum.textContent = scrub(a.summary);
+            row.append(sum);
+          }
+          techList.append(row);
+        }
+        tech.append(techSum, techList);
+        details.append(tech);
+      }
+      return details;
+    }
+
     function buildArtifactCard(artifact) {
       const card = document.createElement('div');
       card.className = 'ae-artifact-card';
@@ -803,10 +1180,15 @@
 
       const hasText = Boolean(item.text?.trim());
       const cancelled = !isActive && item.cancelled;
-      const preparing = isActive && !hasText && !liveWork;
-      const working = isActive && liveWork?.state === 'running';
-      const savedWork = keepWork ? msg.querySelector('.ae-details-wrap') : null;
-      const focusedWork = document.activeElement?.closest?.('.ae-step-line');
+      const hasStructuredActivity = Boolean(
+        (item.activitySteps && item.activitySteps.length)
+        || (isActive && ((item.liveFindings && item.liveFindings.length) || (item.liveIllustrations && item.liveIllustrations.length))),
+      );
+      const hasLiveActivity = isActive && hasStructuredActivity;
+      const preparing = isActive && !hasText && !liveWork && !hasLiveActivity;
+      const working = isActive && liveWork?.state === 'running' && !hasLiveActivity;
+      const savedWork = keepWork && !hasStructuredActivity ? msg.querySelector('.ae-details-wrap') : null;
+      const focusedWork = document.activeElement?.closest?.('.ae-step-line, .ae-activity-head');
       const restoreStop = !savedWork && focusedWork?.closest('.ae-msg') === msg
         && document.activeElement.classList.contains('ae-live-stop');
       let reply = msg.querySelector('.ae-reply');
@@ -840,6 +1222,20 @@
 
       if (reply) {
         const head = reply.querySelector('.ae-reply-head');
+        const routeLabels = store.ROUTE_LABELS || {};
+        const showRoute = item.route && item.route !== 'CHAT' && routeLabels[item.route];
+        let routeEl = head.querySelector('.ae-route-badge');
+        if (showRoute) {
+          if (!routeEl) {
+            routeEl = document.createElement('span');
+            routeEl.className = 'ae-route-badge';
+            head.append(routeEl);
+          }
+          routeEl.dataset.route = item.route;
+          routeEl.textContent = routeLabels[item.route];
+        } else {
+          routeEl?.remove();
+        }
         const stamp = time.formatClock(Number(item.at ?? item.startedAt));
         let stampEl = head.querySelector('.ae-msg-time');
         if (stamp) {
@@ -871,17 +1267,29 @@
       }
 
       if (hasText || cancelled) {
-        const body = document.createElement('div');
-        body.className = 'ae-assistant-body md';
-        if (hasText) body.append(md.renderMarkdown(scrub(item.text), { onOpenUrl: openSourceUrl }));
-        if (cancelled) {
-          const stopped = document.createElement('p');
-          stopped.className = 'ae-reply-stopped';
-          stopped.textContent = hasText ? 'Остановлено. Ответ не завершён.' : 'Остановлено.';
-          body.append(stopped);
+        if (isActive && hasText && !cancelled && typeof md.renderStreamingMarkdown === 'function') {
+          let body = replyContent.querySelector(':scope > .ae-assistant-body.md');
+          if (!body) {
+            body = document.createElement('div');
+            body.className = 'ae-assistant-body md';
+            replyContent.replaceChildren(body);
+          }
+          md.renderStreamingMarkdown(body, scrub(item.text), { onOpenUrl: openSourceUrl });
+        } else {
+          const prevBody = replyContent.querySelector('.ae-assistant-body.md');
+          if (prevBody && typeof md.resetStreamingMarkdown === 'function') md.resetStreamingMarkdown(prevBody);
+          const body = document.createElement('div');
+          body.className = 'ae-assistant-body md';
+          if (hasText) body.append(md.renderMarkdown(scrub(item.text), { onOpenUrl: openSourceUrl }));
+          if (cancelled) {
+            const stopped = document.createElement('p');
+            stopped.className = 'ae-reply-stopped';
+            stopped.textContent = hasText ? 'Остановлено. Ответ не завершён.' : 'Остановлено.';
+            body.append(stopped);
+          }
+          const shouldFold = !isActive && !cancelled && item.text?.length > 1600;
+          replyContent.replaceChildren(shouldFold ? foldReply(item, body) : body);
         }
-        const shouldFold = !isActive && !cancelled && item.text?.length > 1600;
-        replyContent.replaceChildren(shouldFold ? foldReply(item, body) : body);
       } else if (!preparing && replyContent) {
         replyContent.replaceChildren();
       }
@@ -911,7 +1319,9 @@
           workEl?.remove();
         }
         const copyText = cancelled ? replyContent.innerText || replyContent.textContent : item.text;
-        copyBtn.disabled = preparing || (!hasText && !cancelled);
+        const canCopy = !preparing && (hasText || cancelled);
+        copyBtn.disabled = !canCopy;
+        copyBtn.hidden = !canCopy;
         copyBtn.onclick = async () => {
           if (await md.copyPlain(copyText)) {
             copyBtn.replaceChildren(icon('check'));
@@ -925,20 +1335,46 @@
         };
       }
 
-      const details = savedWork || buildDetailsPanel(item, liveWork);
-      if (details && !savedWork) {
-        msg.insertBefore(details, reply?.parentElement === msg ? reply : null);
-        if (restoreStop) details.querySelector('.ae-live-stop')?.focus({ preventScroll: true });
+      // Единый спокойный индикатор активности: при наличии структурированных этапов НЕ дублируем
+      // отдельную строку .ae-details-wrap и .ae-process-fold поверх одного и того же хода.
+      const activityNode = buildLiveActivityPanel(item, isActive, liveWork);
+      if (activityNode) {
+        msg.insertBefore(activityNode, reply?.parentElement === msg ? reply : null);
+        if (restoreStop) activityNode.querySelector('.ae-live-stop')?.focus({ preventScroll: true });
+      } else {
+        const details = savedWork || buildDetailsPanel(item, liveWork);
+        if (details && !savedWork) {
+          msg.insertBefore(details, reply?.parentElement === msg ? reply : null);
+          if (restoreStop) details.querySelector('.ae-live-stop')?.focus({ preventScroll: true });
+        }
+        const processNode = buildProcessNotes(item.progressNotes, isActive);
+        if (processNode) {
+          msg.insertBefore(processNode, reply?.parentElement === msg ? reply : null);
+        }
       }
 
-      const processNode = buildProcessNotes(item.progressNotes, isActive);
-      if (processNode) {
-        msg.insertBefore(processNode, reply?.parentElement === msg ? reply : null);
+      const blocks = !isActive && !cancelled && Array.isArray(item.blocks) ? item.blocks : [];
+      const galleryBlocks = blocks.filter((b) => b && b.type === 'image_gallery');
+      const bodyBlocks = blocks.filter((b) => b && b.type !== 'image_gallery');
+      for (const gb of galleryBlocks) {
+        const el = buildAdaptiveBlock(gb);
+        if (el) msg.insertBefore(el, reply?.parentElement === msg ? reply : null);
       }
 
       const partial = Array.isArray(item.partial) ? item.partial.filter((part) => part?.label && Object.hasOwn(PARTIAL_LABELS, part.status)) : [];
       if (partial.length) msg.append(buildPartialCard(partial));
 
+      for (const blk of bodyBlocks) {
+        const el = buildAdaptiveBlock(blk);
+        if (el) msg.append(el);
+      }
+
+      if (!isActive && !cancelled && !galleryBlocks.length && Array.isArray(item.illustrations)) {
+        for (const card of item.illustrations.slice(0, 3)) {
+          const figure = buildIllustration(card);
+          if (figure) msg.append(figure);
+        }
+      }
       for (const artifact of Array.isArray(item.artifacts) ? item.artifacts : []) {
         if (typeof artifact?.path === 'string' && artifact.path) msg.append(buildArtifactCard(artifact));
       }
@@ -1101,10 +1537,17 @@
       const clarifyId = lastDialogItem?.clarification?.length ? lastDialogItem.id : '';
       const interactiveKey = `${st.activeChatId}:${retryId}:${clarifyId}`;
       const liveWorkSig = active ? JSON.stringify([
-        active.id, liveWork, active.detailsOpen, active.sources.length,
+        active.id, active.route || '', liveWork, active.detailsOpen, active.sources.length,
         active.actions.map((action) => [action.id, action.status, action.summary, action.evidence]),
       ]) : '';
-      const activeSig = active ? `${liveWorkSig}:${(active.progressNotes || []).length}:${active.text}` : '';
+      const lastActStep = active?.activitySteps?.at(-1);
+      const activitySig = active ? JSON.stringify([
+        (active.activitySteps || []).length,
+        lastActStep?.id || '', lastActStep?.label || '', lastActStep?.status || '',
+        (active.liveFindings || []).length,
+        (active.liveIllustrations || []).map((c) => c.id),
+      ]) : '';
+      const activeSig = active ? `${liveWorkSig}:${activitySig}:${(active.progressNotes || []).length}:${active.text}` : '';
       const rebuilt = st.feedItems !== lastFeedItems || interactiveKey !== lastInteractiveKey;
 
       if (rebuilt) {
