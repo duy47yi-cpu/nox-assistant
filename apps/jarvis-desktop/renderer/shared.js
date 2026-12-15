@@ -187,7 +187,7 @@
     ram_trim: 'Очистка оперативной памяти',
     calendar_upcoming: 'Предстоящие встречи',
     calendar_briefing: 'Утренняя сводка на сегодня',
-    web_check_claims: 'Проверка утверждений по источникам',
+    web_check_claims: 'Проверка фактов и цитат по источникам',
     command_create: 'Новая команда',
     command_build: 'Сценарий по описанию',
     command_list: 'Список команд',

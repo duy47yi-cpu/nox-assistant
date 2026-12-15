@@ -6,6 +6,8 @@
 const { randomUUID } = require('crypto');
 const path = require('path');
 const { checkEffect } = require('../agent/effects');
+const { createIdempotencyGuard } = require('../agent/orchestrator');
+const { createApprovalSnapshot, authorizeExecution } = require('../policy/exec-gate');
 const {
   maskArgsForJournal,
   checkSteps,
@@ -128,7 +130,9 @@ function resolveRunnableStep(step) {
 
 // Выполняет один шаг. Всегда пишет журнал и tool_result, ровно один раз.
 async function runStep(cmd, step, deps) {
-  const { tools, policy, journal, workspace, mode, signal, approvals } = deps;
+  const { tools, policy, journal, workspace, signal, approvals } = deps;
+  const currentMode = () => (typeof deps.getMode === 'function' ? deps.getMode() : deps.mode);
+  const currentEpoch = () => (deps.policyEpoch && typeof deps.policyEpoch.current === 'function' ? deps.policyEpoch.current() : 0);
   const emit = typeof deps.emit === 'function' ? deps.emit : noop;
   const id = randomUUID();
   const { name, args } = resolveRunnableStep(step);
@@ -144,7 +148,7 @@ async function runStep(cmd, step, deps) {
     finished = true;
     // В журнал — копия аргументов без секретов (пароль, токен, ключ), форма и длины сохраняются.
     if (journal && typeof journal.append === 'function') {
-      journal.append({ tool: name, args: maskArgsForJournal(name, args), risk, mode, decision, ok, summary, source: 'command', command: cmd.id, verified, evidence });
+      journal.append({ tool: name, args: maskArgsForJournal(name, args), risk, mode: currentMode(), decision, ok, summary, source: 'command', command: cmd.id, verified, evidence });
     }
     const check = verified ? { verified, evidence: evidence || '' } : {};
     emit({ type: 'tool_result', id, name, ok, summary, ...check });
@@ -155,6 +159,9 @@ async function runStep(cmd, step, deps) {
   };
 
   if (signal && signal.aborted) return finish('reject', false, 'отменено');
+  if (deps.stop && typeof deps.stop.isStopped === 'function' && deps.stop.isStopped()) {
+    return finish('reject', false, 'остановлено: аварийный стоп');
+  }
   if (isForbidden(name)) return finish('deny', false, FORBIDDEN_SUMMARY);
   if (deps.blockAutonomyTools && (DANGEROUS_TOOLS.has(name) || excludedFromAutonomy(name))) {
     return finish('deny', false, 'недоступно для автоматического запуска', 'deny');
@@ -164,64 +171,135 @@ async function runStep(cmd, step, deps) {
   if (!tool) return finish('deny', false, `неизвестный инструмент: ${name}`);
   risk = tool.risk;
 
+  const props = tool.parameters && tool.parameters.properties;
+  const hasPathParam = Boolean(props && (props.path || (props.from && props.to)));
+  const buildPolicyInput = () => ({
+    mode: currentMode(),
+    name: tool.name,
+    risk: tool.risk,
+    args,
+    workspace,
+    ownerText: typeof deps.ownerText === 'string' ? deps.ownerText : '',
+    ownerCommand: (deps.forceOwnerFalse === true || Boolean(cmd && (cmd.origin === 'ai' || cmd.origin === 'model'))) ? false : deps.ownerCommand === true,
+    localFast: (deps.forceOwnerFalse === true || Boolean(cmd && (cmd.origin === 'ai' || cmd.origin === 'model'))) ? false : deps.localFast === true,
+    source: tool.source,
+    ownerAllowed: typeof tool.ownerAllowed === 'function' && tool.ownerAllowed(args) === true,
+    sessionAllow: new Set(),
+    hasPathParam,
+  });
+
+  if (deps.idempotency && typeof deps.idempotency.check === 'function') {
+    const preDup = deps.idempotency.check(deps.runScopeId || cmd.id || 'cmd', tool.name, args, tool.source);
+    if (preDup.duplicate) return finish('deny', false, preDup.reason, 'deny');
+  }
+
   let verdict;
   try {
-    verdict = policy.decide({
-      mode,
-      name: tool.name,
-      risk: tool.risk,
-      args,
-      workspace,
-      ownerText: typeof deps.ownerText === 'string' ? deps.ownerText : '',
-      ownerCommand: (deps.forceOwnerFalse === true || Boolean(cmd && (cmd.origin === 'ai' || cmd.origin === 'model'))) ? false : deps.ownerCommand === true,
-      localFast: (deps.forceOwnerFalse === true || Boolean(cmd && (cmd.origin === 'ai' || cmd.origin === 'model'))) ? false : deps.localFast === true,
-      source: tool.source,
-      ownerAllowed: typeof tool.ownerAllowed === 'function' && tool.ownerAllowed(args) === true,
-      sessionAllow: new Set(),
-      hasPathParam: Boolean(tool.parameters && tool.parameters.properties && tool.parameters.properties.path),
-    });
+    verdict = policy.decide(buildPolicyInput());
   } catch {
     verdict = 'deny'; // сбой политики = отказ по умолчанию
   }
   if (!VERDICTS.has(verdict)) verdict = 'deny';
 
   let decision = verdict;
+  let approvalToken;
+  let approvalMeta = null;
   if (verdict === 'deny') return finish('deny', false, 'отклонено', verdict);
   if (verdict === 'ask') {
+    let approvalDetail = '';
+    if (typeof tool.prepareApproval === 'function') {
+      try {
+        const prepared = await tool.prepareApproval(args, signal);
+        approvalToken = prepared && prepared.token;
+        approvalDetail = (prepared && prepared.detail) || '';
+      } catch (err) {
+        return finish('deny', false, errText(err), 'deny');
+      }
+    }
+    const modeAtAsk = currentMode();
+    const epochAtAsk = currentEpoch();
+    const snapshot = createApprovalSnapshot({
+      mode: modeAtAsk,
+      policyEpoch: epochAtAsk,
+      runId: deps.runScopeId || cmd.id || '',
+      toolName: tool.name,
+      args,
+    });
     const payload = {
       id,
       name: tool.name,
       args,
       risk: tool.risk,
-      reason: `команда «${commandLabel(cmd, tool)}»`,
+      mode: modeAtAsk,
+      policyEpoch: epochAtAsk,
+      reason: approvalDetail ? `команда «${commandLabel(cmd, tool)}». ${approvalDetail}` : `команда «${commandLabel(cmd, tool)}»`,
     };
     const answer = await askApproval(approvals, emit, payload, signal);
     if (signal && signal.aborted) return finish('reject', false, 'отменено', verdict);
     if (!ANSWERS.has(answer)) return finish('reject', false, 'отклонено', verdict);
     decision = answer;
+    approvalMeta = { decision: answer, snapshot };
   }
 
-  if (signal && signal.aborted) return finish('reject', false, 'отменено', verdict);
   if (started) return finish('reject', false, 'дублирующий запуск шага', verdict);
+  // Единый Execution Gate непосредственно перед tool.run(): перепроверяет стоп, режим,
+  // эпоху политики, актуальность подтверждения и атомарно захватывает идемпотентность.
+  const freshTool = tools.get(name);
+  const gate = authorizeExecution({
+    tool: freshTool,
+    name,
+    args,
+    signal,
+    stopSwitch: deps.stop || null,
+    decide: (input) => policy.decide(input),
+    policyInput: buildPolicyInput(),
+    approval: approvalMeta,
+    policyEpoch: currentEpoch(),
+    runId: deps.runScopeId || cmd.id || '',
+    idempotency: deps.idempotency ? { guard: deps.idempotency, scopeId: deps.runScopeId || cmd.id || 'cmd' } : null,
+  });
+  if (!gate.allowed) {
+    if (gate.resolution === 'stop') {
+      const stopMsg = (deps.stop && typeof deps.stop.isStopped === 'function' && deps.stop.isStopped())
+        ? 'остановлено: аварийный стоп'
+        : 'отменено';
+      return finish('reject', false, stopMsg, verdict);
+    }
+    return finish(gate.resolution === 'deny' ? 'deny' : 'reject', false, gate.reason || 'отклонено', gate.verdict || verdict);
+  }
+  decision = gate.resolution;
+
   started = true;
-  emit({ type: 'tool_start', id, name: tool.name, args: structuredClone(args), risk: tool.risk });
+  emit({ type: 'tool_start', id, name: freshTool.name, args: structuredClone(args), risk: freshTool.risk });
   let ok = false;
   let summary;
   try {
-    const ctx = { workspace, signal };
-    const result = await tool.run(args, ctx);
-    if (signal?.aborted) return finish('reject', false, 'остановлено', verdict);
-    if (deps.reportVerification && result?.ok && typeof tool.verify === 'function') {
+    const ctx = { workspace, signal, mode: currentMode(), ...(approvalToken !== undefined ? { approvalToken } : {}) };
+    const result = await freshTool.run(args, ctx);
+    if (signal?.aborted) {
+      if (deps.idempotency && gate.idemKey) deps.idempotency.commit(gate.idemKey, { ok: false, uncertain: true });
+      return finish('reject', false, 'остановлено', verdict);
+    }
+    if (deps.reportVerification && result?.ok && typeof freshTool.verify === 'function') {
       emit({ type: 'status', state: 'verifying', status: 'verifying' });
     }
-    const r = await checkEffect(tool, args, result, ctx);
-    if (signal?.aborted) return finish('reject', false, 'остановлено', verdict);
+    const r = await checkEffect(freshTool, args, result, ctx);
+    if (signal?.aborted) {
+      if (deps.idempotency && gate.idemKey) deps.idempotency.commit(gate.idemKey, { ok: false, uncertain: true });
+      return finish('reject', false, 'остановлено', verdict);
+    }
     verified = (r && r.verified) || null;
-    if (verified === 'confirmed' && typeof tool.verify === 'function') verifiedEffect = r;
+    if (verified === 'confirmed' && typeof freshTool.verify === 'function') verifiedEffect = r;
     evidence = (r && r.evidence) || null;
     ok = Boolean(r && r.ok) && verified !== 'failed';
     summary = String(r && r.summary != null ? r.summary : '');
+    if (deps.idempotency && gate.idemKey) {
+      deps.idempotency.commit(gate.idemKey, { ok, uncertain: verified === 'unknown', summary });
+    }
   } catch (err) {
+    if (deps.idempotency && gate.idemKey) {
+      deps.idempotency.commit(gate.idemKey, { ok: false, uncertain: true });
+    }
     if (signal?.aborted) return finish('reject', false, 'остановлено', verdict);
     ok = false;
     summary = `ошибка: ${errText(err)}`;
@@ -280,6 +358,10 @@ async function runCommand(cmd, deps = {}) {
   const isStoppedNow = () => Boolean(deps.stop && deps.stop.isStopped());
   const wasCancelled = () => Boolean(signal.aborted || isStoppedNow());
   const emit = typeof deps.emit === 'function' ? deps.emit : noop;
+  const runIdempotency = deps.idempotency && typeof deps.idempotency.acquire === 'function'
+    ? deps.idempotency
+    : createIdempotencyGuard();
+  const runScopeId = deps.runScopeId || `cmdrun:${randomUUID()}`;
 
   try {
     if (cmd.confirm === true && deps.approvals && typeof deps.approvals.ask === 'function') {
@@ -349,6 +431,8 @@ async function runCommand(cmd, deps = {}) {
         const stepDeps = {
           ...deps,
           signal,
+          idempotency: runIdempotency,
+          runScopeId,
           onStepOutcome: (meta, details) => {
             stepOutcomeMeta = meta;
             if (typeof deps.onStepOutcome === 'function') deps.onStepOutcome(meta, { ...details, step });

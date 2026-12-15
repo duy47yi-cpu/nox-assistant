@@ -1,0 +1,15 @@
+{
+  "suite": "unified-input-regression-comparison",
+  "files": 14,
+  "complete": 14,
+  "passedFiles": 0,
+  "failedFiles": 11,
+  "timedOutFiles": 3,
+  "counts": {
+    "tests": 120,
+    "pass": 91,
+    "fail": 29,
+    "cancelled": 0,
+    "skipped": 0
+  }
+}

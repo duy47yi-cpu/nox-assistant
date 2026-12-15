@@ -206,6 +206,8 @@ async function readStream(res, onDelta, call) {
   let finish = null;
   let buf = '';
   let ended = false;
+  let reasoningSignaled = false;
+  let answerSignaled = false;
   const line = (raw) => {
     if (!raw.startsWith('data:')) return;
     const data = raw.slice(5).trim();
@@ -222,10 +224,20 @@ async function readStream(res, onDelta, call) {
     if (!choice) return;
     if (choice.finish_reason) { ended = true; finish = choice.finish_reason; }
     const d = choice.delta || {};
-    if (d.reasoning_content) msg.reasoning_content += d.reasoning_content;
+    if (d.reasoning_content) {
+      msg.reasoning_content += d.reasoning_content;
+      if (!reasoningSignaled && call.onStreamEvent) {
+        reasoningSignaled = true;
+        call.onStreamEvent({ phase: 'reasoning' });
+      }
+    }
     if (d.content) {
       msg.content += d.content;
       call.emitted = true;
+      if (!answerSignaled && call.onStreamEvent) {
+        answerSignaled = true;
+        call.onStreamEvent({ phase: 'answering' });
+      }
       onDelta(d.content);
     }
     for (const tc of d.tool_calls || []) {
@@ -301,7 +313,7 @@ class DeepSeekClient {
   // beforeAttempt — проверка перед каждой HTTP-попыткой этого вызова (см. шапку файла); в запрос не уходит.
   // onDelta(text) — части текста ответа по мере прихода (поток). Без него запрос прежний. Провайдер без потока: части не придут, итог тот же.
   // У результата есть неперечислимое поле stats: замеры вызова для журнала ходов.
-  async chat({ messages, tools, signal, toolChoice, purpose, maxTokens, onUsage, beforeAttempt, onDelta, tier, thinking, levelFields } = {}) {
+  async chat({ messages, tools, signal, toolChoice, purpose, maxTokens, onUsage, beforeAttempt, onDelta, onStreamEvent, tier, thinking, levelFields } = {}) {
     if (!this.apiKey) throw codedError('no_key', 'Не задан ключ мозга (NOX_BRAIN_KEY)');
     if (signal && signal.aborted) throw abortError();
     const hasMaxTokens = maxTokens !== undefined && maxTokens !== null;
@@ -317,6 +329,7 @@ class DeepSeekClient {
       onUsage: typeof onUsage === 'function' ? onUsage : null,
       beforeAttempt: typeof beforeAttempt === 'function' ? beforeAttempt : null,
       onDelta: typeof onDelta === 'function' ? onDelta : null,
+      onStreamEvent: typeof onStreamEvent === 'function' ? onStreamEvent : null,
       emitted: false,
     };
     const body = { model: this.model, messages };

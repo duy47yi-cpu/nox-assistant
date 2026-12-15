@@ -215,10 +215,12 @@ class ScreenAgent extends Agent {
     this._dangerApprovalId = approvalId;
     const callId = call.id;
     const payload = {
-      // Разрешение имеет одноразовый ключ, отдельно связанный с действием, ходом и экземпляром агента.
+      // Разрешение имеет одноразовый ключ, отдельно связанный с действием, ходом, режимом и экземпляром агента.
       id: approvalId,
       approvalId,
       agentId: this._agentId,
+      mode: this.mode,
+      policyEpoch: this._policyEpoch.current(),
       callId,
       ...(this._runId ? { runId: this._runId } : {}),
       name: tool.name,
@@ -252,9 +254,10 @@ class ScreenAgent extends Agent {
   // Отказ владельца на опасном шаге: запоминаем и завершаем ход, шаг не выполняется и не повторяется.
   async _askApproval(tool, call, signal, info = {}) {
     if (this._preApproval && this._preApproval.callId === call.id) {
-      const { decision, outcome } = this._preApproval;
+      const { decision, outcome, snapshot } = this._preApproval;
       this._preApproval = null;
       this._approvalOutcome = outcome || '';
+      if (snapshot) call._approvalSnapshot = snapshot;
       return decision;
     }
     const danger = isDangerousStep(tool.name, call.args, { typed: this._typed });
@@ -366,14 +369,16 @@ class ScreenAgent extends Agent {
           this._preApproval = { callId: call.id, decision: 'deny', outcome: '' };
           return true;
         }
+        const preSnapshot = this._makeApprovalSnapshot(tool, call.args);
         pendingApprovalPromise = this._askApproval(tool, call, ctx.signal, {
           step: stepPayload.index,
           target: stepPayload.target,
           startedAt: this._startedAt,
+          snapshot: preSnapshot,
         });
         const decision = await pendingApprovalPromise;
         pendingApprovalPromise = null;
-        this._preApproval = { callId: call.id, decision, outcome: this._approvalOutcome };
+        this._preApproval = { callId: call.id, decision, outcome: this._approvalOutcome, snapshot: preSnapshot };
         if (decision === 'reject') {
           rejectedCall = { call, tool, step: stepPayload.index };
           return false;
@@ -564,6 +569,7 @@ class ScreenAgent extends Agent {
 
   // Переднее окно: автоснимок не должен показывать модели чужую почту или банк (F-3).
   async _frontWindow() {
+    if (this._stopped() || (this._controller && this._controller.signal.aborted)) return null;
     const tool = this.tools.get('ui_windows');
     if (!tool) return null;
     try {

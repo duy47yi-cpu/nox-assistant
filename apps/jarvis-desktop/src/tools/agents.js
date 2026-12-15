@@ -50,7 +50,7 @@ function resultsFrom(history) {
 
 function parallelAgentTools({
   brain, buildTools, policy, approvals, journal = { append() {} }, emit = null, getMode = () => 'ask', stop = null,
-  pool = new Set(),
+  pool = new Set(), policyEpoch = null, idempotency = null,
 } = {}) {
   if (!brain || typeof brain.chat !== 'function') throw new Error('нужна модель для рабочих агентов');
   if (typeof buildTools !== 'function') throw new Error('нужен набор инструментов рабочих агентов');
@@ -110,6 +110,8 @@ function parallelAgentTools({
           journal: { append: (entry) => journal.append({ ...entry, workerRole: item.role }) },
           mode: getMode(),
           workspace: ctx.workspace, systemPrompt: prompt, stop, maxSteps: 6, maxContext: 24,
+          policyEpoch,
+          idempotency,
           emit: (event) => {
             if (event.type === 'approval_request') {
               if (typeof emit === 'function') emit({ ...event, reason: `Рабочая роль «${role.title}»: ${event.reason || 'нужно подтверждение'}` });

@@ -2689,6 +2689,32 @@ html[data-motion="off"] .ae-orb-stage * {
   font-weight: 500;
   color: var(--text);
 }
+.ae-activity-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ae-activity-head-right {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.ae-activity-head[data-status="waiting"] .ae-activity-ico,
+.ae-activity-head[data-status="waiting"] .ae-step-dot {
+  color: var(--warn);
+}
+.ae-activity-head[data-status="failed"] .ae-activity-ico,
+.ae-activity-head[data-status="failed"] .ae-step-dot {
+  color: var(--err);
+}
+.ae-activity-head[data-status="cancelled"] .ae-activity-ico,
+.ae-activity-head[data-status="cancelled"] .ae-step-dot {
+  color: var(--text-3);
+}
 .ae-activity-ico {
   width: 16px;
   height: 16px;
@@ -2758,6 +2784,8 @@ html[data-motion="off"] .ae-orb-stage * {
 }
 .ae-activity-item-ico { width: 13px; height: 13px; flex: 0 0 auto; color: var(--text-3); }
 .ae-activity-fold-item[data-status="failed"] .ae-activity-item-ico { color: var(--err); }
+.ae-activity-fold-item[data-status="waiting"] .ae-activity-item-ico { color: var(--warn); }
+.ae-activity-fold-item[data-status="cancelled"] .ae-activity-item-ico { color: var(--text-3); }
 
 /* Bento / Strip галерея изображений (только локальные data: миниатюры) */
 .ae-gallery {

@@ -1,0 +1,15 @@
+{
+  "suite": "unified-release-regression-retest",
+  "files": 14,
+  "complete": 14,
+  "passedFiles": 3,
+  "failedFiles": 10,
+  "timedOutFiles": 1,
+  "counts": {
+    "tests": 124,
+    "pass": 94,
+    "fail": 30,
+    "cancelled": 0,
+    "skipped": 0
+  }
+}

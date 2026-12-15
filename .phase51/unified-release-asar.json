@@ -1,0 +1,14 @@
+{
+  "entries": 944,
+  "sourceMatches": 251,
+  "unpacked": true,
+  "bridge": true,
+  "sha256": {
+    "electron.exe": "61f45e6f522c666c6156222680712870b38f3a4acbd2e847b987f53ddb613544",
+    "resources/app.asar": "af83569a15bf377392b02cfd6231088b47a00a5d6fec4ffc3b5804bb4e23e3c6",
+    "START_NOX.cmd": "86e7bc4465336a2cf201e758cda350e4f37faa24ebc354f00b2625f8be4dec2e",
+    "START_NOX_PROVIDER.cmd": "8993b221831976788ee52f393fda0e5cc1189bc2d32eae6918f0920db399d4cb",
+    "START_NOX_XINGCHI.cmd": "818f0b740258afc9c311fcb7cd9f2050f0783a3cf514aac73d87a86d872ed896",
+    "launch-provider.ps1": "b99fff8b1b31e0090e07dc8641ef69970c8a265d0a5e1439f08beaedb7522e2d"
+  }
+}

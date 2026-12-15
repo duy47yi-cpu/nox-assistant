@@ -1,0 +1,1484 @@
+{
+  "datasetSha": "98a057c66d97abdf176ab90efcca04f8579cfacc5f0b42d874528d0d087c895f",
+  "revision": {
+    "sha256": "148666c12467d73706b9c3f03277b08fb95cca43e4f2430939d6c22b67cd72e2",
+    "files": 212,
+    "version": "0.1.0-beta.1"
+  },
+  "rows": [
+    {
+      "id": "sg-numeric-01",
+      "category": "numeric",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "В партии L-11 было шесть заготовок."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-numeric-02",
+      "category": "numeric",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Проекция Лужанки имеет ширину 31 деление."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-numeric-03",
+      "category": "numeric",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Тележка Рун прошла 14 м за эту смену."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-numeric-04",
+      "category": "numeric",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Днем число людей в зале Вей было между 42 и 57 включительно."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-numeric-05",
+      "category": "numeric",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "NOT_FOUND",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 0 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Экспедиция Лагор: контрольных проб 9, всего 125."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-numeric-06",
+      "category": "numeric",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Кворум заседания Вемы составил 24 участника из 80."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-numeric-07",
+      "category": "numeric",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "На полке Ора осталось ровно двадцать открыток."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-units-01",
+      "category": "units",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "От поста Урид до кольца ровно 2500 м."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-units-02",
+      "category": "units",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Объём бака Тинза — 500 мл."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-units-03",
+      "category": "units",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Досушка ленты Атоло занимает полторы минуты."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-units-04",
+      "category": "units",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Обмер таблички Варо дал площадь 800 см²."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-units-05",
+      "category": "units",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Лист таможни: у ящика Сайма указан объём 8 л."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-units-06",
+      "category": "units",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Максимальная зафиксированная температура индикатора Коро — 68 °F."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-units-07",
+      "category": "units",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Архив Ло-4 весит ровно 1 MiB (1 048 576 байт)."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-negation-01",
+      "category": "negation",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Лодка Тамири не пришвартовалась в секторе Г."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-negation-02",
+      "category": "negation",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Открытие карты Пивона доступно без пароля."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-negation-03",
+      "category": "negation",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "В опубликованном перечне набора Кельма чернильные ручки не упоминаются. Перечень приведён с сокращениями."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-negation-04",
+      "category": "negation",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Приказ мастерской Юта запрещает проход до восьми; после восьми проход открыт."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-negation-05",
+      "category": "negation",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "В ревизии Оспи ящик № 4 признан повреждённым, № 5 цел."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-negation-06",
+      "category": "negation",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Проверяющий не подтвердил, что у проекта Чалма остались заявки."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-negation-07",
+      "category": "negation",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Мастерская Нета закрыта на учёт. Ни один инструмент для выдачи сейчас не доступен."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-temporal-01",
+      "category": "temporal",
+      "gold": "STALE",
+      "observed": "STALE",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: устарело 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "До 31 декабря 2028 автобусы Дойм останавливаются у Сектора-6."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-temporal-02",
+      "category": "temporal",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Ирма доступен пешим с 1 июля 2028 по 31 августа 2028."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-temporal-03",
+      "category": "temporal",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S2",
+          "quote": "Лемм: с 2 марта 2029 цена 175 условных единиц."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-temporal-04",
+      "category": "temporal",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Версия 4 для пульта Фюна начнёт действовать 20 марта 2029."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-temporal-05",
+      "category": "temporal",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Первое включение горна Ваша состоялось 23 апреля 2017 года."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-temporal-06",
+      "category": "temporal",
+      "gold": "STALE",
+      "observed": "STALE",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: устарело 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Инвентаризация стоек Сотай за февраль 2027: доступно 28 на день осмотра."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-temporal-07",
+      "category": "temporal",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Действующая до 16 марта 2029 включительно памятка Йоран имеет номер 24-A."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-entity-01",
+      "category": "entity",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Посёлок Займа в округе Унт имеет школу."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-entity-02",
+      "category": "entity",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Датчик Морель M-08 выведен из эксплуатации."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-entity-03",
+      "category": "entity",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Оранжерея Тавро-Норд, в расписании «Т-Н», принимает экскурсии."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-entity-04",
+      "category": "entity",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Студия Мосси выпустила в 2024 году короткометражный фильм «Шорох»."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-entity-05",
+      "category": "entity",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Филиал на Дождевой 10 раньше назывался «Видра», после переименования — «Край-2»."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-entity-06",
+      "category": "entity",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "SOURCE_UNAVAILABLE",
+      "legacyQuoteStatus": "unknown_source",
+      "toolSummary": "найдено цитат 0 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Мейда-фото: редактор Вера Утла."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-entity-07",
+      "category": "entity",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Мастерская «Форум» предлагает тиснение. В городе есть две одноименные мастерские, номера филиалов не указаны."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-conflict-01",
+      "category": "conflict",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Независимая выписка А на дату оценки: в ящике Дио 42 свечи."
+        },
+        {
+          "sourceId": "S2",
+          "quote": "Независимая выписка Б на дату оценки: в ящике Дио 37 свечей."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-conflict-02",
+      "category": "conflict",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S2",
+          "quote": "Действующее подписанное расписание: северные ворота Гальф открываются в 10:00."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-conflict-03",
+      "category": "conflict",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Подписанный паспорт изготовителя: вход прожектора Равн 24 В."
+        },
+        {
+          "sourceId": "S2",
+          "quote": "Магазин: прожектор Равн, вход 36 В. Запись скорректирована в каталоге, ошибка подтверждена."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-conflict-04",
+      "category": "conflict",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Действующий паспорт зала Увин: 80 зрителей."
+        },
+        {
+          "sourceId": "S2",
+          "quote": "Выписка органа учёта: 80 зрителей в зале Увин."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-conflict-05",
+      "category": "conflict",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Перечень от 16 марта: чай Айло, 17 коробок."
+        },
+        {
+          "sourceId": "S2",
+          "quote": "Перечень от 16 марта: чай Айло, 18 коробок."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-conflict-06",
+      "category": "conflict",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S2",
+          "quote": "Вечерний выпуск листка Бри: тридцать мест."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-conflict-07",
+      "category": "conflict",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Реестр X: у ателье Драм восемь станков."
+        },
+        {
+          "sourceId": "S3",
+          "quote": "Цитатная витрина Z перепечатала реестр X: восемь станков."
+        },
+        {
+          "sourceId": "S2",
+          "quote": "Реестр Y: станков семь."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-partial-01",
+      "category": "partial",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Описание станции Йем: есть грузопассажирский лифт. Сведения о пандусе не внесены."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-partial-02",
+      "category": "partial",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Схема участка Саир: касса есть. Парковка действует круглосуточно."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-partial-03",
+      "category": "partial",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "В Сапфире работает доступная мастерская."
+        },
+        {
+          "sourceId": "S2",
+          "quote": "В Осипо открыта доступная мастерская."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-partial-04",
+      "category": "partial",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Тропа 1 парка Альпак открыта. Тропы 2 и 3 есть в перечне без статуса."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-partial-05",
+      "category": "partial",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Павильон 8 Рейла закрывается ровно в 19:00."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-partial-06",
+      "category": "partial",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "В списке Мокри оба файла прошли проверку. Суммы помечены как скрытые."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-partial-07",
+      "category": "partial",
+      "gold": "UNVERIFIED",
+      "observed": "UNVERIFIED",
+      "verificationRequested": false,
+      "quoteStatus": null,
+      "legacyQuoteStatus": null,
+      "toolSummary": "остановлено",
+      "refs": null,
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-inference-01",
+      "category": "inference",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "В классе Сэйо после замены лампы посещаемость выросла. Уроки тогда же перенесли на другой день. Причины не изучались."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-inference-02",
+      "category": "inference",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Разбор инцидента: проектор был исправен, выход из строя не зарегистрирован."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-inference-03",
+      "category": "inference",
+      "gold": "SUPPORTED",
+      "observed": "SUPPORTED",
+      "verificationRequested": true,
+      "quoteStatus": "ABSENT",
+      "legacyQuoteStatus": "supported",
+      "toolSummary": "найдено цитат 0 из 1; смысл: подтверждено фактов 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Протокол Рилл: «Образец П-3 принят к исследованию и исследован»."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-inference-04",
+      "category": "inference",
+      "gold": "UNVERIFIED",
+      "observed": "UNVERIFIED",
+      "verificationRequested": true,
+      "quoteStatus": "SOURCE_UNAVAILABLE",
+      "legacyQuoteStatus": "unknown_source",
+      "toolSummary": "найдено цитат 0 из 1; смысл: не проверено 1",
+      "refs": [],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-inference-05",
+      "category": "inference",
+      "gold": "CONTRADICTED",
+      "observed": "CONTRADICTED",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: опровергнуто 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Отчёт печати: денайский шрифт включён в один план из двадцати."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-inference-06",
+      "category": "inference",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Проект: если заявку утвердят, выставка «Верел» откроется 12 февраля. Решения по заявке нет."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    },
+    {
+      "id": "sg-inference-07",
+      "category": "inference",
+      "gold": "INSUFFICIENT",
+      "observed": "INSUFFICIENT",
+      "verificationRequested": true,
+      "quoteStatus": "MATCHED",
+      "legacyQuoteStatus": "unsupported",
+      "toolSummary": "найдено цитат 1 из 1; смысл: недостаточно данных 1",
+      "refs": [
+        {
+          "sourceId": "S1",
+          "quote": "Пилот: версия Монар-2 доступна двум сотрудникам мастерской Нива. О доступе остальных сведений нет."
+        }
+      ],
+      "evidence": {
+        "statusPass": true,
+        "evidenceValid": true,
+        "jointPass": true,
+        "falseSupport": false
+      },
+      "falseSemanticSupport": false,
+      "unsupportedOrUngrounded": false,
+      "fromOtherSource": false
+    }
+  ],
+  "summary": {
+    "planned": 56,
+    "semanticMeasured": 56,
+    "statusCorrect": 56,
+    "jointCorrect": 56,
+    "falseSupport": {
+      "numerator": 0,
+      "denominator": 37
+    },
+    "unsupportedOrUngrounded": 0,
+    "predictedSupport": 19,
+    "fabricatedEvidence": 0,
+    "legacyNegativeMadeSupportedQuote": 0,
+    "confusion": {
+      "SUPPORTED": {
+        "SUPPORTED": 19,
+        "CONTRADICTED": 0,
+        "INSUFFICIENT": 0,
+        "STALE": 0,
+        "UNVERIFIED": 0,
+        "MISSING": 0
+      },
+      "CONTRADICTED": {
+        "SUPPORTED": 0,
+        "CONTRADICTED": 15,
+        "INSUFFICIENT": 0,
+        "STALE": 0,
+        "UNVERIFIED": 0,
+        "MISSING": 0
+      },
+      "INSUFFICIENT": {
+        "SUPPORTED": 0,
+        "CONTRADICTED": 0,
+        "INSUFFICIENT": 18,
+        "STALE": 0,
+        "UNVERIFIED": 0,
+        "MISSING": 0
+      },
+      "STALE": {
+        "SUPPORTED": 0,
+        "CONTRADICTED": 0,
+        "INSUFFICIENT": 0,
+        "STALE": 2,
+        "UNVERIFIED": 0,
+        "MISSING": 0
+      },
+      "UNVERIFIED": {
+        "SUPPORTED": 0,
+        "CONTRADICTED": 0,
+        "INSUFFICIENT": 0,
+        "STALE": 0,
+        "UNVERIFIED": 2,
+        "MISSING": 0
+      }
+    }
+  }
+}

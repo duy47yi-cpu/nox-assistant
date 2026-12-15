@@ -135,6 +135,8 @@ class WorkspaceChat {
       workspace: space.root, history: chats.active().history, systemPrompt: prompt,
       clock: this.options.clock, turnsLog: this.options.turnsLog, maxSteps: 24, stream: true, turnDeadlineMs: this.options.turnDeadlineMs || 0,
       plans: this.options.plans, chatReplies: true, illustrator: this.options.illustrator,
+      policyEpoch: this.options.policyEpoch || null,
+      idempotency: this.options.idempotency || null,
       // План пространства: активный чат этой сессии и само пространство. Чат может смениться — берём текущий.
       chatId: () => this.session.chats.list().activeId,
       workspaceId: space.id,

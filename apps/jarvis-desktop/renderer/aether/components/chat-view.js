@@ -758,8 +758,12 @@
         if (latest) {
           const head = document.createElement('div');
           head.className = 'ae-activity-head';
-          head.dataset.status = latest.status || 'running';
-          head.append(icon(latest.icon || 'search', 'ae-activity-ico'));
+          const headStatus = latest.status || 'running';
+          head.dataset.status = headStatus;
+          const dot = document.createElement('span');
+          dot.className = 'ae-step-dot';
+          dot.setAttribute('aria-hidden', 'true');
+          head.append(dot, icon(latest.icon || 'search', 'ae-activity-ico'));
           const lbl = document.createElement('span');
           lbl.className = 'ae-activity-label';
           lbl.textContent = scrub(latest.label || 'Работаю…');
@@ -775,7 +779,7 @@
             elapsed.textContent = elapsedLabel(elapsedMs);
             right.append(elapsed);
           }
-          if (liveWork) {
+          if (liveWork || isActive) {
             const stop = document.createElement('button');
             stop.type = 'button';
             stop.className = 'ae-btn ae-btn-ghost ae-live-stop';
@@ -798,7 +802,7 @@
           if (right.children.length) head.append(right);
 
           box.append(head);
-          if (latest.detail) {
+          if (latest.detail && !String(latest.label || '').includes(latest.detail)) {
             const det = document.createElement('div');
             det.className = 'ae-activity-sub';
             det.textContent = scrub(latest.detail);
@@ -835,16 +839,19 @@
       const summary = document.createElement('summary');
       summary.className = 'ae-activity-fold-summary';
       const isSearch = item.route === 'SEARCH' || steps.some((s) => s.kind === 'search.started' || s.kind === 'search.results');
+      const isFailed = !item.cancelled && (item.workStatus === 'failed' || steps.some((s) => s.status === 'failed'));
       const lead = item.cancelled
         ? 'Остановлено'
-        : isSearch
-          ? 'Поиск завершён'
-          : 'Готово';
+        : isFailed
+          ? 'Завершено с ошибкой'
+          : isSearch
+            ? 'Поиск завершён'
+            : 'Готово';
       const n = steps.length;
       const word = countLabel(n, { one: 'этап', few: 'этапа', many: 'этапов' });
       const timePart = Number.isFinite(item.workElapsedMs) ? ` · ${elapsedLabel(item.workElapsedMs)}` : '';
       summary.append(
-        icon(item.cancelled ? 'alert' : 'checkCircle', 'ae-activity-done-ico'),
+        icon((item.cancelled || isFailed) ? 'alert' : 'checkCircle', 'ae-activity-done-ico'),
         (() => { const s = document.createElement('span'); s.textContent = `${lead} · ${word}${timePart}`; return s; })(),
         icon('chevronDown', 'ae-process-chev'),
       );
@@ -856,7 +863,9 @@
         li.dataset.status = st.status || 'done';
         li.append(icon(st.icon || 'check', 'ae-activity-item-ico'));
         const txt = document.createElement('span');
-        txt.textContent = st.detail ? `${scrub(st.label)} — ${scrub(st.detail)}` : scrub(st.label);
+        const cleanLbl = scrub(st.label);
+        const cleanDet = st.detail ? scrub(st.detail) : '';
+        txt.textContent = (cleanDet && !cleanLbl.includes(cleanDet)) ? `${cleanLbl} — ${cleanDet}` : cleanLbl;
         li.append(txt);
         list.append(li);
       }

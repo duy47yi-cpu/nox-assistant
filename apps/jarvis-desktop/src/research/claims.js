@@ -15,6 +15,8 @@ const MAX_SOURCE_URL = 2048;
 const MAX_SOURCE_TITLE = 300;
 const MAX_EVIDENCE_CHARS = 200;
 const EVIDENCE_PAD = 60; // сколько символов текста показать вокруг цитаты
+const VALID_AUTHORITIES = new Set(['governing', 'equal', 'draft', 'withdrawn']);
+const CALENDAR_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // researchId → { researchId, sources: [{ id, url, title, text, read }], at, chars }
 const bundles = new Map();
@@ -91,13 +93,20 @@ function sanitizeSources(rawSources) {
     seen.add(key);
     const text = cut(asText(raw.text), Math.min(MAX_SOURCE_CHARS, Math.max(0, left)));
     left -= text.length;
-    sources.push({
+    const entry = {
       id,
       url: cut(asText(raw.url), MAX_SOURCE_URL),
       title: cut(asText(raw.title), MAX_SOURCE_TITLE),
       text,
-      read: text.length > 0,
-    });
+      read: raw.read === false ? false : text.length > 0,
+    };
+    if (typeof raw.publishedAt === 'string' && CALENDAR_DATE_RE.test(raw.publishedAt.trim())) entry.publishedAt = raw.publishedAt.trim();
+    if (typeof raw.validFrom === 'string' && CALENDAR_DATE_RE.test(raw.validFrom.trim())) entry.validFrom = raw.validFrom.trim();
+    if (typeof raw.validTo === 'string' && CALENDAR_DATE_RE.test(raw.validTo.trim())) entry.validTo = raw.validTo.trim();
+    if (typeof raw.authority === 'string' && VALID_AUTHORITIES.has(raw.authority.trim())) entry.authority = raw.authority.trim();
+    if (typeof raw.readError === 'string' && raw.readError.trim()) entry.readError = cut(raw.readError.trim(), 120);
+    if (typeof raw.fetchedAt === 'string' && raw.fetchedAt.trim()) entry.fetchedAt = cut(raw.fetchedAt.trim(), 64);
+    sources.push(entry);
   }
   return sources;
 }
@@ -212,8 +221,9 @@ function fragmentAround(original, map, index, length) {
 }
 
 // Чистая проверка: bundle не меняется, время и реестр не используются.
-// Возвращает по каждому утверждению { text, status, source, evidence }.
-// Статусы: supported | unsupported | no_quote | unknown_source.
+// Возвращает по каждому утверждению { text, status, quoteStatus, source, evidence, span? }.
+// Статусы совместимости: supported | unsupported | no_quote | unknown_source.
+// Машинные статусы цитаты: MATCHED | NOT_FOUND | ABSENT | SOURCE_UNAVAILABLE.
 function checkClaims(bundle, claims) {
   const sources = sourceMap(bundle);
   const normalized = new Map(); // ID источника → { source, norm, map }
@@ -229,11 +239,23 @@ function checkClaims(bundle, claims) {
     const text = asText(claim && claim.text).trim();
     const quote = normalize(claim && claim.quote);
     if (!quote) {
-      return { text, status: 'no_quote', source: null, evidence: 'цитата не указана — подтвердить нельзя' };
+      return {
+        text,
+        status: 'no_quote',
+        quoteStatus: 'ABSENT',
+        source: null,
+        evidence: 'цитата не указана — подтвердить нельзя',
+      };
     }
     const cited = citedIds(claim);
     if (cited.length === 0) {
-      return { text, status: 'unknown_source', source: null, evidence: 'источники не указаны — сравнивать не с чем' };
+      return {
+        text,
+        status: 'unknown_source',
+        quoteStatus: 'SOURCE_UNAVAILABLE',
+        source: null,
+        evidence: 'источники не указаны — сравнивать не с чем',
+      };
     }
     const missing = cited.filter((key) => !sources.has(key));
     const unread = cited.filter((key) => sources.has(key) && !isReadSource(sources.get(key)));
@@ -241,21 +263,37 @@ function checkClaims(bundle, claims) {
       const parts = [];
       if (missing.length > 0) parts.push(`в наборе нет: ${missing.join(', ')}`);
       if (unread.length > 0) parts.push(`не прочитаны: ${unread.map((key) => sources.get(key).id).join(', ')}`);
-      return { text, status: 'unknown_source', source: null, evidence: parts.join('; ') };
+      return {
+        text,
+        status: 'unknown_source',
+        quoteStatus: 'SOURCE_UNAVAILABLE',
+        source: null,
+        evidence: parts.join('; '),
+      };
     }
     for (const key of cited) {
       const { source, norm, map } = pick(key);
       const index = norm.indexOf(quote);
       if (index < 0) continue;
+      const start = map[index];
+      const end = map[index + quote.length - 1] + 1;
       return {
         text,
         status: 'supported',
+        quoteStatus: 'MATCHED',
         source: source.id,
+        span: { start, end, quote: source.text.slice(start, end) },
         evidence: `${source.id}: «${fragmentAround(source.text, map, index, quote.length)}»`,
       };
     }
     const listed = cited.map((key) => sources.get(key).id).join(', ');
-    return { text, status: 'unsupported', source: null, evidence: `дословная цитата не найдена в ${listed}; возможно, это пересказ` };
+    return {
+      text,
+      status: 'unsupported',
+      quoteStatus: 'NOT_FOUND',
+      source: null,
+      evidence: `дословная цитата не найдена в ${listed}; возможно, это пересказ`,
+    };
   });
 }
 

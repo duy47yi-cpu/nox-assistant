@@ -1,0 +1,7 @@
+{"name":"tests\\study-inbox.test.js","code":1,"signal":null,"timedOut":false,"ms":2201,"counts":{"tests":1,"pass":0,"fail":1,"cancelled":0,"skipped":0},"log":"7.log"}
+{"name":"tests\\security-audit-2026-11-14.test.js","code":1,"signal":null,"timedOut":false,"ms":2612,"counts":{"tests":3,"pass":1,"fail":2,"cancelled":0,"skipped":0},"log":"6.log"}
+{"name":"tests\\link-security-regression.test.js","code":1,"signal":null,"timedOut":false,"ms":3109,"counts":{"tests":9,"pass":1,"fail":8,"cancelled":0,"skipped":0},"log":"5.log"}
+{"name":"server.test.js","code":1,"signal":null,"timedOut":false,"ms":3257,"counts":{"tests":17,"pass":1,"fail":16,"cancelled":0,"skipped":0},"log":"2.log"}
+{"name":"server-account.test.js","code":1,"signal":null,"timedOut":false,"ms":3560,"counts":{"tests":15,"pass":1,"fail":14,"cancelled":0,"skipped":0},"log":"1.log"}
+{"name":"tests\\link-relay.test.js","code":1,"signal":null,"timedOut":false,"ms":3773,"counts":{"tests":10,"pass":0,"fail":10,"cancelled":0,"skipped":0},"log":"3.log"}
+{"name":"tests\\link-remediation-round2.test.js","code":1,"signal":null,"timedOut":false,"ms":3942,"counts":{"tests":4,"pass":1,"fail":3,"cancelled":0,"skipped":0},"log":"4.log"}

@@ -103,7 +103,26 @@ class ApprovalBroker {
   // ответ не принимается, причина — closedReason(id).
   respond(id, decision) {
     if (!DECISIONS.has(decision)) throw new TypeError(`неизвестное решение: ${decision}`);
+    const entry = this._pending.get(id);
+    if (!entry) return false;
+    if (entry.payload && Number.isFinite(entry.payload.autoCancelAt) && this._now() > entry.payload.autoCancelAt) {
+      this._autoCancel(id);
+      return false;
+    }
     return this._settle(id, decision);
+  }
+
+  // Отмена запросов по условию (например, всех подтверждений, выданных до смены режима).
+  cancelWhere(predicate, reason = 'подтверждение отменено') {
+    if (typeof predicate !== 'function') return [];
+    const ids = [];
+    for (const [id, entry] of this._pending.entries()) {
+      let match = false;
+      try { match = predicate(entry.payload, id) === true; } catch { match = false; }
+      if (match) ids.push(id);
+    }
+    for (const id of ids) this.cancel(id, reason);
+    return ids;
   }
 
   // Отмена одного запроса: ожидающий получает «отказ», поздний ответ владельца не принимается. true — запрос ждал.

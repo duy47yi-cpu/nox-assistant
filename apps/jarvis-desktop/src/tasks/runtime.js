@@ -33,6 +33,8 @@ const { readTasks, writeTasks } = require('./store');
 const { taskTools } = require('./tools');
 const { createExecutor } = require('./executor');
 const { checkEffect } = require('../agent/effects');
+const { createIdempotencyGuard } = require('../agent/orchestrator');
+const { authorizeExecution } = require('../policy/exec-gate');
 const { backgroundBrief } = require('../memory/store');
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -347,12 +349,17 @@ function createRuntime(opts = {}) {
 
   // ---- Инструменты и модель для исполнителя.
 
+  const taskIdempotency = createIdempotencyGuard();
+
   // Инструмент задачи — только для выполняющейся задачи с мандатом и только в его рамках (срок, имя, папки:
-  // checkTool). Исполнитель проверяет то же перед вызовом; здесь вторая линия: всё, что не разрешено, — отказ.
+  // checkTool). Исполнитель проверяет то же перед вызовом; здесь вторая линия через Execution Gate:
+  // отмена, аварийный стоп, актуальный мандат и защита от повторного необратимого действия.
   async function runTool(name, args, ctx = {}) {
     const taskId = ctx && typeof ctx.taskId === 'string' ? ctx.taskId : null;
     const task = taskId ? queue.get(taskId) : null;
     const shown = clip(name, 100);
+    if (stop && typeof stop.isStopped === 'function' && stop.isStopped()) return notOk('отказ: аварийный стоп');
+    if (ctx && ctx.signal && ctx.signal.aborted) return notOk('отказ: задача остановлена');
     if (!taskModel.hasMandate(task)) return notOk(`отказ: инструмент «${shown}» вне задачи с мандатом`);
     if (task.status !== 'running') return notOk(`отказ: задача не выполняется (${taskModel.humanStatus(task)})`);
     let space;
@@ -360,9 +367,32 @@ function createRuntime(opts = {}) {
     const verdict = mandates.checkTool(task.mandate, { name, args, resolve: space.resolve, now: clock() });
     if (!verdict.ok) return notOk(`отказ: ${verdict.reason}`);
     const tool = space.toolRegistry.get(name);
-    if (!tool || typeof tool.run !== 'function') return notOk(`отказ: инструмента «${shown}» нет`);
+    const gate = authorizeExecution({
+      tool,
+      name,
+      args,
+      allowedTools: new Set([...mandates.ALLOWED_TOOLS].filter((t) => !mandates.isHardBanned(t))),
+      signal: ctx && ctx.signal ? ctx.signal : null,
+      stopSwitch: stop,
+      decide: () => (mandates.checkTool(task.mandate, { name, args, resolve: space.resolve, now: clock() }).ok ? 'allow' : 'deny'),
+      policyInput: { name, args },
+      runId: taskId || 'task',
+      idempotency: { guard: taskIdempotency, scopeId: taskId || 'task' },
+    });
+    if (!gate.allowed) return notOk(`отказ: ${gate.reason}`);
     const toolCtx = { workspace: space.root, signal: ctx.signal, taskId };
-    return checkEffect(tool, args, await tool.run(args, toolCtx), toolCtx);
+    try {
+      const out = await checkEffect(tool, args, await tool.run(args, toolCtx), toolCtx);
+      taskIdempotency.commit(gate.idemKey, {
+        ok: Boolean(out && out.ok),
+        uncertain: Boolean(out && out.verified === 'unknown'),
+        summary: out ? out.summary : '',
+      });
+      return out;
+    } catch (err) {
+      taskIdempotency.commit(gate.idemKey, { ok: false, uncertain: true });
+      throw err;
+    }
   }
 
   // Описания для модели — только инструменты, разрешённые автономным задачам. Реестр читается при каждом вызове:

@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "outDir": "D:\\nox-release\\.phase51\\nox-experience-phase5.1\\portable-build\\NoxAssistant-Portable-5.1",
+  "exe": "D:\\nox-release\\.phase51\\nox-experience-phase5.1\\portable-build\\NoxAssistant-Portable-5.1\\electron.exe",
+  "asar": "D:\\nox-release\\.phase51\\nox-experience-phase5.1\\portable-build\\NoxAssistant-Portable-5.1\\resources\\app.asar",
+  "asarSizeMiB": 42.8,
+  "unpackedExists": true,
+  "bridgeExists": true,
+  "buildMs": 29659
+}

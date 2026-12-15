@@ -549,38 +549,83 @@
       return String(state.lastUserPhrase || '').trim();
     }
 
-    function ensureActiveTurn() {
-      if (!state.activeTurn) {
-        state.activeTurn = {
-          id: nextId('turn'),
-          runId: null,
-          route: null,
-          kind: 'assistant',
-          userPhrase: lastFeedUserPhrase(),
-          text: '',
-          progressNotes: [],
-          activitySteps: [],
-          seenActivityIds: new Set(),
-          lastActivitySeq: 0,
-          liveFindings: [],
-          liveIllustrations: [],
-          blocks: [],
-          actions: [],
-          actionsMap: new Map(),
-          sources: [],
-          detailsOpen: false,
-          startedAt: Date.now(),
-        };
-      } else if (!state.activeTurn.userPhrase) {
-        state.activeTurn.userPhrase = lastFeedUserPhrase();
+    const activeTurnsByChat = new Map();
+    const runChatMap = new Map();
+
+    function currentChatKey() {
+      return state.activeChatId || '__default__';
+    }
+
+    function bindRunToChat(runId, chatKey) {
+      const id = String(runId || '').trim();
+      const key = String(chatKey || '').trim();
+      if (!id || !key) return;
+      runChatMap.set(id, key);
+      if (runChatMap.size > 128) {
+        const oldest = runChatMap.keys().next().value;
+        if (oldest) runChatMap.delete(oldest);
       }
-      if (!Array.isArray(state.activeTurn.progressNotes)) state.activeTurn.progressNotes = [];
-      if (!Array.isArray(state.activeTurn.activitySteps)) state.activeTurn.activitySteps = [];
-      if (!(state.activeTurn.seenActivityIds instanceof Set)) state.activeTurn.seenActivityIds = new Set();
-      if (!Array.isArray(state.activeTurn.liveFindings)) state.activeTurn.liveFindings = [];
-      if (!Array.isArray(state.activeTurn.liveIllustrations)) state.activeTurn.liveIllustrations = [];
-      if (!Array.isArray(state.activeTurn.blocks)) state.activeTurn.blocks = [];
-      return state.activeTurn;
+    }
+
+    function resolveEventChatKey(ev) {
+      const explicit = ev?.chatId || ev?.event?.chatId;
+      const runId = ev?.runId || ev?.event?.taskId;
+      if (explicit) {
+        const key = String(explicit);
+        if (runId) bindRunToChat(runId, key);
+        return key;
+      }
+      if (runId && runChatMap.has(String(runId))) {
+        return runChatMap.get(String(runId));
+      }
+      return currentChatKey();
+    }
+
+    function createEmptyTurn(userPhrase = '') {
+      return {
+        id: nextId('turn'),
+        runId: null,
+        route: null,
+        kind: 'assistant',
+        userPhrase,
+        text: '',
+        progressNotes: [],
+        activitySteps: [],
+        seenActivityIds: new Set(),
+        lastActivitySeq: 0,
+        liveFindings: [],
+        liveIllustrations: [],
+        blocks: [],
+        actions: [],
+        actionsMap: new Map(),
+        sources: [],
+        detailsOpen: false,
+        startedAt: Date.now(),
+      };
+    }
+
+    function ensureTurnForChat(chatKey = currentChatKey()) {
+      const key = String(chatKey || '__default__');
+      const isCurrent = key === currentChatKey();
+      let turn = isCurrent ? state.activeTurn : activeTurnsByChat.get(key);
+      if (!turn) {
+        turn = createEmptyTurn(isCurrent ? lastFeedUserPhrase() : '');
+      } else if (isCurrent && !turn.userPhrase) {
+        turn.userPhrase = lastFeedUserPhrase();
+      }
+      if (!Array.isArray(turn.progressNotes)) turn.progressNotes = [];
+      if (!Array.isArray(turn.activitySteps)) turn.activitySteps = [];
+      if (!(turn.seenActivityIds instanceof Set)) turn.seenActivityIds = new Set();
+      if (!Array.isArray(turn.liveFindings)) turn.liveFindings = [];
+      if (!Array.isArray(turn.liveIllustrations)) turn.liveIllustrations = [];
+      if (!Array.isArray(turn.blocks)) turn.blocks = [];
+      activeTurnsByChat.set(key, turn);
+      if (isCurrent) state.activeTurn = turn;
+      return turn;
+    }
+
+    function ensureActiveTurn() {
+      return ensureTurnForChat(currentChatKey());
     }
 
     // В некоторых путях (локальный сценарий без модели) текст приходит из ядра с шагами инструментов.
@@ -605,10 +650,11 @@
       if (!state.activeTurn) return;
       const t = state.activeTurn;
       state.activeTurn = null;
+      activeTurnsByChat.delete(currentChatKey());
       const { artifacts = [], clarification = [], partial = [], illustrations = [], blocks = [] } = options;
       const finalIllustrations = illustrations.length ? illustrations : (Array.isArray(t.liveIllustrations) ? t.liveIllustrations : []);
       const finalBlocks = Array.isArray(blocks) && blocks.length ? blocks : (Array.isArray(t.blocks) ? t.blocks : []);
-      const hasBody = Boolean(t.text.trim() || t.actions.length || t.sources.length || artifacts.length || clarification.length || partial.length || finalIllustrations.length || finalBlocks.length);
+      const hasBody = Boolean(t.text.trim() || t.actions.length || t.sources.length || artifacts.length || clarification.length || partial.length || finalIllustrations.length || finalBlocks.length || (Array.isArray(t.activitySteps) && t.activitySteps.length && (options.cancelled || options.status === 'failed')));
       if (!hasBody && !options.cancelled && !options.forceKeep) {
         notify();
         return;
@@ -622,7 +668,7 @@
           : { ...a }
       ));
       const finalizedActivity = (Array.isArray(t.activitySteps) ? t.activitySteps : []).map((s) => (
-        s.status === 'running'
+        (s.status === 'running' || s.status === 'waiting')
           ? { ...s, status: options.cancelled ? 'cancelled' : (options.status === 'failed' ? 'failed' : 'done') }
           : { ...s }
       ));
@@ -700,8 +746,8 @@
     }
 
     // Приводим tool_start/tool_result в подробный лог, оставляя снаружи только <=1 строку.
-    function handleToolEvent(ev) {
-      const turn = ensureActiveTurn();
+    function handleToolEvent(ev, targetTurn = null) {
+      const turn = targetTurn || ensureActiveTurn();
       if (ev.type === 'tool_start' || ev.type === 'approval_request') {
         // Промежуточная фраза модели перед запуском инструмента («Ищу…», «Проверяю…») уходит в ход процесса,
         // чтобы во время работы быть на виду, а после итогового ответа автоматически свернуться.
@@ -960,11 +1006,15 @@
 
     function onAgentEvent(ev) {
       if (!ev || typeof ev !== 'object') return;
-      if (ev.runId && closedRunIds.has(String(ev.runId))
-        && (ev.type === 'text' || ev.type === 'tool_start' || ev.type === 'tool_result' || ev.type === 'done' || ev.type === 'route_selected')) {
+      const eventRunId = ev.runId || ev.event?.taskId || '';
+      if (eventRunId && closedRunIds.has(String(eventRunId))
+        && (ev.type === 'text' || ev.type === 'tool_start' || ev.type === 'tool_result' || ev.type === 'done' || ev.type === 'route_selected' || ev.type === 'activity')) {
         return;
       }
-      if (isLateAfterStop(ev) && !state.activeTurn
+      const eventChatKey = resolveEventChatKey(ev);
+      const isCurrentChat = eventChatKey === currentChatKey();
+      const chatTurn = isCurrentChat ? state.activeTurn : activeTurnsByChat.get(eventChatKey);
+      if (isLateAfterStop(ev) && !chatTurn
         && (ev.type === 'tool_start' || ev.type === 'tool_result' || ev.type === 'approval_request')) {
         return; // итог остаётся в журнале, но мёртвый ход в ленте не воскресает
       }
@@ -978,16 +1028,16 @@
         const ownTask = state.taskApprovals.has(aid);
         state.taskApprovals.delete(aid);
         dropApproval(aid);
-        if (!ownTask && tracker) tracker.handle(ev);
+        if (!ownTask && tracker && isCurrentChat) tracker.handle(ev);
         return;
       }
 
       switch (ev.type) {
         case 'route_selected': {
-          const t = ensureActiveTurn();
+          const t = ensureTurnForChat(eventChatKey);
           if (ev.runId && !t.runId) t.runId = String(ev.runId);
           if (ev.route && ROUTE_LABELS[ev.route]) t.route = ev.route;
-          notify();
+          if (isCurrentChat) notify();
           break;
         }
         case 'activity': {
@@ -995,18 +1045,20 @@
           if (!act || typeof act !== 'object' || !act.kind) break;
           const taskId = String(act.taskId || ev.runId || '');
           if (taskId && closedRunIds.has(taskId)) break;
-          if (isLateAfterStop(ev) && !state.activeTurn) break;
-          if (!state.activeTurn) {
+          if (isLateAfterStop(ev) && !chatTurn) break;
+          if (!chatTurn) {
             // Позднее событие уже закрытого хода не воскрешает ленту.
-            if (!state.sendingLock && !state.trackerBusy && act.kind !== 'accepted') break;
+            if (!state.sendingLock && !state.trackerBusy && act.kind !== 'accepted' && isCurrentChat) break;
+            if (!isCurrentChat && act.kind !== 'accepted' && act.kind !== 'stage.updated') break;
           }
-          const t = ensureActiveTurn();
+          const t = ensureTurnForChat(eventChatKey);
           if (taskId) {
             if (!t.runId) {
               // Пока chat:send ещё не вернул ответ, не привязываем новый ход к случайному позднему
               // событию (если его не успели закрыть): привязываем на accepted/route.selected или при живом ходе.
-              if (state.sendingLock && act.kind !== 'accepted' && act.kind !== 'route.selected' && act.seq > 1) break;
+              if (isCurrentChat && state.sendingLock && act.kind !== 'accepted' && act.kind !== 'route.selected' && act.seq > 1) break;
               t.runId = taskId;
+              bindRunToChat(taskId, eventChatKey);
             } else if (t.runId !== taskId) {
               break;
             }
@@ -1018,7 +1070,7 @@
 
           const finishRunning = (kindMatch, nextStatus = 'done') => {
             for (const step of t.activitySteps) {
-              if (step.status === 'running' && (!kindMatch || step.kind === kindMatch)) {
+              if ((step.status === 'running' || step.status === 'waiting') && (!kindMatch || step.kind === kindMatch)) {
                 step.status = nextStatus;
               }
             }
@@ -1026,10 +1078,43 @@
 
           if (act.kind === 'route.selected') {
             if (act.payload?.route && ROUTE_LABELS[act.payload.route]) t.route = act.payload.route;
+          } else if (act.kind === 'stage.updated') {
+            finishRunning('stage.updated', 'done');
+            const label = scrub(act.summary || 'Анализирую запрос…');
+            const prev = t.activitySteps.at(-1);
+            if (!(prev && prev.kind === 'stage.updated' && prev.label === label)) {
+              t.activitySteps.push({
+                id: act.eventId || nextId('act'),
+                kind: 'stage.updated',
+                icon: act.payload?.icon || 'clock',
+                label,
+                detail: act.payload?.detail ? scrub(act.payload.detail) : '',
+                status: 'running',
+              });
+            }
+          } else if (act.kind === 'memory.recalled') {
+            finishRunning('stage.updated', 'done');
+            const existing = act.stepId ? t.activitySteps.find((s) => s.stepId === act.stepId && s.kind === 'memory.recalled') : null;
+            if (existing) {
+              existing.status = 'done';
+              if (act.summary) existing.label = scrub(act.summary);
+            } else {
+              t.activitySteps.push({
+                id: act.eventId || nextId('act'),
+                stepId: act.stepId || '',
+                kind: 'memory.recalled',
+                icon: act.payload?.icon || 'book',
+                label: scrub(act.summary || 'Вспоминаю предыдущие поручения…'),
+                detail: act.payload?.detail ? scrub(act.payload.detail) : '',
+                status: act.stepId ? 'running' : 'done',
+              });
+            }
           } else if (act.kind === 'search.started') {
+            finishRunning('stage.updated', 'done');
             finishRunning('search.started', 'done');
             t.activitySteps.push({
               id: act.eventId || nextId('act'),
+              stepId: act.stepId || '',
               kind: act.kind,
               icon: 'search',
               label: scrub(act.summary || 'Ищу актуальную информацию'),
@@ -1052,6 +1137,7 @@
             if (t.liveFindings.length > 4) t.liveFindings = t.liveFindings.slice(-4);
             t.activitySteps.push({
               id: act.eventId || nextId('act'),
+              stepId: act.stepId || '',
               kind: act.kind,
               icon: 'book',
               label: scrub(act.summary || 'Изучаю найденные материалы'),
@@ -1059,19 +1145,22 @@
               status: 'done',
             });
           } else if (act.kind === 'page.read') {
+            finishRunning('stage.updated', 'done');
             const label = scrub(act.summary || (
               Number.isInteger(act.payload?.completed) && Number.isInteger(act.payload?.total)
                 ? `Изучаю найденные материалы (${act.payload.completed} из ${act.payload.total})`
                 : 'Изучаю найденные материалы'
             ));
             const existingPage = t.activitySteps.find((s) => s.kind === 'page.read' && s.status === 'running');
-            const done = Number.isInteger(act.payload?.total) && act.payload.completed >= act.payload.total;
+            const done = (Number.isInteger(act.payload?.total) && act.payload.completed >= act.payload.total)
+              || Boolean(act.payload?.title);
             if (existingPage) {
               existingPage.label = label;
               if (done) existingPage.status = 'done';
             } else {
               t.activitySteps.push({
                 id: act.eventId || nextId('act'),
+                stepId: act.stepId || '',
                 kind: 'page.read',
                 icon: 'book',
                 label,
@@ -1091,42 +1180,79 @@
               status: 'done',
             });
           } else if (act.kind === 'artifact.ready') {
+            finishRunning('tool.started', 'done');
+            finishRunning('tool.verifying', 'done');
             t.activitySteps.push({
               id: act.eventId || nextId('act'),
+              stepId: act.stepId || '',
               kind: 'artifact.ready',
               icon: 'file',
-              label: scrub(act.summary || 'Файл готов'),
+              label: scrub(act.summary || 'Документ готов'),
               detail: act.payload?.name ? scrub(act.payload.name) : '',
               status: 'done',
             });
+          } else if (act.kind === 'approval.required') {
+            finishRunning('stage.updated', 'done');
+            t.activitySteps.push({
+              id: act.eventId || nextId('act'),
+              stepId: act.stepId || '',
+              kind: 'approval.required',
+              icon: 'shield',
+              label: scrub(act.summary || 'Ожидаю подтверждения…'),
+              detail: act.payload?.detail ? scrub(act.payload.detail) : '',
+              status: 'waiting',
+            });
+          } else if (act.kind === 'tool.verifying') {
+            finishRunning('approval.required', 'done');
+            const existingVer = t.activitySteps.find((s) => s.kind === 'tool.verifying' && s.status === 'running');
+            if (existingVer) {
+              existingVer.label = scrub(act.summary || 'Проверяю результат…');
+            } else {
+              t.activitySteps.push({
+                id: act.eventId || nextId('act'),
+                stepId: act.stepId || '',
+                kind: 'tool.verifying',
+                icon: 'check',
+                label: scrub(act.summary || 'Проверяю результат…'),
+                detail: '',
+                status: 'running',
+              });
+            }
           } else if (act.kind === 'tool.started') {
+            finishRunning('stage.updated', 'done');
             t.activitySteps.push({
               id: act.eventId || nextId('act'),
               stepId: act.stepId || '',
               kind: 'tool.started',
-              icon: 'commands',
-              label: scrub(act.summary || 'Выполняю действие'),
-              detail: '',
+              icon: act.payload?.icon || 'commands',
+              label: scrub(act.summary || 'Выполняю шаг…'),
+              detail: act.payload?.detail ? scrub(act.payload.detail) : '',
               status: 'running',
             });
           } else if (act.kind === 'tool.completed' || act.kind === 'tool.failed') {
-            const match = act.stepId ? t.activitySteps.find((s) => s.stepId === act.stepId) : null;
+            const nextStatus = act.kind === 'tool.failed' ? 'failed' : 'done';
+            finishRunning('tool.verifying', nextStatus);
+            finishRunning('approval.required', nextStatus === 'failed' ? 'cancelled' : 'done');
+            const match = act.stepId ? t.activitySteps.find((s) => s.stepId === act.stepId && (s.kind === 'tool.started' || s.kind === 'search.started' || s.kind === 'page.read' || s.kind === 'memory.recalled')) : null;
             if (match) {
-              match.status = act.kind === 'tool.failed' ? 'failed' : 'done';
+              match.status = nextStatus;
               if (act.summary) match.label = scrub(act.summary);
             } else {
-              finishRunning('tool.started', act.kind === 'tool.failed' ? 'failed' : 'done');
+              finishRunning('tool.started', nextStatus);
             }
+          } else if (act.kind === 'answer.delta') {
+            finishRunning('stage.updated', 'done');
+            finishRunning('tool.verifying', 'done');
           } else if (act.kind === 'task.completed' || act.kind === 'task.failed' || act.kind === 'task.cancelled') {
             finishRunning(null, act.kind === 'task.cancelled' ? 'cancelled' : (act.kind === 'task.failed' ? 'failed' : 'done'));
           }
-          if (t.activitySteps.length > 16) t.activitySteps = t.activitySteps.slice(-16);
-          notify();
+          if (t.activitySteps.length > 24) t.activitySteps = t.activitySteps.slice(-24);
+          if (isCurrentChat) notify();
           break;
         }
         case 'status': {
           if (ev.status === 'running' && Number.isInteger(ev.step) && ev.step > 0) {
-            const action = state.activeTurn?.actions.find((a) => a.step === ev.step && a.status === 'pending');
+            const action = chatTurn?.actions.find((a) => a.step === ev.step && a.status === 'pending');
             if (action) action.status = 'running';
           }
           break;
@@ -1150,9 +1276,13 @@
           break;
         }
         case 'text': {
-          const t = ensureActiveTurn();
+          const t = ensureTurnForChat(eventChatKey);
+          if (ev.runId && !t.runId) {
+            t.runId = String(ev.runId);
+            bindRunToChat(ev.runId, eventChatKey);
+          }
           t.text += String(ev.delta || '');
-          notify();
+          if (isCurrentChat) notify();
           break;
         }
         case 'hands':
@@ -1163,27 +1293,35 @@
           appendNotice(ev.message || '');
           break;
         case 'tool_start':
-        case 'approval_request':
-          handleToolEvent(ev);
+        case 'approval_request': {
+          const t = ensureTurnForChat(eventChatKey);
+          if (ev.runId && !t.runId) {
+            t.runId = String(ev.runId);
+            bindRunToChat(ev.runId, eventChatKey);
+          }
+          handleToolEvent(ev, t);
           if (ev.type === 'approval_request') pushApproval(ev);
-          notify();
+          if (isCurrentChat) notify();
           break;
-        case 'tool_result':
-          handleToolEvent(ev);
+        }
+        case 'tool_result': {
+          const t = ensureTurnForChat(eventChatKey);
+          handleToolEvent(ev, t);
           dropApproval(ev.id);
-          notify();
+          if (isCurrentChat) notify();
           break;
+        }
         case 'tool_progress': {
-          const action = state.activeTurn?.actionsMap.get(ev.id);
+          const action = chatTurn?.actionsMap.get(ev.id);
           if (action?.tool === 'web_research' && action.status === 'running' && Number.isInteger(ev.total)
               && Number.isInteger(ev.completed) && ev.total > 0 && ev.completed >= 0 && ev.completed <= ev.total) {
             action.progress = { completed: ev.completed, total: ev.total };
-            notify();
+            if (isCurrentChat) notify();
           }
           break;
         }
         case 'error':
-          appendError(ev.message, ev.message);
+          if (isCurrentChat) appendError(ev.message, ev.message);
           break;
         case 'limit_pause': {
           const what = { week: 'Недельный лимит', day: 'Дневной лимит' }[ev.window] || 'Лимит на 5 часов';
@@ -1215,9 +1353,13 @@
           const partial = Array.isArray(ev.partial) ? ev.partial : [];
           const illustrations = Array.isArray(ev.illustrations) ? ev.illustrations : [];
           const blocks = Array.isArray(ev.blocks) ? ev.blocks : [];
-          if (typeof ev.replyText === 'string') ensureActiveTurn().text = ev.replyText;
-          if (artifacts.length || clarification.length || partial.length || illustrations.length || blocks.length) ensureActiveTurn();
-          finalizeActiveTurn({ cancelled, status: partial.length ? 'partial' : ev.status, searchSources: ev.searchSources, artifacts, clarification, partial, illustrations, blocks });
+          if (isCurrentChat) {
+            if (typeof ev.replyText === 'string') ensureActiveTurn().text = ev.replyText;
+            if (artifacts.length || clarification.length || partial.length || illustrations.length || blocks.length) ensureActiveTurn();
+            finalizeActiveTurn({ cancelled, status: partial.length ? 'partial' : ev.status, searchSources: ev.searchSources, artifacts, clarification, partial, illustrations, blocks });
+          } else {
+            activeTurnsByChat.delete(eventChatKey);
+          }
           clearApprovalsForChat(ev.runId);
           refreshChats().catch(() => {});
           break;
@@ -1225,7 +1367,7 @@
         default:
           break;
       }
-      if (tracker) tracker.handle(ev);
+      if (tracker && isCurrentChat) tracker.handle(ev);
     }
 
     function onDictationEvent(ev) {
@@ -1419,7 +1561,7 @@
         const rows = await bridge.call('chatHistory');
         if (mySeq !== histSeq) return;
         const arr = Array.isArray(rows) ? rows : [];
-        state.activeTurn = null;
+        state.activeTurn = activeTurnsByChat.get(chatId) || null;
         state.lastUserPhrase = '';
         let prevUserPhrase = '';
         let pendingNotes = [];
@@ -1472,7 +1614,8 @@
             userPhrase: prevUserPhrase,
             text: String(m.text || ''),
             progressNotes: notes,
-            activitySteps: [],
+            activitySteps: Array.isArray(m.activitySteps) ? m.activitySteps : [],
+            workElapsedMs: Number.isFinite(m.workElapsedMs) ? m.workElapsedMs : undefined,
             actions: [],
             sources: [],
             searchSources: Array.isArray(m.searchSources) ? m.searchSources : [],
@@ -1711,6 +1854,7 @@
 
     async function stopRun() {
       if (state.activeTurn?.runId) markRunClosed(state.activeTurn.runId);
+      activeTurnsByChat.delete(currentChatKey());
       try { await bridge.call('stop'); } catch (err) { toast(`Не удалось остановить: ${bridge.errText(err)}`, 'error'); }
       if (tracker) tracker.reset();
       notify(true);
@@ -1807,6 +1951,7 @@
       try {
         const res = await bridge.call('clearChat');
         if (res && res.ok === false) { toast(res.error || 'Не удалось очистить', 'error'); return false; }
+        activeTurnsByChat.delete(currentChatKey());
         state.activeTurn = null;
         state.feedItems = [];
         state.lastUserPhrase = '';

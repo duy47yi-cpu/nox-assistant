@@ -1,0 +1,15 @@
+{
+  "suite": "server-final",
+  "files": 7,
+  "complete": 7,
+  "passedFiles": 0,
+  "failedFiles": 7,
+  "timedOutFiles": 0,
+  "counts": {
+    "tests": 59,
+    "pass": 5,
+    "fail": 54,
+    "cancelled": 0,
+    "skipped": 0
+  }
+}

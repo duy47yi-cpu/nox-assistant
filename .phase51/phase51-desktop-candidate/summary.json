@@ -1,0 +1,15 @@
+{
+  "suite": "desktop-candidate",
+  "files": 272,
+  "complete": 272,
+  "passedFiles": 258,
+  "failedFiles": 13,
+  "timedOutFiles": 1,
+  "counts": {
+    "tests": 2947,
+    "pass": 2898,
+    "fail": 33,
+    "cancelled": 0,
+    "skipped": 16
+  }
+}

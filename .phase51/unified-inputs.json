@@ -1,0 +1,70 @@
+{
+  "base": "70826dc80617f87fa202941ff8df1e4c02ed129a",
+  "phase51": "4e7eecad605516be3e1581b58dd945937ac47beb",
+  "altHead": "1327b3e73917a0e5fdf82c0c5579e1205a025ea2",
+  "altWorkspaceDigest": "20165d0f220f48f839bea6cd0f83b808b91bb372bd5295a492edc7f211493085",
+  "patches": {
+    "apps/jarvis-desktop/main.js": "e8313fba23661ef38fc861775053403e89a2241a0080f6327fd441f6178d80b8",
+    "apps/jarvis-desktop/renderer/aether/aether.css": "1a7e0e8373f9ec025a5ca2405aaf418779a01fbf94cce7d686b6900969b10696",
+    "apps/jarvis-desktop/renderer/aether/components/chat-view.js": "809217c6cd93d869213f47b65690d5dd50716e01c79443ebeabff2004bd0d78b",
+    "apps/jarvis-desktop/renderer/aether/store.js": "b00adc89b319ffcb9ec6b2fe45194c856606d121075e5953ff2f28f6d4fc7a3f",
+    "apps/jarvis-desktop/renderer/shared.js": "c7ff8f6eafd302e0ce8f83eed989db6d854930a24df7a48005a9f5616b44cfc0",
+    "apps/jarvis-desktop/src/agent/activity.js": "bd43d969f89449d00fe85cee1afe95b3d578383161451fd145dbad8f2d65e250",
+    "apps/jarvis-desktop/src/agent/loop.js": "3c633331e1ea9085f141db15e8a5284f15a08eb03d72b7074a795f94e16724df",
+    "apps/jarvis-desktop/src/agent/orchestrator.js": "f747afcbc992ae91f4d679ce8dcdc56dfa07428f28cdbabc2fe20d15865c8c1a",
+    "apps/jarvis-desktop/src/brain/deepseek.js": "87b496df7f57b12515291c897a3fc7535a65b95a314de1dd010736d12cdd3f57",
+    "apps/jarvis-desktop/src/commands/runner.js": "00b1eed9bb4b131986a79e2743e4bf5527619ac123278fffc9db2b5cdb7cc51d",
+    "apps/jarvis-desktop/src/policy/approvals.js": "47142fcab12775317606432358587f637b83a8fc33af52f663709294192e6412",
+    "apps/jarvis-desktop/src/policy/exec-gate.js": "feb9cb7dfed2339651d85c26b5963dc09a99021e6921dc51689937153caa030e",
+    "apps/jarvis-desktop/src/research/claims.js": "c01fb86412332b06c7346b25fd8de9c7e4856adf641dc40577e453d4381b2753",
+    "apps/jarvis-desktop/src/research/grounding.js": "851d57534350cfc85e7e13c9c330daca47432098afc6c3aa21de66663161f692",
+    "apps/jarvis-desktop/src/router/clauses.js": "77904ad68f114596a8c6cbe90e93d0ff3f4bb5892525f1712745007ae06afc4b",
+    "apps/jarvis-desktop/src/router/intelligence.js": "182431402d08fbb71f351154ad7f5233c0b5e8727f99616c0151105dbc95ce03",
+    "apps/jarvis-desktop/src/screen/agent.js": "a8601c3cf8c95a631bc7e71d32af928e090017b05a385a66ed9c805ae8c97bde",
+    "apps/jarvis-desktop/src/tasks/runtime.js": "d8dc8598759e0b20f813816a1ad859e12083ffa71da4d1322f0be3b097ce864e",
+    "apps/jarvis-desktop/src/tools/agents.js": "7224e742e74bee3f725a7339552ab7a0187419c0177b01248d332777fb37b7aa",
+    "apps/jarvis-desktop/src/tools/discovery.js": "04a69c2b0da13a98812fb8bce90674666f80879c19e4367ec291baf792845db1",
+    "apps/jarvis-desktop/src/tools/web.js": "e4f536553a67881315ae1726c57f48b9a0bed68c4937891b89d443c64a6e0e23",
+    "apps/jarvis-desktop/src/workspaces/chat.js": "63b3ef5a73157abd991062840835eaedcea14c81d78a6d372067e654af50ec95",
+    "apps/jarvis-desktop/tests/beta2-remediation.test.js": "f0a0454dc66b218af555d36a379bc579e4e22a7786d4c372ff9ff061b360e5e5",
+    "apps/jarvis-desktop/tests/live-activity-streaming.test.js": "112eb5168f0efd1f2a1bf2885fbd58d1dbca5e31e4a51298a5fdd6d6be0ab5f1",
+    "apps/jarvis-desktop/tests/web.test.js": "4b26aab51ad209095dbf85a52de349bb1a367d286905079db89e3f4203ba7362"
+  },
+  "builds": [
+    {
+      "label": "phase5-hotfix",
+      "file": "D:\\nox-rnd\\nox-unified-phase5\\portable-build\\NoxAssistant-Portable\\resources\\app.asar",
+      "sha256": "4d0b80d37598f0425afaa67df62ac6f22b7c921068f1fd49c98385ced82a4482",
+      "entries": 942,
+      "clients": [
+        "src/agent/context-ledger.js",
+        "src/brain/codex-cli.js",
+        "src/brain/responses.js"
+      ],
+      "altActivity": false,
+      "currentChatRuns": false
+    },
+    {
+      "label": "phase51",
+      "file": "D:\\nox-release\\.phase51\\nox-experience-phase5.1\\portable-build\\NoxAssistant-Portable-5.1\\resources\\app.asar",
+      "sha256": "ccdee464ff20fe735eab5c78671ec66c4f8ce37c7aed5f18984ff89de4c56dc4",
+      "entries": 944,
+      "clients": [
+        "src/agent/context-ledger.js",
+        "src/brain/codex-cli.js",
+        "src/brain/responses.js"
+      ],
+      "altActivity": false,
+      "currentChatRuns": true
+    },
+    {
+      "label": "release-dist",
+      "file": "D:\\nox-release\\apps\\jarvis-desktop\\dist\\win-unpacked\\resources\\app.asar",
+      "sha256": "7869bc93e973619e697ea02bdc7125893da76fc0999571b765cfcda7dea07e84",
+      "entries": 869,
+      "clients": [],
+      "altActivity": true,
+      "currentChatRuns": false
+    }
+  ]
+}

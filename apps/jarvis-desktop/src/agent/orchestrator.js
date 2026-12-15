@@ -2,14 +2,16 @@
 
 // Планировщик пакетов инструментов внутри одного шага модели и защита от дублирования
 // необратимых / исходящих действий (idempotency guard).
+// Различает:
+// 1) повторную попытку в пределах той же задачи/хода (scopedKey) — блокируется;
+// 2) одновременное конкурентное выполнение того же действия (inflightKey) — блокируется;
+// 3) неопределённый исход (HUNG / unknown / исключение в полёте) — не повторяется автоматически;
+// 4) новый явный запрос пользователя в новом ходе после чистого завершения прошлого — разрешён.
+
+const { isIrreversibleAction, stableArgsHash } = require('../policy/exec-gate');
 
 function stableStringify(value) {
-  if (value === null || value === undefined) return String(value);
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
-  if (typeof value === 'object') {
-    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
+  return stableArgsHash(value);
 }
 
 // Разбивает список вызовов раунда на последовательность пакетов:
@@ -40,45 +42,81 @@ function planRoundBatches(calls, isSafeParallel) {
   return batches;
 }
 
-// Защита от повторного исполнения исходящих доставок (мессенджеры, почта, оплата)
-// при ретраях или повторном вызове моделью в том же ходе.
-const IDEMPOTENT_DELIVERY_RE = /^(?:telegram_send_desktop|telegram_send|mail_send|email_send|browser_pay)$|^(?:mcp|messenger)_[a-z0-9_]*send(?:_[a-z0-9_]+)?$/i;
-const MCP_DELIVERY_RE = /(?:^|_)(?:send|post|publish|pay)(?:_|$)/i;
-
 function createIdempotencyGuard({ ttlMs = 120000, now = () => Date.now() } = {}) {
-  const seen = new Map(); // key -> { state: 'inflight'|'done', at, summary }
+  // scopedKey (scopeId|name|args) -> { state: 'inflight'|'done'|'unknown', at, summary, actionKey }
+  const seen = new Map();
+  // actionKey (name|args) -> { state: 'inflight'|'unknown', scopeId, at }
+  // Блокирует конкурентное выполнение и автоповтор после неопределённого исхода,
+  // но освобождается после подтверждённого завершения, чтобы новый явный ход пользователя мог повторить операцию.
+  const activeOrUncertain = new Map();
 
   function prune() {
     const cutoff = now() - ttlMs;
     for (const [k, entry] of seen.entries()) {
-      if (entry.state === 'done' && entry.at < cutoff) seen.delete(k);
+      if ((entry.state === 'done' || entry.state === 'unknown') && entry.at < cutoff) {
+        seen.delete(k);
+      }
+    }
+    for (const [ak, entry] of activeOrUncertain.entries()) {
+      if (entry.state === 'unknown' && entry.at < cutoff) {
+        activeOrUncertain.delete(ak);
+      }
     }
   }
 
-  function keyOf(scopeId, name, args) {
-    return `${String(scopeId || 'turn')}|${String(name || '')}|${stableStringify(args || {})}`;
+  function actionKeyOf(name, args) {
+    return `${String(name || '')}|${stableStringify(args || {})}`;
   }
 
-  function isGuarded(name, source = null) {
-    const n = String(name || '');
-    if (IDEMPOTENT_DELIVERY_RE.test(n)) return true;
-    if (source === 'mcp' && MCP_DELIVERY_RE.test(n)) return true;
-    return false;
+  function keyOf(scopeId, name, args) {
+    return `${String(scopeId || 'turn')}|${actionKeyOf(name, args)}`;
+  }
+
+  function isGuarded(name, argsOrSource = null, maybeSource = null) {
+    let args = {};
+    let source = null;
+    if (typeof argsOrSource === 'string') {
+      source = argsOrSource;
+    } else if (argsOrSource && typeof argsOrSource === 'object') {
+      args = argsOrSource;
+      source = maybeSource;
+    } else {
+      source = maybeSource;
+    }
+    return isIrreversibleAction(name, args, source);
   }
 
   function check(scopeId, name, args, source = null) {
-    if (!isGuarded(name, source)) return { duplicate: false, key: null };
+    if (!isGuarded(name, args, source)) return { duplicate: false, key: null };
     prune();
+    const ak = actionKeyOf(name, args);
     const key = keyOf(scopeId, name, args);
+
     const existing = seen.get(key);
-    if (!existing) return { duplicate: false, key };
-    return {
-      duplicate: true,
-      key,
-      reason: existing.state === 'inflight'
-        ? 'повторный запуск этого исходящего действия заблокирован: предыдущий ещё выполняется'
-        : 'дублирование предотвращено: это исходящее действие уже выполнено ранее в этом ходе',
-    };
+    if (existing) {
+      return {
+        duplicate: true,
+        key,
+        reason: existing.state === 'inflight'
+          ? 'повторный запуск этого необратимого действия заблокирован: предыдущий ещё выполняется'
+          : existing.state === 'unknown'
+            ? 'автоматический повтор заблокирован: исход предыдущего необратимого действия неизвестен — сначала проверьте состояние'
+            : 'дублирование предотвращено: это необратимое действие уже выполнено ранее в этой задаче',
+      };
+    }
+
+    const globalEntry = activeOrUncertain.get(ak);
+    if (globalEntry) {
+      return {
+        duplicate: true,
+        key,
+        reason: globalEntry.state === 'inflight'
+          ? 'конкурентное выполнение этого необратимого действия заблокировано: оно уже выполняется'
+          : 'автоматический повтор заблокирован: предыдущая попытка завершилась с неопределённым исходом — сначала сверьте состояние',
+      };
+    }
+
+    return { duplicate: false, key };
   }
 
   function acquire(scopeId, name, args, source = null) {
@@ -87,19 +125,41 @@ function createIdempotencyGuard({ ttlMs = 120000, now = () => Date.now() } = {})
     if (status.duplicate) {
       return { allowed: false, key: status.key, reason: status.reason };
     }
-    seen.set(status.key, { state: 'inflight', at: now() });
+    const ts = now();
+    const ak = actionKeyOf(name, args);
+    seen.set(status.key, { state: 'inflight', at: ts, actionKey: ak });
+    activeOrUncertain.set(ak, { state: 'inflight', scopeId: String(scopeId || 'turn'), at: ts });
     return { allowed: true, key: status.key };
   }
 
-  function commit(key, { ok = false, summary = '' } = {}) {
+  function commit(key, { ok = false, uncertain = false, summary = '' } = {}) {
     if (!key) return;
-    if (ok) {
-      seen.set(key, { state: 'done', at: now(), summary });
-    } else {
-      // Если действие провалилось до отправки (например, отклонено пользователем), снимаем блокировку,
-      // чтобы владелец мог явно повторить после исправления.
-      seen.delete(key);
+    const entry = seen.get(key);
+    const ak = entry ? entry.actionKey : null;
+    const ts = now();
+    if (uncertain) {
+      seen.set(key, { state: 'unknown', at: ts, summary, actionKey: ak });
+      if (ak) activeOrUncertain.set(ak, { state: 'unknown', scopeId: key.split('|')[0], at: ts });
+      return;
     }
+    if (ok) {
+      seen.set(key, { state: 'done', at: ts, summary, actionKey: ak });
+      if (ak && activeOrUncertain.get(ak)?.state === 'inflight') {
+        activeOrUncertain.delete(ak);
+      }
+      return;
+    }
+    // Чистый сбой до/без побочного эффекта: снимаем блокировку, чтобы владелец мог повторить после исправления.
+    seen.delete(key);
+    if (ak && activeOrUncertain.get(ak)?.state === 'inflight') {
+      activeOrUncertain.delete(ak);
+    }
+  }
+
+  // Явный сброс неопределённого статуса (например, после того как владелец подтвердил проверку состояния).
+  function clearUncertain(name, args) {
+    const ak = actionKeyOf(name, args);
+    if (activeOrUncertain.get(ak)?.state === 'unknown') activeOrUncertain.delete(ak);
   }
 
   return {
@@ -107,6 +167,7 @@ function createIdempotencyGuard({ ttlMs = 120000, now = () => Date.now() } = {})
     check,
     acquire,
     commit,
+    clearUncertain,
     size: () => seen.size,
   };
 }

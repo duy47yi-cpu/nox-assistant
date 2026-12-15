@@ -1,0 +1,14 @@
+{"name":"tests\\calendar.test.js","code":1,"signal":null,"timedOut":false,"ms":1309,"counts":{"tests":8,"pass":4,"fail":4,"cancelled":0,"skipped":0},"log":"2.log"}
+{"name":"tests\\disk-cleanup.test.js","code":1,"signal":null,"timedOut":false,"ms":2195,"counts":{"tests":14,"pass":13,"fail":1,"cancelled":0,"skipped":0},"log":"4.log"}
+{"name":"tests\\mcp-mail.test.js","code":1,"signal":null,"timedOut":false,"ms":5164,"counts":{"tests":25,"pass":21,"fail":4,"cancelled":0,"skipped":0},"log":"8.log"}
+{"name":"tests\\progress-contract.test.js","code":1,"signal":null,"timedOut":false,"ms":2579,"counts":{"tests":13,"pass":12,"fail":1,"cancelled":0,"skipped":0},"log":"11.log"}
+{"name":"tests\\powershell.test.js","code":1,"signal":null,"timedOut":false,"ms":6147,"counts":{"tests":5,"pass":4,"fail":1,"cancelled":0,"skipped":0},"log":"10.log"}
+{"name":"tests\\security-holes.test.js","code":1,"signal":null,"timedOut":false,"ms":1171,"counts":{"tests":8,"pass":7,"fail":1,"cancelled":0,"skipped":0},"log":"12.log"}
+{"name":"tests\\browser-bridge-integration.test.js","code":1,"signal":null,"timedOut":false,"ms":10499,"counts":{"tests":15,"pass":5,"fail":10,"cancelled":0,"skipped":0},"log":"1.log"}
+{"name":"tests\\windows-verify.test.js","code":1,"signal":null,"timedOut":false,"ms":2965,"counts":{"tests":5,"pass":4,"fail":1,"cancelled":0,"skipped":0},"log":"14.log"}
+{"name":"tests\\terminal-and-live-ui.test.js","code":1,"signal":null,"timedOut":false,"ms":10159,"counts":{"tests":8,"pass":7,"fail":1,"cancelled":0,"skipped":0},"log":"13.log"}
+{"name":"tests\\code-test.test.js","code":1,"signal":null,"timedOut":false,"ms":19103,"counts":{"tests":8,"pass":7,"fail":1,"cancelled":0,"skipped":0},"log":"3.log"}
+{"name":"tests\\link-tls.test.js","code":1,"signal":null,"timedOut":false,"ms":21335,"counts":{"tests":11,"pass":7,"fail":4,"cancelled":0,"skipped":0},"log":"7.log"}
+{"name":"tests\\link-e2e-processes.test.js","code":null,"signal":"SIGTERM","timedOut":true,"ms":26020,"counts":{"tests":0,"pass":0,"fail":0,"cancelled":0,"skipped":0},"log":"5.log"}
+{"name":"tests\\link-electron.test.js","code":null,"signal":"SIGTERM","timedOut":true,"ms":26019,"counts":{"tests":0,"pass":0,"fail":0,"cancelled":0,"skipped":0},"log":"6.log"}
+{"name":"tests\\model-pick-layout.test.js","code":null,"signal":"SIGTERM","timedOut":true,"ms":26023,"counts":{"tests":0,"pass":0,"fail":0,"cancelled":0,"skipped":0},"log":"9.log"}

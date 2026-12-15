@@ -12,8 +12,14 @@ const { uniqueSearchMatch } = require('../tools/install');
 const { collectSearchSources } = require('./sources');
 const { CLARIFY_SPEC, clarificationFrom, artifactFrom, actionReport, partialReport, verifiedReceipt, isReadOnlyStatusTool, stripServiceTokens, stripButtonLocationTail } = require('./chat-reply');
 const { TOOLS_DISCOVER_NAME, createDiscoverTool, selectToolsForRoute } = require('../tools/discovery');
-const { createActivityEmitter, buildAdaptiveBlocks } = require('./activity');
+const { createActivityEmitter, describeToolActivity, describeModelStage, buildAdaptiveBlocks } = require('./activity');
 const { planRoundBatches, createIdempotencyGuard } = require('./orchestrator');
+const {
+  createPolicyEpoch,
+  createApprovalSnapshot,
+  authorizeExecution,
+  isSafeParallelRead,
+} = require('../policy/exec-gate');
 
 // Лимит вызовов инструментов за один ход: защита от зацикливания модели.
 const MAX_TOOL_STEPS = 12;
@@ -353,6 +359,8 @@ class Agent {
     backgroundOffer = false,
     chatReplies = false,
     illustrator = null,
+    policyEpoch = null,
+    idempotency = null,
   } = {}) {
     this.backgroundOffer = Boolean(backgroundOffer);
     this.chatReplies = chatReplies;
@@ -408,8 +416,15 @@ class Agent {
     // Журнал скорости (turns.jsonl). Без пути выключен.
     this.turnLog = turnsLog instanceof TurnLog ? turnsLog : new TurnLog(turnsLog);
     this.sessionAllow = new Set(); // имена инструментов, одобренных «на сессию»
-    // Аварийный стоп отзывает одобрения «на сессию»: после «Возобновить» всё спрашивается заново.
-    if (stop && typeof stop.onTrigger === 'function') stop.onTrigger(() => this.sessionAllow.clear());
+    this._policyEpoch = policyEpoch && typeof policyEpoch.current === 'function' ? policyEpoch : createPolicyEpoch();
+    this._localPolicyEpoch = !(policyEpoch && typeof policyEpoch.current === 'function');
+    // Аварийный стоп отзывает одобрения «на сессию» и обновляет эпоху политики: после «Возобновить» всё спрашивается заново.
+    if (stop && typeof stop.onTrigger === 'function') {
+      stop.onTrigger(() => {
+        this.sessionAllow.clear();
+        this._policyEpoch.bump('emergency_stop');
+      });
+    }
     this._turnCalls = new Map();
     this._unknownCalls = new Map(); // ключ вызова → имя: действия с неизвестным исходом в этом ходу, вслепую не повторяем
     this._unverifiedActionKeys = new Map(); // ключ вызова → действие без подтверждения: снимается подтверждающим чтением
@@ -429,7 +444,8 @@ class Agent {
     this._webLookupFailures = 0;
     this._unverifiedActions = 0; // действия (не чтения и не автоснимки) без подтверждения: понижают итог хода
     this._unverifiedStreak = 0; // сколько действий подряд осталось без подтверждения (для подсказки модели)
-    this._idempotency = createIdempotencyGuard();
+    this._idempotency = idempotency && typeof idempotency.acquire === 'function' ? idempotency : createIdempotencyGuard();
+    this._sharedIdempotency = Boolean(idempotency && typeof idempotency.acquire === 'function');
   }
 
   // Первый запрос после простоя в разы медленнее: соединение и кэш промпта холодные. Прогрев тем же началом запроса, один токен ответа.
@@ -445,10 +461,21 @@ class Agent {
     }
   }
 
-  // Смена режима отзывает одобрения «на сессию»: они давались при другом режиме.
+  // Смена режима отзывает одобрения «на сессию», обновляет эпоху политики и отменяет
+  // ожидающие подтверждения этого агента, выданные при прежнем режиме.
   setMode(mode) {
+    const changed = this.mode !== mode;
     this.mode = mode;
     this.sessionAllow.clear();
+    if (changed) {
+      this._policyEpoch.bump('mode_change');
+      if (this.approvals && typeof this.approvals.cancelWhere === 'function') {
+        this.approvals.cancelWhere(
+          (payload) => payload && payload.agentId === this._agentId && payload.mode !== mode,
+          'режим доступа изменён',
+        );
+      }
+    }
   }
 
   // Ответы, которые дали без модели (музыка), тоже попадают в историю: иначе на следующей реплике модель их не видит.
@@ -471,7 +498,7 @@ class Agent {
   forgetPlan() {
     this._lastPlan = null;
     this._planResume = null;
-    this._idempotency = createIdempotencyGuard();
+    if (!this._sharedIdempotency) this._idempotency = createIdempotencyGuard();
   }
 
   // «Продолжай в фоне»: план уходит в долгое поручение. Его надо убрать и из памяти, и с диска,
@@ -524,12 +551,16 @@ class Agent {
 
   // ownerText — то, что владелец сам написал в чате (без приложенных файлов). Только по нему политика узнаёт его слова;
   // у фоновых агентов его нет, и запись профиля там всегда с вопросом.
-  async run(userText, { ownerText = '', turnContext = '', withIllustrations = true, route = null, capabilityGroups = null, compactPrompt = false, allowDynamicDiscovery = true, routeMeta = null } = {}) {
+  async run(userText, { ownerText = '', turnContext = '', withIllustrations = true, route = null, capabilityGroups = null, compactPrompt = false, allowDynamicDiscovery = true, routeMeta = null, chatId = null } = {}) {
     if (this._controller) throw new Error('ход уже выполняется');
     const controller = new AbortController();
     this._controller = controller;
+    this._chatId = chatId ? String(chatId) : null;
+    this._hadSearch = false;
+    this._hadCode = false;
     this._ownerText = String(ownerText || '');
     this._route = route || null;
+    this._routeMeta = routeMeta && typeof routeMeta === 'object' ? routeMeta : null;
     this._capabilityGroups = Array.isArray(capabilityGroups) ? [...capabilityGroups] : null;
     this._compactPrompt = Boolean(compactPrompt);
     this._allowDynamicDiscovery = allowDynamicDiscovery !== false;
@@ -584,7 +615,7 @@ class Agent {
     this._activity = (this.chatReplies || this._route)
       ? createActivityEmitter(this._runId, (ev) => (
         ev?.event?.kind?.startsWith('task.') ? this._emitRaw(ev) : this._emit(ev)
-      ))
+      ), { chatId: this._chatId })
       : null;
     if (this._activity) this._activity.emit('accepted', { summary: 'Запрос принят' });
     if (withIllustrations && this.illustrator && this._ownerText) {
@@ -611,6 +642,7 @@ class Agent {
           reason: routeMeta.reason || null,
           confidence: routeMeta.confidence ?? null,
           manual: Boolean(routeMeta.manual),
+          ...(routeMeta.classifier ? { classifier: routeMeta.classifier } : {}),
         } : {}),
       });
     }
@@ -619,13 +651,22 @@ class Agent {
     if (this.context) {
       try {
         this._turnContext = String(this.context(text) || '');
+        if (this._turnContext.trim() && this._activity) {
+          this._activity.emit('memory.recalled', {
+            summary: 'Вспоминаю сохранённый контекст…',
+            payload: { icon: 'book' },
+          });
+        }
       } catch (err) {
         console.warn(`Справка к ходу не собрана: ${errText(err)}`);
       }
     }
     const note = typeof turnContext === 'string' ? turnContext.trim() : '';
-    if (note) {
-      this._turnContext = [this._turnContext, note].filter(Boolean).join('\n\n');
+    const routeConstraints = Array.isArray(routeMeta?.constraints) && routeMeta.constraints.length
+      ? `Явные ограничения пользователя (строго соблюдай, не выполняй запрещённые действия): ${routeMeta.constraints.join('; ')}.`
+      : '';
+    if (note || routeConstraints) {
+      this._turnContext = [this._turnContext, note, routeConstraints].filter(Boolean).join('\n\n');
     }
     // «Продолжай» поднимает незакрытый план этого разговора. Сначала — сохранённый на диск
     // (переживает перезапуск), затем — из памяти прошлого хода. Модель видит, что уже сделано.
@@ -846,7 +887,14 @@ class Agent {
       // Зависимостный планировщик раунда: независимые вызовы чтения (T0 без вопроса) идут параллельно
       // даже в смешанных раундах, а действия с эффектом — строго последовательно с сохранением порядка ответов.
       const roundResults = new Array(calls.length);
-      const batches = planRoundBatches(calls, (call) => !signal.aborted && this._canRunWithoutAsk(call) && this._resolveTool(call.name)?.risk === 'T0');
+      const allowedNow = this._allowedToolNames();
+      const batches = planRoundBatches(calls, (call) => {
+        if (signal.aborted || call.argsError) return false;
+        const tool = this._resolveTool(call.name);
+        if (!tool) return false;
+        if (allowedNow instanceof Set && !allowedNow.has(tool.name)) return false;
+        return isSafeParallelRead(tool, this._verdict(tool, call.args));
+      });
       let broken = false;
       for (const batch of batches) {
         if (batch.kind === 'parallel' && !signal.aborted) {
@@ -936,13 +984,41 @@ class Agent {
     let res;
     try {
       this._streamedChars = 0;
+      if (this._activity && !signal.aborted && !this._runClosed) {
+        const stageText = describeModelStage({
+          round,
+          answerOnly,
+          hadSearch: this._hadSearch,
+          hadCode: this._hadCode,
+          hadTools: Boolean(this._turn && this._turn.toolCalls > 0),
+          phase: 'start',
+        });
+        this._activity.emit('stage.updated', {
+          summary: stageText,
+          payload: { phase: round === 0 ? 'analyzing' : (answerOnly ? 'answering' : 'synthesizing'), icon: 'clock' },
+        });
+      }
+      const onStreamEvent = (ev) => {
+        if (!this._activity || signal.aborted || this._runClosed || !ev) return;
+        if (ev.phase === 'reasoning') {
+          this._activity.emit('stage.updated', {
+            summary: describeModelStage({ phase: 'reasoning' }),
+            payload: { phase: 'reasoning', icon: 'clock' },
+          });
+        } else if (ev.phase === 'answering') {
+          this._activity.emit('answer.delta', {
+            summary: describeModelStage({ phase: 'answering' }),
+            payload: { phase: 'answering' },
+          });
+        }
+      };
       const onDelta = (delta) => {
         if (signal.aborted) return;
         if (this._turn.firstTextMs === undefined) this._turn.firstTextMs = Date.now() - this._turn.started;
         this._streamedChars += delta.length;
         this._emit({ type: 'text', delta, ...(this._runId ? { runId: this._runId } : {}) });
       };
-      res = await this.brain.chat({ messages, tools, signal, ...(this.tier ? { tier: this.tier } : {}), ...(this.thinking ? { thinking: this.thinking } : {}), ...(answerOnly ? { toolChoice: 'none' } : {}), ...(this.stream ? { onDelta } : {}) });
+      res = await this.brain.chat({ messages, tools, signal, ...(this.tier ? { tier: this.tier } : {}), ...(this.thinking ? { thinking: this.thinking } : {}), ...(answerOnly ? { toolChoice: 'none' } : {}), ...(this.stream ? { onDelta, onStreamEvent } : {}) });
     } catch (err) {
       const ms = Date.now() - started;
       this._turn.modelCalls += 1;
@@ -1003,24 +1079,33 @@ class Agent {
       label: STEP_WORDS.running, ...(target ? { target } : {}), startedAt: stepStartedAt,
     });
     if (this._activity && call.name !== TOOLS_DISCOVER_NAME) {
-      if (call.name === 'web_search' || call.name === 'web_research' || call.name === 'web_wiki') {
+      if (WEB_LOOKUPS.has(call.name)) this._hadSearch = true;
+      if (/^(?:code_|fs_|project_|terminal_)/.test(call.name)) this._hadCode = true;
+      const desc = describeToolActivity(call.name, call.args, 'start');
+      if (desc.kind === 'search.started') {
         const q = (call.args && (call.args.query || (Array.isArray(call.args.queries) && call.args.queries[0]) || call.args.title)) || '';
         this._activity.emit('search.started', {
           stepId: call.id,
-          summary: q ? `Ищу актуальную информацию: ${String(q).slice(0, 90)}` : 'Ищу актуальную информацию',
-          payload: { query: q, news: Boolean(call.args && call.args.news) },
+          summary: desc.summary,
+          payload: { query: q, news: Boolean(call.args && call.args.news), icon: desc.icon },
         });
-      } else if (call.name === 'web_fetch') {
+      } else if (desc.kind === 'page.read') {
         this._activity.emit('page.read', {
           stepId: call.id,
-          summary: 'Изучаю найденный материал',
-          payload: { host: target && target.url ? String(target.url).slice(0, 80) : undefined },
+          summary: desc.summary,
+          payload: { host: desc.detail || (target && target.url ? String(target.url).slice(0, 80) : undefined), icon: desc.icon },
+        });
+      } else if (desc.kind === 'memory.recalled') {
+        this._activity.emit('memory.recalled', {
+          stepId: call.id,
+          summary: desc.summary,
+          payload: { detail: desc.detail, icon: desc.icon },
         });
       } else {
         this._activity.emit('tool.started', {
           stepId: call.id,
-          summary: STEP_WORDS.running,
-          payload: { tool: call.name },
+          summary: desc.summary,
+          payload: { icon: desc.icon, ...(desc.detail ? { detail: desc.detail } : {}) },
         });
       }
     }
@@ -1039,10 +1124,15 @@ class Agent {
     let afterStop = false; // инструмент ответил уже после остановки хода
     let hung = false; // инструмент не ответил и после срока ожидания
     let approvalToken;
+    let approvalMeta = null;
     this._approvalOutcome = ''; // причина закрытия подтверждения этого вызова (D-2)
+    const allowedSurface = this._allowedToolNames();
     if (!tool) {
       resolution = 'deny';
       result = { ok: false, summary: `неизвестный инструмент: ${call.name}` };
+    } else if (allowedSurface instanceof Set && !allowedSurface.has(tool.name)) {
+      resolution = 'deny';
+      result = { ok: false, summary: `инструмент недоступен в текущем маршруте: ${call.name}` };
     } else if (call.name === 'browser_pay' && this._turn?.paymentAttempted) {
       resolution = 'deny';
       result = { ok: false, summary: 'Попытка оплаты уже была. Сначала проверьте чек или списание' };
@@ -1094,17 +1184,16 @@ class Agent {
         }
       }
       if (resolution === 'ask' && !signal.aborted && !this._stopped()) {
+        const snapshotBeforeAsk = this._makeApprovalSnapshot(tool, call.args);
         const approvedAction = `${call.name}:${stableKey(call.args || {})}`;
         const askStarted = Date.now();
-        resolution = await this._askApproval(tool, call, signal, { step, target, startedAt: stepStartedAt });
+        resolution = await this._askApproval(tool, call, signal, { step, target, startedAt: stepStartedAt, snapshot: snapshotBeforeAsk });
         waitMs = Date.now() - askStarted;
         if (`${call.name}:${stableKey(call.args || {})}` !== approvedAction) resolution = 'reject';
         // Отправка, публикация, удаление и производные записи после чтения вкладки: каждое действие — отдельное согласие.
         if (resolution === 'session' && (isOneShot(tool.name, call.args) || (this._hasBrowserContext() && (BROWSER_TAINT_WRITES.has(tool.name) || isEgress(tool.name))))) resolution = 'once';
-        // Стоп пришёл, пока ждали ответ: одобрение «на сессию» не сохраняем, стоп его уже отозвал.
-        if (resolution === 'session' && !this._stopped() && !signal.aborted && !this._runClosed) {
-          this.sessionAllow.add(allowKey(tool.name, call.args));
-        }
+        const usedSnapshot = (call._approvalSnapshot && typeof call._approvalSnapshot === 'object') ? call._approvalSnapshot : snapshotBeforeAsk;
+        approvalMeta = { decision: resolution, snapshot: usedSnapshot };
       }
       if (resolution === 'deny' || resolution === 'reject') {
         result ||= { ok: false, summary: this._denyText(call, resolution) };
@@ -1113,11 +1202,35 @@ class Agent {
         resolution = 'stop';
         result = { ok: false, summary: 'остановлено: аварийный стоп или отмена' };
       } else {
-        const idem = this._idempotency.acquire(this._runId, call.name, call.args, tool.source);
-        if (!idem.allowed) {
-          resolution = 'deny';
-          result = { ok: false, summary: idem.reason };
+        // Единый Execution Gate: синхронная JIT-проверка прав, эпохи политики, доступности в маршруте
+        // и атомарный захват идемпотентности непосредственно перед tool.run().
+        const freshTool = this._resolveTool(call.name);
+        const freshAllowed = this._allowedToolNames();
+        const gate = authorizeExecution({
+          tool: freshTool,
+          name: call.name,
+          args: call.args,
+          allowedTools: freshAllowed,
+          signal,
+          stopSwitch: this.stopSwitch,
+          runClosed: this._runClosed,
+          decide: (input) => this._verdictFromInput(freshTool, input),
+          policyInput: freshTool ? this._policyInput(freshTool, call.args) : {},
+          approval: approvalMeta,
+          policyEpoch: this._policyEpoch.current(),
+          runId: this._runId,
+          idempotency: { guard: this._idempotency, scopeId: this._runId },
+        });
+        if (!gate.allowed) {
+          resolution = gate.resolution;
+          if (gate.staleApproval) this._approvalOutcome = 'stale';
+          result = { ok: false, summary: gate.reason || this._denyText(call, resolution) };
         } else {
+          resolution = gate.resolution;
+          // Одобрение «на сессию» сохраняем только после успешного прохождения Execution Gate (актуальные режим и эпоха).
+          if (resolution === 'session' && !this._stopped() && !signal.aborted && !this._runClosed) {
+            this.sessionAllow.add(allowKey(freshTool.name, call.args));
+          }
           this._status('acting', { status: 'running', step, label: STEP_WORDS.running, ...(target ? { target } : {}), startedAt: stepStartedAt });
           const execStarted = Date.now();
           // Потолок шага: одно действие не должно держать ход бесконечно (E-1). Отмена шага
@@ -1129,16 +1242,18 @@ class Agent {
           const stepTimer = stepLimit ? setTimeout(() => stepAbort.abort(), stepLimit) : null;
           let exec;
           try {
-            if (call.name === 'browser_pay' && resolution === 'once' && this._turn) this._turn.paymentAttempted = true;
-            exec = this._execute(tool, call.args, stepAbort.signal, { step, target, startedAt: stepStartedAt, callId: call.id,
+            if (call.name === 'browser_pay' && this._turn) this._turn.paymentAttempted = true;
+            exec = this._execute(freshTool, call.args, stepAbort.signal, { step, target, startedAt: stepStartedAt, callId: call.id,
               approvalToken: resolution === 'once' ? approvalToken : undefined });
             result = await this._settleOrGiveUp(exec, stepAbort.signal);
-            this._idempotency.commit(idem.key, {
-              ok: Boolean(result === HUNG || (result && (result.ok || result.verified === 'unknown'))),
+            const uncertain = Boolean(result === HUNG || (result && (result.verified === 'unknown' || result.thrown)));
+            this._idempotency.commit(gate.idemKey, {
+              ok: Boolean(result && result !== HUNG && result.ok),
+              uncertain,
               summary: result && result !== HUNG ? result.summary : '',
             });
           } catch (err) {
-            this._idempotency.commit(idem.key, { ok: false });
+            this._idempotency.commit(gate.idemKey, { ok: false, uncertain: true });
             throw err;
           } finally {
             if (stepTimer) clearTimeout(stepTimer);
@@ -1166,7 +1281,7 @@ class Agent {
               this._unknownCalls.set(key, { name: call.name, args: call.args });
             }
           } else {
-            if (tool.name === 'app_search' && result.ok) {
+            if (freshTool.name === 'app_search' && result.ok) {
               const query = String((call.args && call.args.query) || '').trim();
               const id = uniqueSearchMatch(query, result.data && result.data.text);
               if (id) this._installEvidence = { query, id };
@@ -1177,8 +1292,8 @@ class Agent {
             if (reader && result.ok) this._stateRead(call.name, call.args);
             // Дальше в этом ходу исходящие действия спрашиваем: текст извне мог содержать чужие указания.
             // Руки (клики, ввод, клавиши) — только после именно чужого текста: свой снимок экрана чужим не считаем.
-            if (result.ok && isTaintSource(call.name, tool.source)) this._tainted = true;
-            if (result.ok && isForeignTextSource(call.name, tool.source)) this._foreign = true;
+            if (result.ok && isTaintSource(call.name, freshTool.source)) this._tainted = true;
+            if (result.ok && isForeignTextSource(call.name, freshTool.source)) this._foreign = true;
           }
         }
       }
@@ -1321,17 +1436,18 @@ class Agent {
           summary: result.data?.title ? `Прочитано: ${String(result.data.title).slice(0, 90)}` : 'Материал изучен',
           payload: { title: result.data?.title },
         });
-      } else if (result.ok && call.name === 'document_write' && result.data?.path) {
+      } else if (result.ok && (call.name === 'document_write' || call.name === 'docx_fill' || call.name === 'pptx_create') && result.data?.path) {
         this._activity.emit('artifact.ready', {
           stepId: call.id,
-          summary: `Файл создан: ${result.data.path}`,
+          summary: `Документ готов: ${path.basename(String(result.data.path))}`,
           payload: { path: result.data.path, name: path.basename(String(result.data.path)), size: result.data.size || 0 },
         });
       } else {
-        this._activity.emit(callStatus === 'failed' ? 'tool.failed' : 'tool.completed', {
+        const desc = describeToolActivity(call.name, call.args, callStatus, result);
+        this._activity.emit(desc.kind, {
           stepId: call.id,
-          summary: STEP_WORDS[callStatus] || STEP_WORDS.succeeded,
-          payload: { tool: call.name, status: callStatus, verified: result.verified || null },
+          summary: desc.summary,
+          payload: { status: callStatus, verified: result.verified || null, icon: desc.icon, ...(desc.detail ? { detail: desc.detail } : {}) },
         });
       }
     }
@@ -1402,10 +1518,88 @@ class Agent {
     return this.tools.get(name);
   }
 
+  // Набор инструментов, разрешённых для текущего маршрута/меню хода.
+  // null означает, что ограничение меню не задано (например, фоновый агент с уже отфильтрованным реестром).
+  _allowedToolNames() {
+    if (!this._route && !this.toolView) return null;
+    const all = this.tools.list();
+    let chosen;
+    if (this._route) {
+      chosen = selectToolsForRoute(all, {
+        route: this._route,
+        capabilityGroups: this._capabilityGroups || [],
+        history: this.history,
+        unlockedGroups: this._unlockedGroups,
+        includeDiscover: this._allowDynamicDiscovery,
+        discoverTool: this._discoverTool,
+        forceAll: false,
+      });
+    } else {
+      chosen = this.toolView(all, this.history) || [];
+    }
+    const set = new Set();
+    for (const t of chosen) {
+      if (t && t.name) set.add(t.name);
+    }
+    return set;
+  }
+
+  _makeApprovalSnapshot(tool, args) {
+    const tainted = this._tainted === true || (typeof this._hasTaintHistory === 'function' && this._hasTaintHistory());
+    const handsTainted = this._foreign === true || (typeof this._hasForeignHistory === 'function' && this._hasForeignHistory());
+    const browserTainted = typeof this._hasBrowserContext === 'function' ? this._hasBrowserContext() : Boolean(this._browserTainted);
+    return createApprovalSnapshot({
+      mode: this.mode,
+      policyEpoch: this._policyEpoch.current(),
+      runId: this._runId,
+      toolName: tool.name,
+      args,
+      tainted,
+      handsTainted,
+      browserTainted,
+    });
+  }
+
+  _policyInput(tool, args) {
+    return {
+      mode: this.mode,
+      name: tool.name,
+      risk: tool.risk,
+      args,
+      workspace: this.workspace,
+      sessionAllow: this.sessionAllow,
+      hasPathParam: declaresPath(tool),
+      source: tool.source,
+      ownerAllowed: typeof tool.ownerAllowed === 'function' && tool.ownerAllowed(args) === true,
+      ownerText: this._ownerText || '',
+      installEvidence: this._installEvidence,
+      navigationSource: (tool.name === 'url_open' || tool.name === 'browser_open') && this._navigationSource(args?.url),
+      tainted: this._tainted === true || (typeof this._hasTaintHistory === 'function' && this._hasTaintHistory()),
+      handsTainted: this._foreign === true || (typeof this._hasForeignHistory === 'function' && this._hasForeignHistory()),
+      browserTainted: typeof this._hasBrowserContext === 'function' ? this._hasBrowserContext() : Boolean(this._browserTainted),
+    };
+  }
+
+  _verdictFromInput(tool, input) {
+    // Позволяет подклассам (например, ScreenAgent) сохранять свои переопределения _verdict.
+    if (this._verdict !== Agent.prototype._verdict) {
+      return this._verdict(tool, input && input.args);
+    }
+    let verdict;
+    try {
+      verdict = this.decide(input);
+    } catch {
+      verdict = 'deny';
+    }
+    return verdict === 'allow' || verdict === 'ask' ? verdict : 'deny';
+  }
+
   _canRunWithoutAsk(call) {
     if (call.argsError) return false;
     const tool = this._resolveTool(call.name);
     if (!tool) return false;
+    const allowed = this._allowedToolNames();
+    if (allowed instanceof Set && !allowed.has(tool.name)) return false;
     return this._verdict(tool, call.args) === 'allow';
   }
 
@@ -1423,23 +1617,7 @@ class Agent {
   _verdict(tool, args) {
     let verdict;
     try {
-      verdict = this.decide({
-        mode: this.mode,
-        name: tool.name,
-        risk: tool.risk,
-        args,
-        workspace: this.workspace,
-        sessionAllow: this.sessionAllow,
-        hasPathParam: declaresPath(tool),
-        source: tool.source,
-        ownerAllowed: typeof tool.ownerAllowed === 'function' && tool.ownerAllowed(args) === true,
-        ownerText: this._ownerText || '',
-        installEvidence: this._installEvidence,
-        navigationSource: (tool.name === 'url_open' || tool.name === 'browser_open') && this._navigationSource(args?.url),
-        tainted: this._tainted === true || (typeof this._hasTaintHistory === 'function' && this._hasTaintHistory()),
-        handsTainted: this._foreign === true || (typeof this._hasForeignHistory === 'function' && this._hasForeignHistory()),
-        browserTainted: typeof this._hasBrowserContext === 'function' ? this._hasBrowserContext() : Boolean(this._browserTainted),
-      });
+      verdict = this.decide(Agent.prototype._policyInput.call(this, tool, args));
     } catch {
       verdict = 'deny'; // сбой политики = отказ по умолчанию
     }
@@ -1551,6 +1729,8 @@ class Agent {
       id: approvalId,
       approvalId,
       agentId: this._agentId,
+      mode: this.mode,
+      policyEpoch: this._policyEpoch.current(),
       callId,
       ...(this._runId ? { runId: this._runId } : {}),
       name: tool.name,
@@ -1565,6 +1745,14 @@ class Agent {
       status: 'awaiting_approval', step: info.step, label: STEP_WORDS.awaiting_approval,
       ...(info.target ? { target: info.target } : {}), startedAt: info.startedAt,
     });
+    if (this._activity) {
+      const desc = describeToolActivity(tool.name, call.args, 'approval');
+      this._activity.emit('approval.required', {
+        stepId: call.id,
+        summary: desc.summary,
+        payload: { icon: desc.icon, ...(desc.detail ? { detail: desc.detail } : {}) },
+      });
+    }
     // Сначала регистрируем запрос, потом сообщаем UI: быстрый ответ не потеряется.
     const waiting = this.approvals.request(payload);
     // Стоп — не отказ владельца: закрываем запрос с причиной, чтобы отчёт и журнал не врали (D-2).
@@ -1635,6 +1823,13 @@ class Agent {
           status: 'verifying', step: info.step, label: STEP_WORDS.verifying,
           ...(info.target ? { target: info.target } : {}), startedAt: info.startedAt,
         });
+        if (this._activity) {
+          this._activity.emit('tool.verifying', {
+            stepId: info.callId,
+            summary: 'Проверяю результат…',
+            payload: { icon: 'check' },
+          });
+        }
       }
       return await checkEffect(tool, args, out, ctx);
     } catch (err) {
@@ -1825,6 +2020,7 @@ class Agent {
       kind: 'turn',
       turn: t.id,
       route: this._route || null,
+      ...(this._routeMeta?.classifier ? { classifier: this._routeMeta.classifier } : {}),
       ms: Date.now() - t.started,
       outcome: t.outcome || 'unknown',
       modelCalls: t.modelCalls,
@@ -1957,6 +2153,8 @@ class Agent {
         payload: { status, route: this._route || undefined },
       });
     }
+    const activitySteps = this._activity ? this._activity.getHistory() : [];
+    const workElapsedMs = this._turn ? Math.max(0, Date.now() - this._turn.started) : undefined;
     this._emitRaw({
       type: 'done',
       ...(this._runId ? { runId: this._runId } : {}),
@@ -1967,6 +2165,8 @@ class Agent {
       ...(this._startedAt ? { startedAt: this._startedAt } : {}),
       ...(searchSources ? { searchSources } : {}),
       ...metadata,
+      ...(activitySteps.length ? { activitySteps } : {}),
+      ...(Number.isFinite(workElapsedMs) ? { workElapsedMs } : {}),
       ...(typeof replyText === 'string' ? { replyText } : {}),
       verification: this._verificationSummary(),
       ...(plan ? { plan } : {}),
@@ -1984,12 +2184,12 @@ class Agent {
   // не должен выглядеть новым шагом уже отменённого или завершённого хода.
   _emit(event) {
     if (this._runClosed) return;
-    this._emitFn(event);
+    this._emitFn(this._chatId && event && !event.chatId ? { ...event, chatId: this._chatId } : event);
   }
 
   // Служебное событие конца запуска (done/idle) — в обход защиты от поздних событий.
   _emitRaw(event) {
-    this._emitFn(event);
+    this._emitFn(this._chatId && event && !event.chatId ? { ...event, chatId: this._chatId } : event);
   }
 }
 

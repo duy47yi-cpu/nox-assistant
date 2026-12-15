@@ -1,0 +1,15 @@
+{
+  "suite": "desktop-final",
+  "files": 272,
+  "complete": 272,
+  "passedFiles": 253,
+  "failedFiles": 18,
+  "timedOutFiles": 1,
+  "counts": {
+    "tests": 2948,
+    "pass": 2893,
+    "fail": 39,
+    "cancelled": 0,
+    "skipped": 16
+  }
+}

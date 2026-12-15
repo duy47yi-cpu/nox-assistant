@@ -1,0 +1,15 @@
+{
+  "suite": "unified-release-desktop",
+  "files": 272,
+  "complete": 272,
+  "passedFiles": 258,
+  "failedFiles": 13,
+  "timedOutFiles": 1,
+  "counts": {
+    "tests": 2950,
+    "pass": 2901,
+    "fail": 33,
+    "cancelled": 0,
+    "skipped": 16
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "repeats": 7,
+  "fixtureDelayMs": 120,
+  "before": {
+    "medianMs": 273.3,
+    "modelCallsPerRun": 2
+  },
+  "after": {
+    "medianMs": 3.15,
+    "modelCallsPerRun": 0
+  }
+}
